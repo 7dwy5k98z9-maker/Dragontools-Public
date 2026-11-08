@@ -1,4 +1,7 @@
-# DragonTools V9.9.2
+# DragonTools V9.9.3
+
+
+Aktualisierung 9.9.3 vom 08.11.2026: Verkürzte Serientitel: Suchtexte ab drei Wörtern und zehn Zeichen werden zusätzlich mit gleich langen Wortabschnitten längerer Titel verglichen. Ab 85 % Teilübereinstimmung erscheinen passende Provider-Treffer als Fallback zur manuellen Prüfung; der Teiltreffer-Prozentsatz wird angezeigt. Umlautsuche: Bei Filmen werden alle erzeugten Schreibvarianten gesucht und die Provider-Ergebnisse zusammengeführt. Ein früher TheTVDB-Treffer verhindert damit nicht mehr den passenden TMDB-Treffer mit Umlauten. Doppelte identische Ergebnisse werden entfernt. Trefferbewertung: Ein übereinstimmendes Filmjahr gibt keinen pauschalen Bonus mehr auf die Titelähnlichkeit. Unterschiedliche Titel erhalten dadurch keine falschen 100 %. Ein abweichendes Jahr senkt die Bewertung weiterhin. Untertitel extrahieren: Alle Sprachen oder mehrere einzelne Sprachen wählen. Je Video werden alle Spuren der gewählten Sprachen extrahiert. Ist keine gewählte Sprache vorhanden, werden alle Untertitel extrahiert und der Fallback protokolliert. Alle Sprachen ist die Voreinstellung; eine leere Auswahl extrahiert ebenfalls alle. Film-Zielordner ändern: Entspricht der gewählte Ordner dem geplanten Filmordner einschließlich Jahr, werden die Dateien direkt darin gespeichert. Andernfalls wird der geplante Filmordner darunter angelegt. Beispiel: Film (2026) direkt verwenden oder unter Film den Unterordner Film (2026) anlegen. Serien behalten ihre Staffelstruktur.
 
 DragonTools ist eine Windows-Anwendung zur Analyse, Konvertierung und Verwaltung von Video-, Audio- und Untertiteldateien. Profile und Regeln helfen bei wiederkehrenden Aufgaben. Die Vorschau zeigt die geplanten Änderungen vor der Verarbeitung.
 
@@ -245,7 +248,7 @@ Ohne Argumente (auch beim Doppelklick) erstellt der Builder einen privaten Build
 
 Für einen öffentlichen Build verwende `build_v9.bat --public`. Dann prüft der Builder PDF-Inhalte und installiert oder repariert bei Bedarf `pypdf>=5,<7` automatisch in der verwendeten Python-Umgebung. Danach prüft er Import und Version erneut; Installations- oder PDF-Prüffehler brechen den öffentlichen Build ab. Öffentliche Quellarchive behalten ihre verpflichtende PDF-Prüfung unabhängig vom privaten Builder-Modus. `build_v9_angepasst.bat` reicht die Argumente ebenfalls weiter.
 
-Der fertige Build wird unter `dist/DragonToolsV9.9.2/` abgelegt. `build/` und `dist/` sind lokale Ausgaben und werden nicht in Git gespeichert.
+Der fertige Build wird unter `dist/DragonToolsV9.9.3/` abgelegt. `build/` und `dist/` sind lokale Ausgaben und werden nicht in Git gespeichert.
 
 ## Programm-Updates über GitHub
 

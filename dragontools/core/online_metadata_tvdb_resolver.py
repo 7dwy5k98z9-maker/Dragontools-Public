@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .german_title_variants import german_umlaut_search_variants
+from .apostrophe_title_variants import title_search_variants
 from .online_metadata_common import (
     EpisodeMetadataSuggestion,
     MovieMetadataSuggestion,
@@ -68,7 +68,7 @@ class TvdbResolverMixin:
         return self._request_json(f"/movies/{int(movie_id)}/extended", params)
 
     def resolve_series(self, query: str, *, year: int | None = None) -> SeriesMetadataSuggestion | None:
-        for variant in german_umlaut_search_variants(query) or (query,):
+        for variant in title_search_variants(query) or (query,):
             results = self._search_with_fallback("series", variant, year)
             if results:
                 selected = self._select_best_result(results, query, year)
@@ -77,7 +77,7 @@ class TvdbResolverMixin:
         return None
 
     def resolve_movie(self, query: str, *, year: int | None = None) -> MovieMetadataSuggestion | None:
-        for variant in german_umlaut_search_variants(query) or (query,):
+        for variant in title_search_variants(query) or (query,):
             results = self._search_with_fallback("movie", variant, year)
             if results:
                 selected = self._select_best_result(results, query, year)

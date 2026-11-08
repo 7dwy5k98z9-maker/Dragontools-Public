@@ -47,6 +47,8 @@ def apply_candidate_decision(proposal: RenameProposal, candidate_index: int, sou
     target_path = source_path.with_name(target_name)
     target_exists = target_path.exists() and path_compare_key(target_path) != path_compare_key(source_path)
     status = _status_for(proposal, selected.score, target_exists, warnings)
+    if not target_exists and "verkürzter Serientitel" in str(getattr(selected, "match_reason", "")):
+        status = "fallback_review"
     status = apply_rename_identity_review(status, warnings, proposal.parsed, selected,
         proposal.candidates, explicit=proposal.search_mode == 'explicit_mapping')
     updated = replace(

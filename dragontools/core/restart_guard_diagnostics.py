@@ -21,7 +21,8 @@ class RestartGuardDiagnostics:
             with self.path.open("a", encoding="utf-8") as output:
                 output.write(json.dumps(row, ensure_ascii=False) + "\n")
                 output.flush()
-                if event in {"native_query_rejected", "native_session_end", "registration_failed"}:
+                if event in {"native_query_rejected", "native_session_end", "registration_failed",
+                             "power_request_acquired", "power_request_failed", "power_request_release_failed"}:
                     os.fsync(output.fileno())
             self.error = ""
         except (OSError, ValueError, TypeError) as exc:

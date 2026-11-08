@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from difflib import SequenceMatcher
 from typing import Any
 
 from .online_metadata_common import OnlineMetadataError, _int_or_none, compare_metadata_text
@@ -42,7 +43,7 @@ def collect_episode_candidate_records(
         return existing
 
     records: list[dict[str, Any]] = []
-    seen_ids: set[int] = set()
+    record_indices: dict[int, int] = {}
     errors: list[OnlineMetadataError] = []
     successful_calls = 0
 
@@ -56,24 +57,33 @@ def collect_episode_candidate_records(
         successful_calls += 1
         return found
 
+    query_key = compare_metadata_text(query)
+
+    def title_score(record: dict[str, Any]) -> float:
+        return max(
+            SequenceMatcher(None, query_key, compare_metadata_text(str(record.get(key) or ""))).ratio()
+            for key in ("name", "original_name")
+        )
+
     def collect(term: str, search_year: int | None) -> None:
-        found = search(term, search_year)
-        if found is not None and not found and client.config.fallback_language != client.config.language:
-            fallback = search(
-                term,
-                search_year,
-                language=client.config.fallback_language,
-            )
-            if fallback is not None:
-                found = fallback
-        if found is None:
-            return
-        for record in found or []:
-            record_id = _int_or_none(record.get("id"))
-            if record_id is None or record_id in seen_ids:
-                continue
-            seen_ids.add(record_id)
-            records.append(record)
+        languages = tuple(dict.fromkeys((client.config.language, client.config.fallback_language)))
+        for language in languages:
+            # A nonempty primary response can contain an untranslated original
+            # title or unrelated hits. Discover fallback names before ranking.
+            found = search(term, search_year, language=language)
+            for record in found or []:
+                record_id = _int_or_none(record.get("id"))
+                if record_id is None:
+                    continue
+                index = record_indices.get(record_id)
+                if index is None:
+                    record_indices[record_id] = len(records)
+                    records.append(record)
+                elif title_score(record) > title_score(records[index]):
+                    # Keep the same provider identity, using the language that
+                    # actually identifies this query instead of losing it to ID
+                    # deduplication after the untranslated primary response.
+                    records[index] = {**records[index], **record}
 
     for term in search_terms[:2]:
         collect(term, year)

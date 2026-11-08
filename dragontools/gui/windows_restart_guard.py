@@ -8,9 +8,12 @@ import time
 from typing import Any
 
 from PyQt6.QtCore import QObject, QTimer
-from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox
+from PyQt6.QtWidgets import QApplication
+
+from .windows_restart_view import WindowsRestartView
 
 from ..core.windows_restart_api import WindowsRestartAPI
+from ..core.windows_power_request import WindowsPowerRequest
 from ..core.restart_guard_diagnostics import RestartGuardDiagnostics
 from .windows_restart_native import (
     WindowsRestartEventFilter, WM_QUERYENDSESSION, WM_ENDSESSION, ENDSESSION_CRITICAL,
@@ -33,7 +36,7 @@ from .shutdown_worker_state import worker_is_running
 class WindowsRestartGuard(QObject):
     """Blockiert Windows-Neustarts, solange DragonTools kritische Jobs ausfuehrt."""
 
-    def __init__(self, window: Any, *, poll_ms: int = 1000, api=None, diagnostics=None) -> None:
+    def __init__(self, window: Any, *, poll_ms: int = 1000, api=None, diagnostics=None, power_request=None) -> None:
         super().__init__(window)
         self._window = window
         self._block_reason = ""
@@ -42,21 +45,22 @@ class WindowsRestartGuard(QObject):
         self._last_error = ""
         self._last_status = None
         self._api = api
+        self._power_request = power_request if power_request is not None else WindowsPowerRequest()
+        self._power_error = ""
+        self._power_retry_at = 0.0
+        self._heartbeat_at = 0.0
+        self._last_veto_at = None
+        self._session_ending = False
         self._diagnostics = diagnostics if diagnostics is not None else RestartGuardDiagnostics()
         self._native_filter = None
-        self._status_label = None
         if os.name == "nt" and self._api is None:
             try:
                 self._api = WindowsRestartAPI()
             except Exception as exc:
                 self._last_error = str(exc)
-        status_bar = getattr(window, "statusBar", None)
-        if os.name == "nt" and callable(status_bar):
-            self._status_label = QLabel("Neustartschutz: bereit", window)
-            status_bar().addPermanentWidget(self._status_label)
-        self._last_notice_at = 0.0
+        self._view = WindowsRestartView(window, enable_status=os.name == "nt")
+        self._status_label = self._view.label
         self._snoozed_until = 0.0
-        self._notice_generation = 0
         self._timer = QTimer(self)
         self._timer.setInterval(max(1000, int(poll_ms)))
         self._timer.timeout.connect(self.refresh)
@@ -80,7 +84,7 @@ class WindowsRestartGuard(QObject):
         QTimer.singleShot(0, self.refresh)
 
     def refresh(self) -> None:
-        if self._disposed:
+        if self._disposed or self._session_ending:
             return
         if user_initiated_shutdown_allowed():
             self.release()
@@ -98,9 +102,41 @@ class WindowsRestartGuard(QObject):
             snoozed=snoozed,
         )
         self._set_block_reason(decision.block_reason)
+        now = time.monotonic()
+        if now >= self._heartbeat_at:
+            self._write_event("protection_heartbeat", workers=list(active),
+                              registration_verified=bool(self._block_reason),
+                              power_request_active=self._power_request.active)
+            self._heartbeat_at = now + 300
+
+    def _ensure_power_request(self) -> None:
+        if os.name != "nt" or self._session_ending or self._power_request.active:
+            return
+        now = time.monotonic()
+        if now < self._power_retry_at:
+            return
+        try:
+            self._power_request.acquire()
+            self._power_error = ""
+            self._write_event("power_request_acquired", types=["system", "execution"])
+        except Exception as exc:
+            if str(exc) != self._power_error:
+                self._write_event("power_request_failed", error=str(exc))
+            self._power_error = str(exc)
+            self._power_retry_at = now + 30
 
     def release(self) -> None:
-        self._notice_generation += 1
+        self._view.cancel_notices()
+        try:
+            was_active = self._power_request.active
+            self._power_request.release()
+            if was_active:
+                self._write_event("power_request_released")
+            self._power_error = ""
+            self._power_retry_at = 0.0
+        except Exception as exc:
+            self._power_error = str(exc)
+            self._write_event("power_request_release_failed", error=str(exc))
         if self._api is not None:
             if self._blocked_hwnd:
                 try:
@@ -187,19 +223,7 @@ class WindowsRestartGuard(QObject):
             return ("Auftragsstatus nicht sicher ermittelbar",)
 
     def _shutdown_after_enabled(self) -> bool:
-        widgets = getattr(self._window, "_tab_widgets", {}) or {}
-        values = widgets.values() if hasattr(widgets, "values") else widgets
-        for widget in values:
-            for owner in (widget, getattr(widget, "w", None), getattr(widget, "ui", None)):
-                checkbox = getattr(owner, "shut_cb", None)
-                if checkbox is None:
-                    continue
-                try:
-                    if bool(checkbox.isChecked()):
-                        return True
-                except Exception:
-                    continue
-        return False
+        return self._view.shutdown_after_enabled()
 
     def _is_snoozed(self) -> bool:
         return time.monotonic() < self._snoozed_until
@@ -216,25 +240,7 @@ class WindowsRestartGuard(QObject):
         return False
 
     def _ask_user(self, decision: RestartGuardDecision) -> str:
-        box = QMessageBox(self._window)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(decision.title)
-        box.setText(decision.message)
-        box.setInformativeText("Möchtest du den Neustart zulassen?")
-        allow = box.addButton("Zulassen", QMessageBox.ButtonRole.AcceptRole)
-        block = box.addButton("Nein, blockieren", QMessageBox.ButtonRole.RejectRole)
-        snooze = box.addButton(
-            f"In {DEFAULT_SNOOZE_MINUTES} Minuten erneut fragen",
-            QMessageBox.ButtonRole.ActionRole,
-        )
-        box.setDefaultButton(block)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is allow:
-            return ACTION_ALLOW
-        if clicked is snooze:
-            return "snooze"
-        return ACTION_BLOCK
+        return self._view.ask_user(decision)
 
     def _cancel_manager(self, manager: Any) -> bool:
         cancel = getattr(manager, "cancel", None)
@@ -249,27 +255,16 @@ class WindowsRestartGuard(QObject):
         return False
 
     def _show_block_notice(self, decision: RestartGuardDecision) -> None:
-        now = time.monotonic()
-        if now - self._last_notice_at < 30:
-            return
-        self._last_notice_at = now
-
-        generation = self._notice_generation
-
-        def _show() -> None:
-            if generation != self._notice_generation:
-                return
-            status_bar = getattr(self._window, "statusBar", None)
-            if callable(status_bar):
-                status_bar().showMessage("Windows-Neustartanforderung abgelehnt: DragonTools arbeitet noch.", 15000)
-
-        QTimer.singleShot(0, _show)
+        self._view.show_block_notice(decision)
 
     def _set_block_reason(self, reason: str) -> None:
+        if self._session_ending:
+            return
         reason = str(reason or "").strip()
         if os.name != "nt" or not reason:
             self.release()
             return
+        self._ensure_power_request()
         hwnd = self._hwnd()
         if not hwnd:
             self._registration_failed("Kein gültiges DragonTools-Fenster verfügbar")
@@ -305,7 +300,7 @@ class WindowsRestartGuard(QObject):
                                           preserve_registration=True)
                 return
             self._last_error = ""
-            self._set_status("aktiv", "Windows-Registrierung geprüft; Neustartanforderungen werden direkt abgewiesen.\n"
+            self._set_status("aktiv", "Windows-Energieanforderung und Neustart-Widerspruch aktiv.\n"
                              "Erzwungenes Ausschalten kann Windows trotzdem durchsetzen.")
         except Exception as exc:
             self._registration_failed(str(exc))
@@ -327,24 +322,31 @@ class WindowsRestartGuard(QObject):
     def _set_status(self, state: str, detail: str) -> None:
         if self._disposed:
             return
-        log_error = getattr(self._diagnostics, "error", "")
-        if log_error:
-            state += " (Protokollfehler)"
-            detail += "\nProtokoll nicht verfügbar: " + str(log_error)
-        self._last_status = state, detail
-        if self._status_label is not None:
-            self._status_label.setText("Neustartschutz: " + state)
-            self._status_label.setToolTip(detail + "\nProtokoll: " + str(getattr(self._diagnostics, "path", "")))
-            color = "#26703b" if state == "aktiv" else ("#a65a00" if "eingeschränkt" in state or log_error else "")
-            self._status_label.setStyleSheet(f"color: {color};" if color else "")
+        self._last_status = self._view.set_status(
+            state, detail, power_error=self._power_error,
+            log_error=getattr(self._diagnostics, "error", ""),
+            log_path=getattr(self._diagnostics, "path", ""),
+        )
 
     def handle_native_message(self, message: int, wparam: int, flags: int) -> tuple[bool, int]:
         if self._disposed or message not in {WM_QUERYENDSESSION, WM_ENDSESSION}:
             return False, 0
         active = self._safe_active_worker_names()
         if message == WM_ENDSESSION:
+            ending = bool(wparam)
+            since_veto = (round((time.monotonic() - self._last_veto_at) * 1000, 3)
+                          if self._last_veto_at is not None else None)
+            self._session_ending = ending
             self._write_event("native_session_end", ending=bool(wparam), flags=int(flags),
-                              critical=bool(flags & ENDSESSION_CRITICAL), workers=list(active))
+                              critical=bool(flags & ENDSESSION_CRITICAL), workers=list(active),
+                              veto_overridden=ending and self._last_veto_at is not None,
+                              milliseconds_since_veto=since_veto,
+                              power_request_active=self._power_request.active,
+                              registration_verified=bool(self._block_reason))
+            if ending:
+                self._set_status("eingeschränkt", "Windows erzwingt das Sitzungsende trotz Neustartschutz.")
+            else:
+                self._last_veto_at = None
             return False, 0
         if user_initiated_shutdown_allowed() or (not active and not self._is_snoozed()):
             self._write_event("native_query_deferred", flags=int(flags), workers=list(active))
@@ -354,8 +356,10 @@ class WindowsRestartGuard(QObject):
         decision = decide_windows_restart_request(active, shutdown_after_enabled=self._shutdown_after_enabled(),
                                                   interaction_allowed=False, snoozed=self._is_snoozed())
         self._set_block_reason(decision.block_reason)
+        self._last_veto_at = time.monotonic()
         self._write_event("native_query_rejected", flags=int(flags), critical=bool(flags & ENDSESSION_CRITICAL),
-                          workers=list(active), registration_verified=bool(self._block_reason))
+                          workers=list(active), registration_verified=bool(self._block_reason),
+                          power_request_active=self._power_request.active)
         self._show_block_notice(decision)
         # FALSE is the Win32 veto. Returning True here tells Qt that the native
         # message is handled; it must not start closing/aborting worker windows.

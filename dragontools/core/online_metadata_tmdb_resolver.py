@@ -6,7 +6,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from .online_metadata_identity import validate_tmdb_episode, provider_id
-from .german_title_variants import german_umlaut_search_variants
+from .apostrophe_title_variants import title_search_variants
 from .online_metadata_common import (
     EpisodeMetadataSuggestion,
     MovieMetadataSuggestion,
@@ -437,7 +437,7 @@ class TmdbResolverMixin:
         *,
         year: int | None = None,
     ) -> list[dict[str, Any]]:
-        for variant in german_umlaut_search_variants(query) or (query,):
+        for variant in title_search_variants(query) or (query,):
             results = self.search_movies(variant, year=year)
             if results:
                 return results
@@ -457,7 +457,7 @@ class TmdbResolverMixin:
         *,
         year: int | None = None,
     ) -> list[dict[str, Any]]:
-        for variant in german_umlaut_search_variants(query) or (query,):
+        for variant in title_search_variants(query) or (query,):
             results = self.search_tv(variant, year=year)
             if results:
                 return results

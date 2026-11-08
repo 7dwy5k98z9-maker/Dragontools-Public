@@ -44,3 +44,27 @@ def test_film_target_is_not_classified_as_series():
 def test_series_root_from_target_strips_only_season_folder():
     root = series_root_from_target(r"D:\\TV\\Ranma 2024\\Staffel 02")
     assert root.replace("/", "\\").endswith(r"TV\Ranma 2024")
+
+
+def test_film_target_reuses_exact_movie_folder():
+    from dragontools.core.planned_target_edit import rebase_film_target
+    assert rebase_film_target("Resident Evil (2026).mkv", "/old/Resident Evil (2026)",
+        "/new/Resident Evil (2026)") == "/new/Resident Evil (2026)"
+
+
+def test_film_target_nests_movie_under_collection():
+    from dragontools.core.planned_target_edit import rebase_film_target
+    assert rebase_film_target("Resident Evil (2026).mkv", "/old/Resident Evil (2026)",
+        "/new/Resident Evil") == "/new/Resident Evil/Resident Evil (2026)"
+
+
+def test_film_target_keeps_year_and_windows_paths():
+    from dragontools.core.planned_target_edit import rebase_film_target
+    result = rebase_film_target("Resident Evil (2026).mkv", r"D:\Movies\Resident Evil (2026)",
+        r"E:\Movies\Resident Evil (2002)")
+    assert result.endswith(r"Resident Evil (2002)\Resident Evil (2026)")
+
+
+def test_film_target_without_plan_uses_filename():
+    from dragontools.core.planned_target_edit import rebase_film_target
+    assert rebase_film_target("Resident Evil (2026).mkv", None, "/new") == "/new/Resident Evil (2026)"

@@ -8,6 +8,7 @@ from .movie_renamer_candidate_scoring import (
     _compare_text,
     _int_or_none,
     _series_score,
+    _series_partial_similarity,
     _series_title_similarity,
     _year_from_value,
 )
@@ -80,6 +81,8 @@ def _series_candidate_from_result(
     scored = [(_series_score(parsed, name, season, episode, title, year), name) for name in match_names]
     score, best_match_name = max(scored, default=(0.0, series), key=lambda item: item[0])
     match_reason = "Originaltitel" if best_match_name != series and score > 0.0 else ""
+
+    score, match_reason = _apply_partial_series_match(parsed, match_names, season, episode, score, match_reason)
 
     alias_title = title_exception(parsed.series).strip()
     if (season, episode) == (parsed.season, parsed.episode) and _compare_text(alias_title) != _compare_text(parsed.series):
@@ -243,3 +246,10 @@ def _movie_dict_fields(raw):
     provider = str(raw.get("provider") or "tmdb")
     provider_id = _int_or_none(raw.get("provider_id") or raw.get("id") or raw.get("tmdb_id"))
     return title, year, tmdb_id, original_title, provider, provider_id
+
+
+def _apply_partial_series_match(parsed, match_names, season, episode, score, reason):
+    partial = max((_series_partial_similarity(parsed.series, name) for name in match_names), default=0.0)
+    if partial >= 0.85 and partial > score and (season, episode) == (parsed.season, parsed.episode):
+        return max(score, min(partial, 0.59)), f"Teiltreffer {partial:.0%} (verkürzter Serientitel)"
+    return score, reason

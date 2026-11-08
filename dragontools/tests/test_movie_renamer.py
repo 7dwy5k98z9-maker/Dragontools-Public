@@ -41,7 +41,7 @@ def test_build_movie_rename_proposal_prefers_matching_title_and_year(tmp_path):
     assert proposal.can_auto_accept is True
     assert proposal.selected is not None
     assert proposal.selected.tmdb_id == 20
-    assert len(proposal.candidates) == 2
+    assert len(proposal.candidates) == 1
 
 
 def test_build_movie_rename_proposal_retries_german_umlaut_variant(tmp_path):

@@ -7,7 +7,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from ..core.path_syntax import user_path_name, user_path_parent
-from ..core.planned_target_edit import rebase_series_target, series_root_from_target, target_kind
+from ..core.planned_target_edit import rebase_film_target, rebase_series_target, series_root_from_target, target_kind
 from ..rules.move_rules import planned_target_dir
 
 
@@ -76,12 +76,13 @@ class ConvertWidgetQueueTargetActionsMixin:
             return None
         chosen = QFileDialog.getExistingDirectory(
             self,
-            "Vollständigen neuen Film-Zielordner wählen",
+            "Filmordner oder übergeordneten Zielordner wählen",
             first_target or "",
         )
         if not chosen:
             return None
-        return {input_path: str(chosen) for input_path, _key, _current in rows}
+        return {input_path: rebase_film_target(input_path, current, chosen)
+                for input_path, _key, current in rows}
 
     def _apply_replacement_targets(
         self,

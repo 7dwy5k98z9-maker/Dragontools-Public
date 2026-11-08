@@ -12,6 +12,7 @@ from .online_metadata_types import (
 )
 from ..rules.renamer_rules import strip_configured_release_groups
 from .german_title_variants import fold_german_umlauts
+from .apostrophe_title_variants import fold_title_apostrophes
 
 _VIDEO_EXTENSIONS = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".wmv"}
 
@@ -186,7 +187,7 @@ def compare_metadata_text(value: str) -> str:
     to ASCII/Latin characters collapses such titles to an empty string and makes
     unrelated non-Latin records score as identical/no-match.
     """
-    text = unicodedata.normalize("NFKC", fold_german_umlauts(value)).casefold()
+    text = unicodedata.normalize("NFKC", fold_german_umlauts(fold_title_apostrophes(value))).casefold()
     text = text.replace("&", " und ")
     text = "".join(ch if ch.isalnum() else " " for ch in text)
     return re.sub(r"\s+", " ", text).strip()

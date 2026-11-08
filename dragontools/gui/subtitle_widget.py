@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QFont, QPainter, QPixmap, QLinearGradient, QColor, QPen
 
+from ..core.lang_codes import LANGUAGE_CHOICES
 from ..core.tool_paths import get_tool_paths
 from .subtitle_widget_workers import _SubWorker, _ExtractWorker, _InjectWorker, _ConvertWorker
 from .subtitle_widget_files import _FileDropList, _parse_exts
@@ -66,6 +67,27 @@ class SubtitleWidget(QWidget):
         out_row.addWidget(self.ext_out); out_row.addWidget(browse_btn)
         v.addLayout(out_row)
 
+        language_box = QGroupBox("Untertitelsprachen")
+        language_layout = QVBoxLayout(language_box)
+        self.ext_all_languages = QCheckBox("Alle Sprachen extrahieren")
+        self.ext_all_languages.setChecked(True)
+        language_layout.addWidget(self.ext_all_languages)
+        self.ext_languages = QListWidget()
+        self.ext_languages.setMaximumHeight(120)
+        for code, name in LANGUAGE_CHOICES:
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, code)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.ext_languages.addItem(item)
+        self.ext_languages.setEnabled(False)
+        self.ext_all_languages.toggled.connect(lambda checked: self.ext_languages.setEnabled(not checked))
+        language_layout.addWidget(self.ext_languages)
+        hint = QLabel("Mehrere Sprachen wählbar. Ist keine davon im Video vorhanden, werden alle Untertitel extrahiert. Ohne Auswahl werden ebenfalls alle extrahiert.")
+        hint.setWordWrap(True)
+        language_layout.addWidget(hint)
+        v.addWidget(language_box)
+
         self.ext_progress = QProgressBar()
         self.ext_log      = QTextEdit(); self.ext_log.setReadOnly(True); self.ext_log.setMaximumHeight(120)
         self.ext_start    = QPushButton("▶ Extrahieren starten")
@@ -86,7 +108,12 @@ class SubtitleWidget(QWidget):
                 return
             if not out_dir:
                 out_dir = str(Path(files[0]).parent)
-            worker = _ExtractWorker(files, out_dir, self.tools)
+            languages = () if self.ext_all_languages.isChecked() else tuple(
+                self.ext_languages.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.ext_languages.count())
+                if self.ext_languages.item(i).checkState() == Qt.CheckState.Checked
+            )
+            worker = _ExtractWorker(files, out_dir, self.tools, languages=languages)
             self._wire("extract", worker, self.ext_progress, self.ext_log, self.ext_start, self.ext_cancel)
             worker.start()
         except Exception:

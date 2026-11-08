@@ -34,7 +34,11 @@ def guard(qtbot, tmp_path, monkeypatch):
     # exactly when registration runs. The production timer is stopped below.
     with monkeypatch.context() as startup:
         startup.setattr("dragontools.gui.windows_restart_guard.QTimer.singleShot", lambda *_: None)
-        instance = WindowsRestartGuard(window, api=api, diagnostics=RestartGuardDiagnostics(tmp_path/'logs'))
+        power = SimpleNamespace(active=False)
+        power.acquire = Mock(side_effect=lambda: setattr(power, "active", True))
+        power.release = Mock(side_effect=lambda: setattr(power, "active", False))
+        instance = WindowsRestartGuard(window, api=api, diagnostics=RestartGuardDiagnostics(tmp_path/'logs'),
+                                       power_request=power)
     instance._timer.stop()
     monkeypatch.setattr(instance, "_active_worker_names", lambda: ("ConverterThread",))
     monkeypatch.setattr(instance, "_show_block_notice", Mock())
@@ -46,6 +50,65 @@ def guard(qtbot, tmp_path, monkeypatch):
 def _events(guard):
     path = guard._diagnostics.path
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def test_power_request_is_scoped_to_jobs_and_released_while_idle(guard, monkeypatch):
+    instance, _, _ = guard
+    instance.refresh()
+    instance.refresh()
+    assert instance._power_request.active
+    instance._power_request.acquire.assert_called_once()
+    monkeypatch.setattr(instance, "_active_worker_names", lambda: ())
+    instance.refresh()
+    assert not instance._power_request.active
+    assert any(row["event"] == "power_request_released" for row in _events(instance))
+
+
+def test_power_failure_keeps_native_veto_but_warns_and_retries(guard):
+    instance, _, _ = guard
+    instance._power_request.acquire.side_effect = OSError("access denied")
+    instance.refresh()
+    instance.refresh()
+    assert instance._last_status[0] == "eingeschränkt"
+    assert instance._block_reason
+    instance._power_request.acquire.assert_called_once()
+    assert instance.handle_native_message(WM_QUERYENDSESSION, 0, 0) == (True, 0)
+    assert _events(instance)[-1]["power_request_active"] is False
+    instance._power_request.acquire.side_effect = lambda: setattr(instance._power_request, "active", True)
+    instance._power_retry_at = 0
+    instance.refresh()
+    assert instance._last_status[0] == "aktiv"
+
+
+def test_forced_end_correlates_veto_and_prevents_reacquiring_after_release(guard):
+    instance, _, api = guard
+    instance.refresh()
+    instance.handle_native_message(WM_QUERYENDSESSION, 0, ENDSESSION_CRITICAL | 1)
+    instance.handle_native_message(WM_ENDSESSION, 1, ENDSESSION_CRITICAL | 1)
+    row = _events(instance)[-1]
+    assert row["veto_overridden"] and row["power_request_active"]
+    assert row["milliseconds_since_veto"] >= 0
+    instance.release()
+    previous = api.create.call_count
+    instance.refresh()
+    assert api.create.call_count == previous
+    assert not instance._power_request.active
+
+
+def test_cancelled_session_resets_old_veto_correlation(guard):
+    instance, _, _ = guard
+    instance.handle_native_message(WM_QUERYENDSESSION, 0, 0)
+    instance.handle_native_message(WM_ENDSESSION, 0, 0)
+    instance.handle_native_message(WM_ENDSESSION, 1, ENDSESSION_CRITICAL)
+    assert not _events(instance)[-1]["veto_overridden"]
+
+
+def test_explicit_shutdown_releases_power_request(guard, monkeypatch):
+    instance, _, _ = guard
+    instance.refresh()
+    monkeypatch.setattr("dragontools.gui.windows_restart_guard.user_initiated_shutdown_allowed", lambda: True)
+    instance.refresh()
+    assert not instance._power_request.active
 
 
 @pytest.mark.parametrize("flags", [0, 1, ENDSESSION_CRITICAL, 0x80000000, ENDSESSION_CRITICAL | 1])

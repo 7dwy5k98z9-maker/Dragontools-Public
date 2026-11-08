@@ -12,6 +12,7 @@ from ..core.lang_codes import lang_iso_tag
 from ..core.tool_paths import ToolPaths
 from ..worker.process_control import terminate_process_tree
 from ..worker.tool_runner import run_tool
+from ..subtitle.extraction_selection import select_extraction_streams
 from ..subtitle.extractor import extract_with_ffmpeg, extract_to_mks_with_mkvmerge
 from ..subtitle.formats import subtitle_extraction_targets, subtitle_codec_is_text, normalize_subtitle_codec
 from ..subtitle.media_verification import probe_streams
@@ -72,8 +73,9 @@ class _SubWorker(QThread):
 # ---------------------------------------------------------------------------
 
 class _ExtractWorker(_SubWorker):
-    def __init__(self, files: list[str], out_dir: str, tools: ToolPaths):
+    def __init__(self, files: list[str], out_dir: str, tools: ToolPaths, languages=()):
         super().__init__()
+        self.languages = tuple(languages)
         self.files   = files
         self.out_dir = out_dir
         self.tools   = tools
@@ -106,6 +108,9 @@ class _ExtractWorker(_SubWorker):
                     self.log.emit(f"❌ ffprobe Fehler: {e}")
                     streams = []
     
+                streams, language_fallback = select_extraction_streams(streams, self.languages)
+                if language_fallback:
+                    self.log.emit("  ℹ️ Keine gewählte Sprache vorhanden: alle Untertitel werden extrahiert.")
                 Path(self.out_dir).mkdir(parents=True, exist_ok=True)
                 for s in streams:
                     stream_index = s.get("index")

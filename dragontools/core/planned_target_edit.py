@@ -70,3 +70,17 @@ def rebase_series_target(path: str, planned_entry: Any, new_series_root: str) ->
         raise ValueError(f"Staffel konnte für '{user_path_name(path)}' nicht bestimmt werden.")
     folder = "Specials" if season == 0 else f"Staffel {season:02d}"
     return join_user_path(root, folder)
+
+
+def rebase_film_target(path: str, planned_entry: Any, chosen_folder: str) -> str:
+    """Reuse the movie folder itself, otherwise nest it below the chosen parent."""
+    from ..rules.move_path_helpers import move_safe_stem
+    from .movie_renamer_candidate_scoring import _compare_text
+    chosen = str(chosen_folder or "").strip()
+    if not chosen:
+        raise ValueError("Der neue Film-Zielordner ist leer.")
+    current = planned_target_dir(planned_entry)
+    movie_folder = user_path_name(current) if current else move_safe_stem(path)
+    if _compare_text(user_path_name(chosen)) == _compare_text(movie_folder):
+        return chosen
+    return join_user_path(chosen, movie_folder)

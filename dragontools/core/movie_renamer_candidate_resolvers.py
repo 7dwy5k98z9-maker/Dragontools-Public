@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable
 
-from .german_title_variants import german_umlaut_search_variants
+from .apostrophe_title_variants import title_search_variants
 from .movie_renamer_episode_refresh import refresh_if_episode_title_fallback
 from .movie_renamer_models import MovieSearchResolver, ParsedSeriesReleaseName, SeriesSearchResolver
 
@@ -16,13 +16,18 @@ def _resolve_raw_results(
     resolver: MovieSearchResolver | None,
     client: Any | None,
 ) -> Iterable[Any]:
-    queries = german_umlaut_search_variants(title) or (title,)
+    queries = title_search_variants(title) or (title,)
+    results: list[Any] = []
+
+    def collect(items: Iterable[Any]) -> None:
+        for item in items or ():
+            if item not in results:
+                results.append(item)
+
     if resolver is not None:
         for query in queries:
-            results = list(resolver(query, year) or [])
-            if results:
-                return results
-        return ()
+            collect(resolver(query, year))
+        return results
     if client is None or not hasattr(client, "search_movies"):
         return ()
 
@@ -30,14 +35,11 @@ def _resolve_raw_results(
     fallback_language = getattr(config, "fallback_language", "")
     language = getattr(config, "language", "")
     for query in queries:
-        results = client.search_movies(query, year=year)
-        if results:
-            return results
-        if fallback_language and fallback_language != language:
-            results = client.search_movies(query, year=year, language=fallback_language)
-            if results:
-                return results
-    return ()
+        found = client.search_movies(query, year=year)
+        collect(found)
+        if not found and fallback_language and fallback_language != language:
+            collect(client.search_movies(query, year=year, language=fallback_language))
+    return results
 
 
 def _resolve_series_results(
@@ -46,7 +48,7 @@ def _resolve_series_results(
     resolver: SeriesSearchResolver | None,
     client: Any | None,
 ) -> Iterable[Any]:
-    queries = german_umlaut_search_variants(parsed.series) or (parsed.series,)
+    queries = title_search_variants(parsed.series) or (parsed.series,)
     if resolver is not None:
         for query in queries:
             results = list(resolver(query, parsed.season, parsed.episode, parsed.year) or [])

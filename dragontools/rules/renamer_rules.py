@@ -7,6 +7,7 @@ from copy import deepcopy
 from typing import Any
 
 from ..core.type_utils import _safe_bool, _safe_int
+from ..core.apostrophe_title_variants import apostrophe_search_variants
 from .rule_loader import load_named_rules
 
 _DEFAULT = {
@@ -374,11 +375,24 @@ def series_search_queries(value: str, *, include_fuzzy: bool | None = None) -> t
     add(aliased)
     add(original)
 
+    # Full spelling variants precede broad fuzzy-prefix searches, even when
+    # fuzzy matching is disabled. Both providers consume this shared list.
+    bases = list(dict.fromkeys((aliased, original)))
+    for base in tuple(bases):
+        for variant in apostrophe_search_variants(base):
+            add(variant)
+            if variant not in bases:
+                bases.append(variant)
+
     if use_fuzzy:
         # Prefix-Suchen fangen typische kleine Wortabweichungen ab, z. B.
         # "The Forsaken Saint ..." vs. "The Forsaken Saintess ...".
-        for base in (aliased, original):
+        for base in bases:
             words = re.findall(r"[\wÄÖÜäöüß'’-]+", base, flags=re.UNICODE)
+            # Providers may not index a leading contraction at all. Retain
+            # the distinctive title tail rather than only shortening its end.
+            if len(words) - 1 >= min_words and "'" in words[0]:
+                add(" ".join(words[1:]))
             if len(words) <= min_words:
                 continue
             lengths = []

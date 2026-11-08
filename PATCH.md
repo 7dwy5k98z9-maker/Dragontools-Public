@@ -1,16 +1,24 @@
-# Dragon Tools – Patchprotokoll bis Version 9.9.2
+# Dragon Tools – Patchprotokoll bis Version 9.9.3
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 9.9.2
+**Zielversion / aktueller Stand:** Dragon Tools 9.9.3
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 27.09.2026
+**Letzte Aktualisierung:** 08.11.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
 ---
 
 ## Umgesetzte Patches
+
+### Version 9.9.3 – 08.11.2026
+
+- Verkürzte Serientitel: Suchtexte ab drei Wörtern und zehn Zeichen werden zusätzlich mit gleich langen Wortabschnitten längerer Titel verglichen. Ab 85 % Teilübereinstimmung erscheinen passende Provider-Treffer als Fallback zur manuellen Prüfung; der Teiltreffer-Prozentsatz wird angezeigt.
+- Umlautsuche: Bei Filmen werden alle erzeugten Schreibvarianten gesucht und die Provider-Ergebnisse zusammengeführt. Ein früher TheTVDB-Treffer verhindert damit nicht mehr den passenden TMDB-Treffer mit Umlauten. Doppelte identische Ergebnisse werden entfernt.
+- Trefferbewertung: Ein übereinstimmendes Filmjahr gibt keinen pauschalen Bonus mehr auf die Titelähnlichkeit. Unterschiedliche Titel erhalten dadurch keine falschen 100 %. Ein abweichendes Jahr senkt die Bewertung weiterhin.
+- Untertitel extrahieren: Alle Sprachen oder mehrere einzelne Sprachen wählen. Je Video werden alle Spuren der gewählten Sprachen extrahiert. Ist keine gewählte Sprache vorhanden, werden alle Untertitel extrahiert und der Fallback protokolliert. Alle Sprachen ist die Voreinstellung; eine leere Auswahl extrahiert ebenfalls alle.
+- Film-Zielordner ändern: Entspricht der gewählte Ordner dem geplanten Filmordner einschließlich Jahr, werden die Dateien direkt darin gespeichert. Andernfalls wird der geplante Filmordner darunter angelegt. Beispiel: Film (2026) direkt verwenden oder unter Film den Unterordner Film (2026) anlegen. Serien behalten ihre Staffelstruktur.
 
 ### Patch A – Sichere Untertitel-Injection mit korrektem Forced-Status
 

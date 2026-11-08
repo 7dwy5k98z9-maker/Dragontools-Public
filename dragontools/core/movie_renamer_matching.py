@@ -49,6 +49,8 @@ def candidate_status(
     """Classify an already selected candidate without ever auto-accepting fallbacks."""
     if target_exists:
         return "conflict", "Zieldatei existiert bereits."
+    if candidates and "verkürzter Serientitel" in str(getattr(candidates[0], "match_reason", "")):
+        return "fallback_review", "Verkürzter Serientitel: Teiltreffer bitte manuell prüfen."
     if threshold <= 0.0:
         return "manual_review", "Manuelle Trefferliste: Auswahl bitte prüfen."
     if threshold + 1e-9 < minimum_candidate_score():

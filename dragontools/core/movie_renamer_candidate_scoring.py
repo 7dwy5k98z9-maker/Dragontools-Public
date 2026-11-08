@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from .german_title_variants import fold_german_umlauts
+from .apostrophe_title_variants import fold_title_apostrophes
 from .movie_renamer_models import ParsedSeriesReleaseName
 from .movie_renamer_parsing import _YEAR_RE
 
@@ -27,6 +28,18 @@ def _series_title_similarity(source_title: str, candidate_title: str) -> float:
         ).ratio(),
     )
     return max(0.0, min(1.0, ratio))
+
+
+def _series_partial_similarity(source_title: str, candidate_title: str) -> float:
+    """Compare a shortened query with whole-word windows of a longer title."""
+    source = _compare_text(source_title).split()
+    candidate = _compare_text(candidate_title).split()
+    if len(source) < 3 or len(candidate) <= len(source) or len(" ".join(source)) < 10:
+        return 0.0
+    return max(
+        SequenceMatcher(None, " ".join(source), " ".join(candidate[i:i + len(source)])).ratio()
+        for i in range(len(candidate) - len(source) + 1)
+    )
 
 
 def _series_score(
@@ -67,9 +80,8 @@ def _candidate_score(
         ).ratio(),
     )
     if query_year and result_year:
-        if int(query_year) == int(result_year):
-            ratio += 0.25
-        else:
+        # Matching years confirm chronology, not title identity.
+        if int(query_year) != int(result_year):
             ratio -= min(0.25, abs(int(query_year) - int(result_year)) * 0.04)
     elif query_year or result_year:
         ratio -= 0.03
@@ -82,7 +94,7 @@ def _compare_text(value: str) -> str:
     # empty key and therefore discarded correct provider hits with score 0.
     # NFKC keeps the comparison deterministic while ``isalnum`` preserves
     # letters/numbers from every Unicode script.
-    text = unicodedata.normalize("NFKC", fold_german_umlauts(normalize_movie_title(value)))
+    text = unicodedata.normalize("NFKC", fold_german_umlauts(normalize_movie_title(fold_title_apostrophes(value))))
     text = text.replace("&", " und ")
     text = "".join(ch if ch.isalnum() else " " for ch in text)
     return re.sub(r"\s+", " ", text).strip()
