@@ -74,6 +74,7 @@ class EncoderSettingsOptionsMixin:
                         "psy_rdoq": str(widgets.x265_psyrdoq.value()),
                         "bf": widgets.x265_bf.value(),
                         "rc_lookahead": widgets.x265_la.value(),
+                        "hdr10_opt": widgets.x265_hdr10_opt.isChecked(),
                     })
             hdr_meta_codec = self._default_codec in {"h265", "av1"}
             opts["preserve_dv"] = hdr_meta_codec and widgets.preserve_dv_cb.isChecked()

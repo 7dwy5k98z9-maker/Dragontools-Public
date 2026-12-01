@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Callable, Iterable
-from .transaction_identity import path_receipt, receipt_matches, validate_destination_name
+from .transaction_identity import move_path_receipt, receipt_identity_matches, receipt_matches, validate_destination_name
 from .move_result import new_move_result
 from .movie_replacement_preparation import (validate_movie_replacement,approve_movie_replacement,
     movie_commit_artifacts)
@@ -31,12 +31,16 @@ class MovePreparationService:
         journal_set_destination: Callable[[str | Path, Path], None],
         allow_episode_replacement: Callable[[dict, Path, list[Path]], bool],
         describe_episode_replacement: Callable[[dict, Path, list[Path], list[Path]], None],
+        checkpoint: Callable[[], None] | None = None,
+        verify_copy_size: bool = True,
     ) -> None:
         self.conflict_mode = conflict_mode
         self._log = log
         self._journal_set_destination = journal_set_destination
         self._allow_episode_replacement = allow_episode_replacement
         self._describe_episode_replacement = describe_episode_replacement
+        self._checkpoint = checkpoint
+        self._verify_copy_size = verify_copy_size
 
     def prepare(self, src, dst_dir, *, dest_name: str | None = None) -> dict:
         validate_destination_name(dest_name)
@@ -51,7 +55,7 @@ class MovePreparationService:
         prepared = {
             "ready": True,
             "source_path": str(src_p),
-            'source_receipt': path_receipt(src_p) if src_p.exists() else None,
+            'source_receipt': self._receipt(src_p) if src_p.exists() else None,
             "target_dir": str(dp),
             "dest_path": str(dst_p),
             "result": result,
@@ -72,7 +76,6 @@ class MovePreparationService:
             prepared['ready']=False
             result['error']=movie_error
             return prepared
-        prepared['approved_conflicts'] = {str(path): path_receipt(path) for path in conflicts}
         if not conflicts:
             return prepared
         result["conflict"] = True
@@ -83,7 +86,12 @@ class MovePreparationService:
                 prepared["ready"] = False
                 return prepared
             artifacts = find_episode_replacement_artifacts(dst_p, episode_conflicts)
-            prepared['approved_artifacts'] = {str(path): path_receipt(path) for path in artifacts}
+            prepared['approved_conflicts'] = {str(path): self._receipt(path) for path in conflicts}
+            prepared['approved_artifacts'] = {
+                str(path): move_path_receipt(path, checkpoint=self._checkpoint,
+                                             verify_size=False, include_members=True)
+                for path in artifacts
+            }
             prepared["episode_replacement_preapproved"] = True
             prepared["replacement_mode"] = "delete_first"
             return prepared
@@ -98,6 +106,7 @@ class MovePreparationService:
             prepared["ready"] = False
         elif mode in {"delete_first", "overwrite"}:
             prepared["replacement_mode"] = mode
+            prepared['approved_conflicts'] = {str(path): self._receipt(path) for path in conflicts}
             approve_movie_replacement(prepared,src_p,dst_p,movie_conflicts)
         elif mode == "rename":
             dst_p = resolve_rename_path(dst_p, src_p)
@@ -112,6 +121,9 @@ class MovePreparationService:
             prepared["ready"] = False
             self._log(f"❌ Unbekannter Konfliktmodus: {mode}", "error")
         return prepared
+
+    def _receipt(self, path: Path) -> dict:
+        return move_path_receipt(path, checkpoint=self._checkpoint, verify_size=self._verify_copy_size)
 
     @staticmethod
     def _path_keys(paths: Iterable[str | os.PathLike] | None) -> set[str]:
@@ -131,7 +143,7 @@ class MovePreparationService:
     ) -> dict:
         approved = prepared.get('approved_conflicts', {})
         current = find_target_conflicts(dst_p, src_p)
-        if any(not receipt_matches(path, approved.get(str(path))) for path in current):
+        if any(not receipt_identity_matches(path, approved.get(str(path))) for path in current):
             self._invalidate(prepared, [str(path) for path in current],
                 'Vorbereitetes Move-Ziel hat sich geändert; Altbestand bleibt erhalten.')
             return {'ok': False, 'transaction_conflicts': [], 'replacement_mode': None}
@@ -146,7 +158,7 @@ class MovePreparationService:
                 return {"ok": False, "transaction_conflicts": [], "replacement_mode": None}
             return {"ok": True, "transaction_conflicts": [], "replacement_mode": None}
 
-        conflicts = find_target_conflicts(dst_p, src_p)
+        conflicts = current
         episode_conflicts = find_episode_identity_conflicts(dst_p, src_p)
         if episode_conflicts and not bool(prepared.get("episode_replacement_preapproved")):
             self._invalidate(

@@ -102,10 +102,12 @@ class _QualityRunDialog(QDialog):
         self.cpu_psy_rdoq = self._double_spin(0.0, 5.0, 1.0, 0.1, 2)
         self.cpu_bframes = self._spin(0, 16, 8)
         self.cpu_lookahead = self._spin(0, 250, 40)
+        self.cpu_hdr10_opt = QCheckBox("HDR10-Optimierung automatisch")
+        self.cpu_hdr10_opt.setChecked(True)
         row = self._add_adv_row(adv_grid, row, "cpu", "Tune:", self.cpu_tune, "AQ-Mode:", self.cpu_aq_mode)
         row = self._add_adv_row(adv_grid, row, "cpu", "AQ-Stärke:", self.cpu_aq_strength, "psy-rd:", self.cpu_psy_rd)
         row = self._add_adv_row(adv_grid, row, "cpu", "psy-rdoq:", self.cpu_psy_rdoq, "B-Frames:", self.cpu_bframes)
-        row = self._add_adv_row(adv_grid, row, "cpu", "Lookahead:", self.cpu_lookahead, "", None)
+        row = self._add_adv_row(adv_grid, row, "cpu", "Lookahead:", self.cpu_lookahead, "", self.cpu_hdr10_opt)
 
         self.nv_bframes = self._spin(0, 16, 4)
         self.nv_lookahead = self._spin(0, 64, 32)
@@ -226,6 +228,7 @@ class _QualityRunDialog(QDialog):
         self.cpu_psy_rdoq.setValue(_safe_float(value_or_default(cpu_opts.get("psy_rdoq"), 1.0), 1.0))
         self.cpu_bframes.setValue(_safe_int(value_or_default(cpu_opts.get("bf"), 8), 8))
         self.cpu_lookahead.setValue(_safe_int(value_or_default(cpu_opts.get("rc_lookahead"), 40), 40))
+        self.cpu_hdr10_opt.setChecked(_safe_bool(cpu_opts.get("hdr10_opt", True), True))
 
         self.nv_bframes.setValue(_safe_int(value_or_default(nvenc_opts.get("bf"), 4), 4))
         self.nv_lookahead.setValue(_safe_int(value_or_default(nvenc_opts.get("rc_lookahead"), 32), 32))
@@ -286,6 +289,7 @@ class _QualityRunDialog(QDialog):
                 "psy_rdoq": self.cpu_psy_rdoq.value(),
                 "bf": self.cpu_bframes.value(),
                 "rc_lookahead": self.cpu_lookahead.value(),
+                "hdr10_opt": self.cpu_hdr10_opt.isChecked(),
             })
         elif encoder == "nvenc":
             opts.update({

@@ -155,8 +155,11 @@ class MoveJournal:
     def set_destination(self, source_path: str, *, target_dir: str, dest_path: str) -> None:
         with self._lock:
             row = self._row(source_path)
-            row["target_dir"] = str(target_dir or "")
-            row["dest_path"] = str(dest_path or "")
+            target_dir, dest_path = str(target_dir or ""), str(dest_path or "")
+            if row.get("target_dir") == target_dir and row.get("dest_path") == dest_path:
+                return
+            row["target_dir"] = target_dir
+            row["dest_path"] = dest_path
             self._touch()
 
     def set_backups(self, source_path: str, pairs: list[dict[str, str]]) -> None:

@@ -125,6 +125,7 @@ def _widgets():
         amf_qp=_Spin(23),
         x265_bf=_Spin(4),
         x265_la=_Spin(32),
+        x265_hdr10_opt=_Check(True),
         x265_crf=_Spin(23),
         x265_aqs=_Spin(1.0),
         x265_psy=_Spin(2.0),

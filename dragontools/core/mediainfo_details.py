@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .media_analyzer import MediaAnalysis, analyze_media_with_details
+from .media_analyzer_io import _fp_streams_by_type
 from .media_metadata import _parse_mediainfo_duration_s
 from .models import MediaInfo
-from .tool_paths import get_tool_paths
-from .process_runner import run_analysis_tool
 
 
 MISSING = "—"
@@ -27,25 +27,18 @@ class MediaInfoDisplayDetails:
     warning: str | None = None
 
 
-def load_mediainfo_json(file_path: str) -> tuple[dict[str, Any], str | None]:
-    """Lädt die vollständige MediaInfo-JSON-Ausgabe für die Detailansicht."""
-    try:
-        exe = get_tool_paths().mediainfo
-        result = run_analysis_tool([exe, "--Output=JSON", file_path], timeout=60)
-        return json.loads(result.stdout or "{}"), None
-    except Exception as exc:
-        return {}, str(exc)
-
-
 def build_mediainfo_display_details(
     file_path: str,
     *,
     media_info: MediaInfo | None = None,
     payload: dict[str, Any] | None = None,
+    analysis: MediaAnalysis | None = None,
 ) -> MediaInfoDisplayDetails:
-    warning: str | None = None
     if payload is None:
-        payload, warning = load_mediainfo_json(file_path)
+        if analysis is None:
+            analysis = analyze_media_with_details(file_path)
+        payload = analysis.mediainfo_json
+        media_info = media_info or analysis.media_info
 
     tracks = _tracks(payload)
     general = _first_track(tracks, "general")
@@ -54,9 +47,23 @@ def build_mediainfo_display_details(
     subtitles = _tracks_of_type(tracks, "text")
     menus = _tracks_of_type(tracks, "menu")
 
-    if not payload:
-        return _fallback_details(file_path, media_info, warning)
+    if not tracks or (
+        analysis is not None and media_info is not None
+        and (len(audios) < len(media_info.audio_streams) or len(subtitles) < len(media_info.subtitle_streams))
+    ):
+        return _fallback_details(file_path, media_info, analysis)
 
+    return MediaInfoDisplayDetails(
+        source="MediaInfo.exe",
+        overview_rows=_mediainfo_overview_rows(file_path, general, videos, audios, subtitles, menus),
+        video_rows=_build_video_rows(videos[0] if videos else {}, media_info=media_info),
+        audio_rows=[_build_audio_row(track, idx) for idx, track in enumerate(audios, start=1)],
+        subtitle_rows=[_build_subtitle_row(track, idx) for idx, track in enumerate(subtitles, start=1)],
+        raw_text=json.dumps(payload, ensure_ascii=False, indent=2),
+    )
+
+
+def _mediainfo_overview_rows(file_path, general, videos, audios, subtitles, menus) -> list[tuple[str, str]]:
     video_bitrate = _first_number(videos[0] if videos else {}, "BitRate", "BitRate_Nominal")
     audio_bitrate_sum = sum(
         value or 0
@@ -75,7 +82,7 @@ def build_mediainfo_display_details(
         except OSError:
             file_size = None
 
-    overview_rows = [
+    return [
         ("Container", _join_values(general.get("Format"), general.get("Format_Profile"))),
         ("Dateigröße", _format_size(file_size)),
         ("Dauer", _format_duration(duration_s)),
@@ -93,26 +100,10 @@ def build_mediainfo_display_details(
         ("Analysetool", "MediaInfo.exe"),
     ]
 
-    video_rows = _build_video_rows(videos[0] if videos else {}, media_info=media_info)
-    audio_rows = [_build_audio_row(track, idx) for idx, track in enumerate(audios, start=1)]
-    subtitle_rows = [_build_subtitle_row(track, idx) for idx, track in enumerate(subtitles, start=1)]
-
-    raw_text = json.dumps(payload, ensure_ascii=False, indent=2)
-    return MediaInfoDisplayDetails(
-        source="MediaInfo.exe",
-        overview_rows=overview_rows,
-        video_rows=video_rows,
-        audio_rows=audio_rows,
-        subtitle_rows=subtitle_rows,
-        raw_text=raw_text,
-        warning=warning,
-    )
-
-
 def _fallback_details(
     file_path: str,
     media_info: MediaInfo | None,
-    warning: str | None,
+    analysis: MediaAnalysis | None,
 ) -> MediaInfoDisplayDetails:
     if media_info is None:
         return MediaInfoDisplayDetails(
@@ -122,40 +113,106 @@ def _fallback_details(
                 ("Analysetool", "MediaInfo nicht verfügbar"),
             ],
             raw_text="",
-            warning=warning or "MediaInfo konnte keine Daten liefern.",
+            warning="Die Medienanalyse konnte keine Daten liefern.",
         )
 
-    video = media_info.primary_video
+    ffprobe = analysis.ffprobe_json if analysis else {}
+    mkvmerge = analysis.mkvmerge_json if analysis else {}
+    fmt = ffprobe.get("format")
+    if not isinstance(fmt, dict):
+        fmt = {}
+    fp_audio = {stream.get("index"): stream for stream in _fp_streams_by_type(ffprobe, "audio")
+                if isinstance(stream.get("index"), int)}
+    chapters = ffprobe.get("chapters")
+    if not isinstance(chapters, list):
+        chapters = []
+    chapter_count = len(chapters)
+    if not chapter_count and isinstance(mkvmerge.get("chapters"), list):
+        chapter_count = sum(_first_number(row, "num_entries") or 0
+                            for row in mkvmerge["chapters"] if isinstance(row, dict))
     overview_rows = [
         ("Container", Path(file_path).suffix.lstrip(".").upper() or MISSING),
         ("Dateigröße", _format_size(media_info.size_bytes)),
         ("Dauer", _format_duration(media_info.duration_s)),
-        ("Gesamtbitrate", MISSING),
+        ("Gesamtbitrate", _format_bitrate(fmt.get("bit_rate"))),
         ("Video", str(len(media_info.video_streams))),
         ("Audio", str(len(media_info.audio_streams))),
         ("Untertitel", str(len(media_info.subtitle_streams))),
+        ("Kapitel", str(chapter_count) if "chapters" in ffprobe or "chapters" in mkvmerge else MISSING),
         ("Analysetool", media_info.analysis_source),
     ]
-    video_rows = []
-    if video:
-        video_rows = [
-            ("Codec", _value(video.codec)),
-            ("Auflösung", f"{video.width}×{video.height}" if video.width and video.height else MISSING),
-            ("Framerate", _value(video.frame_rate)),
-            ("Framerate-Modus", _value(video.frame_rate_mode)),
-            ("Frames", _format_int(video.frame_count)),
-            ("Bit-Tiefe", f"{video.bit_depth} Bit" if video.bit_depth else MISSING),
-            ("Pixelformat", _value(video.pix_fmt)),
-            ("HDR", _value(video.hdr_format or ("HDR" if media_info.is_hdr else "SDR"))),
-        ]
-
+    audio_rows = []
+    for ordinal, stream in enumerate(media_info.audio_streams, start=1):
+        probe = fp_audio.get(stream.index, {})
+        audio_rows.append(_build_audio_row({
+            "StreamOrder": stream.index if stream.index >= 0 else None,
+            "Language": stream.language,
+            "Format": stream.codec,
+            "Format_Profile": probe.get("profile"),
+            "Channels": stream.channels,
+            "ChannelLayout": stream.channel_layout,
+            "BitRate": stream.bitrate,
+            "SamplingRate": probe.get("sample_rate"),
+            "Duration": stream.duration_s,
+            "Title": stream.title,
+            "Default": stream.default,
+            "Forced": stream.forced,
+        }, ordinal))
+    subtitle_rows = [
+        _build_subtitle_row({
+            "StreamOrder": stream.index if stream.index >= 0 else None,
+            "Language": stream.language,
+            "Format": stream.codec,
+            "Title": stream.title,
+            "Default": stream.default,
+            "Forced": stream.forced,
+        }, ordinal)
+        for ordinal, stream in enumerate(media_info.subtitle_streams, start=1)
+    ]
+    warning = next((message for message in reversed(media_info.analysis_warnings)
+                    if message.startswith("MediaInfo ")), None)
+    if media_info.analysis_source == "Unbekannt":
+        warning = "Keine Analysequelle lieferte verwendbare Spuren."
     return MediaInfoDisplayDetails(
         source=media_info.analysis_source,
         overview_rows=overview_rows,
-        video_rows=video_rows,
-        raw_text="",
+        video_rows=_fallback_video_rows(media_info, ffprobe),
+        audio_rows=audio_rows,
+        subtitle_rows=subtitle_rows,
+        raw_text=json.dumps(mkvmerge or ffprobe, ensure_ascii=False, indent=2) if mkvmerge or ffprobe else "",
         warning=warning,
     )
+
+
+def _fallback_video_rows(media_info: MediaInfo, ffprobe: dict) -> list[tuple[str, str]]:
+    video = media_info.primary_video
+    if video is None:
+        return []
+    fp_videos = _fp_streams_by_type(ffprobe, "video")
+    tags = fp_videos[0].get("tags") if fp_videos else None
+    if not isinstance(tags, dict):
+        tags = {}
+    hdr = video.hdr_format or ("HDR" if media_info.is_hdr else "SDR")
+    if media_info.dolby_vision:
+        hdr = _join_values(
+            "Dolby Vision",
+            f"Profil {media_info.dv_profile}" if media_info.dv_profile else None,
+            f"Level {media_info.dv_level}" if media_info.dv_level else None,
+            "HDR10+" if media_info.has_hdr10plus else None,
+        )
+    return [
+        ("Codec", _join_values(video.codec, video.profile)),
+        ("Auflösung", f"{video.width}×{video.height}" if video.width and video.height else MISSING),
+        ("Framerate", _value(video.frame_rate)),
+        ("Framerate-Modus", _value(video.frame_rate_mode)),
+        ("Frames", _format_int(video.frame_count or tags.get("NUMBER_OF_FRAMES"))),
+        ("Bitrate", _format_bitrate(video.bitrate or tags.get("BPS"))),
+        ("Bit-Tiefe", f"{video.bit_depth} Bit" if video.bit_depth else MISSING),
+        ("Pixelformat", _value(video.pix_fmt)),
+        ("Transfer", _value(video.color_transfer)),
+        ("Primärfarben", _value(video.color_primaries)),
+        ("HDR", _value(hdr)),
+    ]
 
 
 def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) -> list[tuple[str, str]]:
@@ -168,8 +225,15 @@ def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) ->
         track.get("HDR_Format_Profile"),
         track.get("HDR_Format_Compatibility"),
     )
-    if hdr_format == MISSING and media_info:
-        hdr_format = media_info.primary_video.hdr_format if media_info.primary_video else None
+    if media_info:
+        if media_info.dolby_vision and "dolby vision" not in hdr_format.casefold():
+            hdr_format = _join_values(
+                "Dolby Vision",
+                f"Profil {media_info.dv_profile}" if media_info.dv_profile else None,
+                hdr_format if hdr_format != MISSING else None,
+            )
+        elif hdr_format == MISSING and media_info.primary_video:
+            hdr_format = media_info.primary_video.hdr_format
 
     return [
         ("Stream", _stream_label(track, 1)),
@@ -384,9 +448,9 @@ def _flags_label(track: dict[str, Any]) -> str:
     flags: list[str] = []
     default = str(track.get("Default") or "").strip().lower()
     forced = str(track.get("Forced") or "").strip().lower()
-    if default == "yes":
+    if default in {"yes", "true", "1"}:
         flags.append("Default")
-    if forced == "yes":
+    if forced in {"yes", "true", "1"}:
         flags.append("Forced")
     return ", ".join(flags) if flags else MISSING
 

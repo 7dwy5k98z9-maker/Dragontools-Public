@@ -462,6 +462,7 @@ class DVPartialFrameRepair:
             output_hevc=files.root / "_unused_partial_probe.hevc",
             vf_args=vf_args,
             profile_major=req.profile_major,
+            media_info=getattr(req, "media_info", None),
             source_stream_index=primary_ffmpeg_video_index(getattr(req, "media_info", None)),
         )
         source_vf = _extract_simple_vf(fingerprint_plan.command)
@@ -547,6 +548,7 @@ class DVPartialFrameRepair:
             output_hevc=replacement,
             vf_args=vf_args,
             profile_major=req.profile_major,
+            media_info=getattr(req, "media_info", None),
             source_stream_index=primary_ffmpeg_video_index(getattr(req, "media_info", None)),
         )
         processed_vf = _extract_simple_vf(plan.command)

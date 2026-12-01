@@ -207,7 +207,7 @@ class ConvertWidgetComposition:
         owner.add_files_btn.clicked.connect(owner._add_files)
         owner.add_folder_btn.clicked.connect(owner._add_folder)
         owner.remove_btn.clicked.connect(owner.remove_selected_files)
-        owner.clear_btn.clicked.connect(owner._clear)
+        owner.clear_btn.clicked.connect(owner._confirm_clear_queue)
         owner.queue_front_btn.clicked.connect(owner._queue_move_front)
         owner.queue_up_btn.clicked.connect(owner._queue_move_up)
         owner.queue_down_btn.clicked.connect(owner._queue_move_down)

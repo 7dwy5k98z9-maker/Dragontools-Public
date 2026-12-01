@@ -84,6 +84,7 @@ class EncoderSettingsPersistenceMixin:
             s.setValue(f"encoder/{c}/x265_psyrdoq", widgets.x265_psyrdoq.value())
             s.setValue(f"encoder/{c}/x265_bf", widgets.x265_bf.value())
             s.setValue(f"encoder/{c}/x265_la", widgets.x265_la.value())
+            s.setValue(f"encoder/{c}/x265_hdr10_opt", widgets.x265_hdr10_opt.isChecked())
             s.setValue(f"encoder/{c}/x265_crf", widgets.x265_crf.value())
             s.setValue(f"encoder/{c}/x265_preset", widgets.x265_preset.currentText())
             s.setValue(f"encoder/{c}/strip_only", widgets.strip_cb.isChecked())
@@ -161,6 +162,7 @@ class EncoderSettingsPersistenceMixin:
                     value = iv(key, None)
                     if value is not None:
                         widget.setValue(_safe_float(value, widget.value()))
+                widgets.x265_hdr10_opt.setChecked(to_bool(iv("x265_hdr10_opt", True), True))
                 widgets.nv_spatial.setChecked(to_bool(iv("nv_spatial", widgets.nv_spatial.isChecked())))
                 widgets.nv_temporal.setChecked(to_bool(iv("nv_temporal", widgets.nv_temporal.isChecked())))
                 widgets.strip_cb.setChecked(to_bool(iv("strip_only", widgets.strip_cb.isChecked())))

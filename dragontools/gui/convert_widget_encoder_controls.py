@@ -38,6 +38,7 @@ class EncoderOverrideControls:
         nvenc_options = scoped_encoder_options(options, active_encoder=encoder, target_encoder="nvenc")
         qsv_options = scoped_encoder_options(options, active_encoder=encoder, target_encoder="qsv")
         self._load_cpu(controls["cpu"], cpu_options)
+        controls["cpu"]["hdr10_opt"].setEnabled(self.default_codec == "h265")
         self._load_nvenc(controls["nvenc"], nvenc_options)
         controls["qsv"]["lookahead_depth"].setValue(_safe_int(qsv_options.get("lookahead_depth"), 40))
 
@@ -77,6 +78,7 @@ class EncoderOverrideControls:
                 "aq_strength": str(c["aq_strength"].value()), "psy_rd": str(c["psy_rd"].value()),
                 "psy_rdoq": str(c["psy_rdoq"].value()), "bf": c["bf"].value(),
                 "rc_lookahead": c["rc_lookahead"].value(),
+                "hdr10_opt": c["hdr10_opt"].isChecked(),
             })
         elif encoder == "nvenc":
             c = controls["nvenc"]
@@ -113,6 +115,7 @@ class EncoderOverrideControls:
         controls["psy_rdoq"].setValue(_safe_float(options.get("psy_rdoq"), 1.0))
         controls["bf"].setValue(_safe_int(options.get("bf"), 8))
         controls["rc_lookahead"].setValue(_safe_int(options.get("rc_lookahead"), 40))
+        controls["hdr10_opt"].setChecked(_safe_bool(options.get("hdr10_opt", True), True))
 
     @staticmethod
     def _load_nvenc(controls: dict, options: dict) -> None:

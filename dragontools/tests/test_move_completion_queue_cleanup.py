@@ -58,6 +58,50 @@ def _owner(qtbot, monkeypatch):
     return owner, state, ui, logs, popups
 
 
+@pytest.mark.parametrize('decision', [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+def test_clear_queue_button_confirms_during_conversion(qtbot, monkeypatch, decision):
+    owner, state, _ui, _logs, _popups = _owner(qtbot, monkeypatch)
+    owner.file_list.add_path('waiting.mkv')
+    state.thread = SimpleNamespace(isRunning=lambda: True)
+    defaults = []
+
+    def confirm(*args):
+        defaults.append(args[-1])
+        return decision
+
+    monkeypatch.setattr(QMessageBox, 'question', confirm)
+    owner.clear_btn.clicked.connect(owner._confirm_clear_queue)
+    owner.clear_btn.click()
+    assert defaults == [QMessageBox.StandardButton.No]
+    assert bool(owner.file_list.count()) == (decision == QMessageBox.StandardButton.No)
+
+
+def test_move_abort_option_targets_move_while_conversion_is_running(qtbot):
+    from unittest.mock import Mock
+    from PyQt6.QtWidgets import QComboBox
+    from dragontools.gui.conversion_worker_lifecycle import ConversionWorkerLifecycle
+
+    conversion = SimpleNamespace(isRunning=lambda: True, request_abort=Mock())
+    move = SimpleNamespace(isRunning=lambda: True, request_abort=Mock())
+    state = SimpleNamespace(thread=conversion, move_thread=move, watch_intake_blocked=False)
+    combo = QComboBox()
+    qtbot.addWidget(combo)
+    combo.addItems(['Sofort abbrechen', 'Nach Datei abbrechen'])
+    combo.addItem('Verschieben abbrechen', 'move')
+    combo.setCurrentIndex(combo.findData('move'))
+    lifecycle = ConversionWorkerLifecycle(
+        state=state, ui=SimpleNamespace(abort_combo=combo), log=Mock(),
+        set_start_enabled=Mock(), refresh_queue=Mock(), result_service=None,
+        progress_presenter=None, default_codec='hevc', collect_encoder_options=Mock(),
+    )
+
+    lifecycle.abort()
+
+    move.request_abort.assert_called_once_with('sofort')
+    conversion.request_abort.assert_not_called()
+    assert not state.watch_intake_blocked
+
+
 @pytest.mark.parametrize('dialog_action', ['confirm', 'error', 'retry'])
 def test_regular_move_modal_completion_clears_missing_source_before_release(qtbot, monkeypatch, tmp_path, dialog_action):
     owner, state, ui, logs, popups = _owner(qtbot, monkeypatch)

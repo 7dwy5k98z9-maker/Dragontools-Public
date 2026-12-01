@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V9.9.3 – Hilfe</title>
+<title>Dragon Tools V9.9.5 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -105,9 +105,9 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V9.9.3</h1>
+<h1>🐉 Dragon Tools V9.9.5</h1>
 <p>Stand 23.10.2026: konfigurierbare Standarduntertitel, verbesserte Sprach- und Serienerkennung, Mediathekimport mit Fortschritt sowie Korrekturen bei Verschieben, Laufzeitprüfung und Programmende.</p>
-<p>DragonTools V9.9.3 unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
+<p>DragonTools V9.9.5 unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
 <p style="text-align:center;color:#64748b;">
   Multifunktionales Video-Konvertierungstool · H.264 · H.265 · AV1 · DV · HDR10+ · Remux · ISO-Remux · Videomerge  
 
@@ -345,7 +345,7 @@ Wird der Erhalt von Dolby Vision oder HDR10+ in den Datei-Einstellungen deaktivi
 <strong>Move-Recovery nach einem Absturz:</strong> Ein vorhandenes Ziel allein gilt nicht als erfolgreicher Commit. Nur wenn das Ziel existiert und die Quelle bereits entfernt ist, darf ein temporäres Altbestand-Backup automatisch bereinigt werden. Existieren Quelle und Ziel gleichzeitig, behandelt Dragon Tools den Zustand als mehrdeutig, erhält das Backup und zeigt den Recovery-Hinweis in der offenen Verschiebequeue an.
 </div>
 </div>
-<div class="panel"><h3>Kopieren und Integritätsprüfung</h3><p>Beim Verschieben auf ein anderes Laufwerk oder ein NAS vergleicht DragonTools die vollständige Kopie mit der Quelle. Dieser Lesevergleich liefert zugleich den Prüfnachweis für das Verschiebejournal und erspart zusätzliche vollständige Dateizugriffe. Vor dem Löschen der Quelle werden Quelle und installiertes Ziel frisch geprüft. Die anschließende Aktualisierung der Mediathek-Datenbank bleibt erhalten.</p></div>
+<div class="panel"><h3>Kopieren und Größenprüfung</h3><p>Beim laufwerksübergreifenden Verschieben wird die Hauptdatei einmal kopiert. DragonTools gleicht danach die Bytezahl ab und prüft die Identität von Quelle und Ziel vor der Quelllöschung. Für Sidecars wie NFO, Untertitel und Trickplay genügen Kopiererfolg und Dateinachweis. Die Verschiebeprüfung liest den Dateiinhalt dafür nicht erneut für SHA-256.</p><p>„Verschieben abbrechen“ beendet den aktiven Verschiebeauftrag auch bei laufender Konvertierung. Noch nicht übernommene Kopien und gesicherte Zielkonflikte werden gemäß Verschiebejournal behandelt.</p><p>„Alle“ leert die Warteliste. Solange eine Konvertierung läuft, fragt DragonTools vorher nach. Der bereits gestartete Konvertierungsauftrag läuft weiter.</p></div>
 <!-- STATUS UI -->
 <a name="statusui"></a><h2 id="statusui"><span style="color:#64748b;font-size:.85em;margin-right:6px;">9.</span>🔥 Restdauer, Gesamtfortschritt &amp; Banner</h2>
 <div class="panel"><h3>Windows-Benachrichtigungen</h3><p>Optional meldet die native Qt-/Windows-Tray-Integration Fehler und den tatsächlichen Queue-Abschluss einschließlich Move-Ergebnis. Einzeldatei-Erfolge sind separat einschaltbar und standardmäßig aus. Pending-Zustände erzeugen noch keine Erfolgsmeldung; ein Abbruch wird nicht als erfolgreicher Queue-Abschluss gemeldet. Die Zustellung erfolgt best effort, ohne externe Benachrichtigungsdienste.</p></div>
@@ -466,6 +466,7 @@ Das Ergebnis wird im Log angezeigt: <em>🤖 GPU-Auto: NVENC erkannt.</em>
 <tr><td>psy-rdoq</td><td>1.0</td><td>Psycho-visuelle Quantisierung. Zu hohe Werte können künstlich wirken oder Dateien vergrößern</td></tr>
 <tr><td>B-Frames</td><td>8</td><td>8 ist optimal für H.265; Lookahead wird nur mit aktiven B-Frames gesetzt</td></tr>
 <tr><td>Lookahead</td><td>40</td><td>Analysiert kommende Frames für bessere Szenen- und Bitratenentscheidungen</td></tr>
+<tr><td>HDR10-Optimierung automatisch</td><td>Aktiviert</td><td>Übergibt <code>hdr10-opt=1</code> nur an CPU/libx265 mit bestätigten BT.2020/PQ-Bilddaten und 10 Bit 4:2:0. Echte Farbkonvertierungen werden berücksichtigt. HLG ohne PQ-Konvertierung, SDR und unklare Farbangaben aktivieren den Parameter nicht. Die Einstellung wird gespeichert und in Profilen sowie Datei-Overrides übernommen. Dateigröße und Rechenzeit können steigen.</td></tr>
 </table>
 </div>
 </details>
@@ -495,7 +496,7 @@ Dolby Vision und HDR10+ können trotz Erkennung bewusst nicht erhalten werden. D
 AV1 Dolby Vision wird derzeit nativ über FFmpeg/libsvtav1 als Profile 10 geschrieben. Profil 7 sowie Crop/Skalierung und Untertitel-Burn-In im AV1-DV-Pfad werden fail-closed abgelehnt. AV1 HDR10+ nutzt FFmpeg/libaom-av1 für die T.35/OBU-Metadaten; dieser Pfad ist deutlich langsamer als der normale SVT-AV1-Pfad und wird deshalb als Spezialoption behandelt. Für beide Metadatenpfade ist die Erhaltung derzeit nur mit CPU freigegeben; NVENC/QSV/AMF brechen ab, statt Metadaten still zu verlieren. Enthält eine AV1-Quelle gleichzeitig Dolby Vision und HDR10+ und sind beide Erhaltungsoptionen aktiv, hat Dolby Vision Priorität: Dragon Tools nutzt AV1-DV10/SVT-AV1, übernimmt HDR10+ bewusst nicht und zeigt dazu eine INFO im Kurzlog. Ein expliziter per-Datei-Override auf AV1-HDR10+ bleibt möglich.
 </div>
 <div class="callout ok">
-<strong>DV-Ablauf in V9.9.3 – Direct-MKV:</strong><br/>
+<strong>DV-Ablauf in V9.9.5 – Direct-MKV:</strong><br/>
 Bei Matroska liest Dragon Tools die Dolby-Vision-RPU für Profil 5/7/8 direkt aus dem Originalcontainer und normalisiert sie auf den vorgesehenen P8.1-Metadatenpfad. Der Bild-Encode liest ebenfalls direkt die Original-MKV; <code>source.hevc</code> und <code>p8.hevc</code> sind keine regulären Bildquellen mehr. Ein roher <code>encoded.hevc</code>-Stream entsteht erst dort, wo <code>dovi_tool inject-rpu</code> ihn benötigt. Nur Container-/Metadaten-Fallbacks dürfen weiterhin einen temporären HEVC-Hilfsstream erzeugen.
 <br/><br/>
 Bei DV Profil 5 wird der Base Layer beim Encode weiterhin mit <code>libplacebo</code> von ICtCp nach BT.2020/PQ gewandelt. <strong>Der FFmpeg-AutoCrop ist die alleinige Quelle für den physischen Bild-Crop.</strong> RPU-Level-5 wird diagnostisch abgeglichen und danach an die tatsächlich gecroppte Zielgeometrie angepasst.
@@ -1289,7 +1290,7 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <tr><td>Video</td><td>Auflösung, Codec, PixFmt, HDR, HDR10+, Dolby Vision, Bit-Tiefe, Farbraum</td></tr>
 <tr><td>Audio</td><td>Alle erkannten Audiospuren mit Sprache, Codec, Kanalzahl und Bitrate</td></tr>
 <tr><td>Untertitel</td><td>Anzahl, Sprache, Format und Forced-Status</td></tr>
-<tr><td>Analysequelle</td><td>Zeigt an, ob MediaInfo.exe, FFmpeg/ffprobe oder beide verwendet wurden</td></tr>
+<tr><td>Analysequelle</td><td>Nennt ffprobe, MediaInfo und bei Bedarf MKVToolNix</td></tr>
 </table>
 <div class="callout ok">
 <strong>Vor dem Start:</strong> Du kannst schnell prüfen, ob eine Datei wirklich Dolby Vision oder HDR10+ enthält, ob die richtige Audiospur vorhanden ist und ob Forced-Untertitel erkannt wurden.
@@ -1319,23 +1320,10 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <a name="medienanalyse"></a><h2 id="medienanalyse"><span style="color:#64748b;font-size:.85em;margin-right:6px;">31.</span>🔍 Medienanalyse</h2>
 <div class="panel"><h3>Primärvideo und HDR Erkennung</h3><p>Analyse und Pipelinewahl beziehen sich auf die primäre Videospur. FFmpeg-Streamindex und Matroska-Tracknummer bleiben getrennte Kennungen. HDR10+ oder Dolby Vision auf einer zweiten Videospur schaltet die primäre Pipeline nicht um. BT.2020-Primaries allein beweisen kein HDR. Unplausible Einheiten, fehlende Probewerte und widersprüchliche DV-Profile werden konservativ ausgewertet; der Medienvertrag prüft auch das erwartete DV-Profil.</p></div>
 <div class="panel">
-<p>Für die Medienanalyse verlässt sich Dragon Tools in erster Linie auf MediaInfo. ffprobe ergänzt fehlende Streamdetails und dient als Fallback, wenn MediaInfo bei einzelnen Feldern keine eindeutige Antwort liefert.</p>
-<h3>Analyse-Logik</h3>
-<ul>
-<li><strong>MediaInfo.exe</strong> ist die Hauptquelle für HDR-, Dolby-Vision-, Farbraum- und Metadaten-Erkennung.</li>
-<li><strong>FFmpeg / ffprobe</strong> dient als Fallback und Ergänzung für Streamdetails wie PixFmt, Stream-Indizes, Kanal-Layouts und weitere Container-Informationen.</li>
-</ul>
-<table class="table" style="border-collapse:collapse;">
-<tr><th>Tool</th><th>Rolle</th></tr>
-<tr><td>MediaInfo.exe</td><td>Hauptquelle für HDR, Dolby Vision, Profil-Erkennung, Farbraum und viele Metadaten</td></tr>
-<tr><td>FFmpeg / ffprobe</td><td>Fallback und Zusatzinformationen, wenn MediaInfo bestimmte Werte nicht liefert</td></tr>
-</table>
-<div class="callout ok">
-<strong>Wichtig:</strong> Die Medienanalyse läuft jetzt vorrangig über <strong>MediaInfo.exe</strong>. Das verbessert vor allem die Erkennung von Dolby Vision, HDR und Farbraum deutlich.
-</div>
-<div class="callout warn">
-<strong>Hinweis:</strong> Wenn HDR oder Dolby Vision nicht erkannt wird, liegt das meistens an fehlenden oder ungewöhnlich gespeicherten Metadaten in der Quelldatei oder an einer fehlenden MediaInfo-Installation.
-</div>
+<h3>Reihenfolge der Analyse</h3>
+<p>ffprobe liest zuerst die Spuren, Laufzeit und Containerdaten. Der Medieninfo-Dialog zeigt diese Daten, sobald sie vorliegen. MediaInfo ergänzt sie mit bis zu drei Versuchen von je zehn Sekunden. Es probiert die Standardeinstellung, dann <code>--<code>--ParseSpeed=0</code>.1</code> und zuletzt <code>--ParseSpeed=0</code>. MKVToolNix liefert bei Matroska-Dateien ohne nutzbare ffprobe-Spuren die Trackübersicht.</p>
+<p>Dolby Vision lässt sich aus einem strukturierten DOVI-Datensatz von ffprobe auch ohne MediaInfo erkennen. Bei HDR10+ ergänzt bei Bedarf eine kurze Frame-Probe die Streamdaten. MKVToolNix-Tracknummern dienen der Anzeige. Die Konvertierung benötigt verlässliche globale FFmpeg-Streamindizes.</p>
+<p>Die abschließende HDR-Prüfung fertiger Ausgaben verwendet weiterhin die reguläre MediaInfo-Prüfung.</p>
 </div>
 <!-- HDR VERGLEICH -->
 <!-- OUTPUT-VALIDIERUNG -->
@@ -1531,7 +1519,7 @@ Sobald DRC oder Lautheitsnormalisierung aktiv eingreift, ist Stream-Copy für di
 <div class="callout">Die detaillierten Regeln, Alias-/Fuzzy-Logik und Providerbewertung stehen in den folgenden Kapiteln. Genau diese Trennung macht die Prozentwerte nachvollziehbar.</div>
 </div>
 <a name="renamerrules"></a><h2 id="renamerrules"><span style="color:#64748b;font-size:.85em;margin-right:6px;">42.</span>🧩 Renamer-Regeln &amp; Release-Normalisierung</h2><div class="panel">
-<p>Unter <strong>Regeln → Renamer-Regeln</strong> sowie im globalen Regelfenster befindet sich der aktuelle V9.9.3-Regelbereich für Dateinamen und Match-Logik.</p>
+<p>Unter <strong>Regeln → Renamer-Regeln</strong> sowie im globalen Regelfenster befindet sich der aktuelle V9.9.5-Regelbereich für Dateinamen und Match-Logik.</p>
 <h3>Dateizeichen</h3>
 <table class="table"><tr><th>Standard</th><th>Ersetzung</th><th>Grund</th></tr>
 <tr><td><code>*</code></td><td><code>X</code></td><td>Windows-ungültiges Zeichen</td></tr>
@@ -1687,7 +1675,7 @@ WHERE upper(ni.severity) = 'ERROR';</code></pre>
 <div class="panel">
 <p>TMDB und TheTVDB können getrennt oder gemeinsam verwendet werden. Bei <strong>Beide</strong> ist die Provider-Präferenz nur ein Tie-Breaker bei gleicher Match-Qualität; sie blendet den zweiten Provider nicht aus.</p>
 <table class="table" style="border-collapse:collapse;">
-<tr><th>Bereich</th><th>Verhalten in V9.9.3</th></tr>
+<tr><th>Bereich</th><th>Verhalten in V9.9.5</th></tr>
 <tr><td>Nur ein Provider</td><td>Bis zu 6 gültige Kandidaten.</td></tr>
 <tr><td>TMDB + TheTVDB</td><td>Bis zu 6 Kandidaten je Provider, also maximal 12.</td></tr>
 <tr><td>Serienkandidaten</td><td>Mehrere echte Serienresultate werden geprüft. Existiert SxxExx beim Provider, wird der Episodentreffer verwendet. Ist die Episode noch nicht angelegt, kann ein eindeutiger Serientreffer mit <code>Folge XX</code> als abgesenktem Fallback weiterverwendet werden.</td></tr>
@@ -1731,7 +1719,7 @@ Zusatzmaterial nur vor dem ersten gemeinsamen Bildbereich oder nach dem letzten 
 <table class="table shortcut-table" style="border-collapse:collapse;">
 <tr><th>Taste</th><th>Funktion</th></tr>
 <tr><td><kbd>F1</kbd></td><td>Diese Hilfe öffnen</td></tr>
-<tr><td><kbd>F2</kbd></td><td>DragonToolsV9.9.3-PDF-Handbuch öffnen</td></tr>
+<tr><td><kbd>F2</kbd></td><td>DragonToolsV9.9.5-PDF-Handbuch öffnen</td></tr>
 <tr><td><kbd>F9</kbd></td><td>System prüfen / Werkzeuge testen (ffmpeg, mkvmerge usw.)</td></tr>
 <tr><td><kbd>F11</kbd></td><td>Änderungshistorie Legacy V8 öffnen</td></tr>
 <tr><td><kbd>F12</kbd></td><td>Änderungshistorie V9 öffnen</td></tr>
@@ -1873,7 +1861,7 @@ Das Log dokumentiert jetzt besonders wichtige technische Entscheidungen:
 <details>
 <summary>Dolby Vision wird nicht erkannt</summary>
 <div class="content">
-<p>Die Erkennung erfolgt vorrangig über <strong>MediaInfo.exe</strong>. <strong>FFmpeg/ffprobe</strong> dient als Fallback und Ergänzung.</p>
+<p>Dolby Vision lässt sich aus einem strukturierten DOVI-Datensatz von ffprobe auch ohne MediaInfo erkennen. Bei HDR10+ ergänzt bei Bedarf eine kurze Frame-Probe die Streamdaten. MKVToolNix-Tracknummern dienen der Anzeige. Die Konvertierung benötigt verlässliche globale FFmpeg-Streamindizes.</p>
 <ul>
 <li><strong>MediaInfo.exe</strong> sollte korrekt gefunden werden (F9 prüfen)</li>
 <li><strong>dovi_tool.exe</strong> wird für die DV-Verarbeitung benötigt, nicht für die reine Erkennung</li>
@@ -1952,7 +1940,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle V9.9.3-Historie und getrennt davon die Legacy-Historien der älteren Entwicklungsstände. Der V9-Dialog verwendet jetzt eine <strong>seitenbasierte Darstellung</strong> statt eines langen Scrolltextes.</p>
+<p>Hier findest du die aktuelle V9.9.5-Historie und getrennt davon die Legacy-Historien der älteren Entwicklungsstände. Der V9-Dialog verwendet jetzt eine <strong>seitenbasierte Darstellung</strong> statt eines langen Scrolltextes.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -1994,7 +1982,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <details>
 <summary>Warum zeigt die Medieninfo andere Werte als ein anderer Player oder ein anderes Tool?</summary>
 <div class="content">
-<p>Dragon Tools nutzt vorrangig MediaInfo.exe und ergänzt fehlende Werte über FFmpeg/ffprobe. Andere Programme gewichten Metadaten teilweise anders oder zeigen containerabhängige Werte in einer anderen Form an.</p>
+<p>ffprobe liest zuerst die Spuren, Laufzeit und Containerdaten. Der Medieninfo-Dialog zeigt diese Daten, sobald sie vorliegen. MediaInfo ergänzt sie mit bis zu drei Versuchen von je zehn Sekunden. Es probiert die Standardeinstellung, dann ParseSpeed=0.1 und zuletzt ParseSpeed=0. MKVToolNix liefert bei Matroska-Dateien ohne nutzbare ffprobe-Spuren die Trackübersicht. Andere Programme können einzelne Metadaten abweichend ausgeben.</p>
 </div>
 </details>
 <details>
@@ -2141,7 +2129,7 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
 <div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
 <div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V9.9.3</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V9.9.5</span></div>
 </div>
 </body>
 </html>

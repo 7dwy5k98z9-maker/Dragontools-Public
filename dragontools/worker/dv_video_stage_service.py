@@ -309,6 +309,8 @@ class DVVideoStageService:
             output_hevc=files.enc_hevc,
             vf_args=state.effective_vf_args or req.vf_args,
             profile_major=req.profile_major,
+            media_info=req.media_info,
+            log=self._log,
             source_stream_index=primary_ffmpeg_video_index(req.media_info),
         )
         if plan.uses_libplacebo:

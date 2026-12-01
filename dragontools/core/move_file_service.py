@@ -29,7 +29,7 @@ from .move_transfer_executor import MoveTransferExecutor
 from .move_transaction import remove_path
 from .callback_dispatch import best_effort_callback
 from .journal_runtime import journal_transaction
-from .transaction_identity import validate_destination_name, receipt_matches
+from .transaction_identity import receipt_identity_matches, receipt_matches, validate_destination_name
 
 
 class JournalLike(Protocol):
@@ -73,7 +73,7 @@ class MoveFileService:
         )
         self.last_result: dict | None = None
 
-    def _preparation_service(self) -> MovePreparationService:
+    def _preparation_service(self, *, verify_copy_size: bool = True) -> MovePreparationService:
         return MovePreparationService(
             conflict_mode=self.conflict_mode,
             log=self._log,
@@ -82,10 +82,18 @@ class MoveFileService:
             describe_episode_replacement=lambda result, dst, conflicts, artifacts: (
                 self._prepare_episode_identity_replacement(result, dst, conflicts, artifacts)
             ),
+            checkpoint=self._transfer.check_abort,
+            verify_copy_size=verify_copy_size,
         )
 
-    def prepare_move(self, src, dst_dir, *, dest_name: str | None = None) -> dict:
-        prepared = self._preparation_service().prepare(src, dst_dir, dest_name=dest_name)
+    def prepare_move(self, src, dst_dir, *, dest_name: str | None = None,
+                     verify_copy_size: bool = True) -> dict:
+        try:
+            prepared = self._preparation_service(verify_copy_size=verify_copy_size).prepare(
+                src, dst_dir, dest_name=dest_name,
+            )
+        except InterruptedError:
+            prepared = {"ready": False, "result": new_move_result(src, dst_dir, dest_name=dest_name)}
         self.last_result = dict(prepared.get("result") or {})
         return prepared
 
@@ -99,9 +107,12 @@ class MoveFileService:
         dest_name: str | None = None,
         prepared: dict | None = None,
         protected_paths=None,
+        verify_copy_size: bool = True,
     ) -> tuple[bool, dict]:
         validate_destination_name(dest_name)
-        prepared = dict(prepared or self.prepare_move(src, dst_dir, dest_name=dest_name))
+        prepared = dict(prepared or self.prepare_move(
+            src, dst_dir, dest_name=dest_name, verify_copy_size=verify_copy_size,
+        ))
         result = dict(prepared.get("result") or new_move_result(src, dst_dir, dest_name=dest_name))
         prepared["result"] = result
         self.last_result = result
@@ -109,8 +120,11 @@ class MoveFileService:
         self._wait()
         if self._abort_immediately():
             return False, result
-        if not src_p.exists() or ('source_receipt' in prepared
-                and not receipt_matches(src_p, prepared['source_receipt'])):
+        source_receipt = prepared.get('source_receipt')
+        if not src_p.exists() or ('source_receipt' in prepared and (
+                not receipt_identity_matches(src_p, source_receipt)
+                or ((src_p.is_dir() or src_p.is_symlink())
+                    and not receipt_matches(src_p, source_receipt)))):
             result['preparation_invalidated'] = True
             result['error'] = 'Vorbereitete Quelle fehlt oder wurde verändert.'
             return False, result
@@ -128,9 +142,11 @@ class MoveFileService:
         if not bool(prepared.get("ready", True)):
             return False, result
         if src_p.is_dir():
-            return self.move_directory(src_p, dst_p, result), result
+            return self.move_directory(src_p, dst_p, result, verify_copy_size=verify_copy_size), result
         if dst_p.exists() and src_p.exists() and same_path(src_p, dst_p):
-            return self._transfer.finish_existing_file(src_p, dst_p, result), result
+            return self._transfer.finish_existing_file(
+                src_p, dst_p, result, verify_copy_size=verify_copy_size,
+            ), result
 
         commit = self._preparation_service().resolve_commit(
             prepared, src_p=src_p, dst_p=dst_p, protected_paths=protected_paths
@@ -142,7 +158,10 @@ class MoveFileService:
         conflicts = list(commit.get("transaction_conflicts") or [])
         backup_pairs: list[dict[str, str]] = []
         if conflicts:
-            prepared_backups = self.backup_conflicts_transactional(src_p, conflicts, result)
+            approved = {**prepared.get('approved_conflicts', {}), **prepared.get('approved_artifacts', {})}
+            prepared_backups = self._conflicts.backup(
+                src_p, conflicts, result, approved=approved, checkpoint=self._transfer.check_abort,
+            )
             if prepared_backups is None:
                 return False, result
             backup_pairs = prepared_backups
@@ -155,6 +174,7 @@ class MoveFileService:
             replacement_mode=commit.get("replacement_mode"),
             hook=hook,
             source_receipt=prepared.get('source_receipt'),
+            verify_copy_size=verify_copy_size,
         )
         return ok, result
 
@@ -184,8 +204,9 @@ class MoveFileService:
     def _notify_progress(self, hook, amount: int) -> bool:
         return self._transfer.notify_progress(hook, amount)
 
-    def move_directory(self, src_p: Path, dst_p: Path, result: dict) -> bool:
-        return self._transfer.move_directory(src_p, dst_p, result, conflict_mode=self.conflict_mode)
+    def move_directory(self, src_p: Path, dst_p: Path, result: dict, *, verify_copy_size: bool = True) -> bool:
+        return self._transfer.move_directory(src_p, dst_p, result, conflict_mode=self.conflict_mode,
+                                             verify_copy_size=verify_copy_size)
 
     def backup_conflicts_transactional(self, source_path: str | Path, conflicts: list[Path], result: dict) -> list[dict[str, str]] | None:
         return self._conflicts.backup(source_path, conflicts, result)

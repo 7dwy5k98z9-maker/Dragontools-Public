@@ -7,14 +7,14 @@ from .verification_control import require_running
 
 
 def owned_media_runner(worker):
-    runner = owned_probe_runner(worker, label="Quellmedienanalyse")
+    runner = owned_probe_runner(worker, label="Quellmedienanalyse", retry_on_timeout=True)
 
     def owned_run(command, **kwargs):
         try:
             result = runner(command, **kwargs)
         except RuntimeError as exc:
             raise AnalysisStoppedError(str(exc)) from exc
-        if result.returncode != 0:
+        if result.returncode != 0 and not kwargs.get("allow_error", False):
             raise RuntimeError(result.stderr or "Quellmedienanalyse fehlgeschlagen.")
         return result
 

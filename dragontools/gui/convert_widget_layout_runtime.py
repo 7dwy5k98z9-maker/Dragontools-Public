@@ -178,6 +178,7 @@ class ConvertWidgetLayoutRuntimeMixin:
         self.w.pause_btn.setEnabled(False)
         self.w.abort_combo = QComboBox()
         self.w.abort_combo.addItems(["Sofort abbrechen", "Nach Datei abbrechen"])
+        self.w.abort_combo.addItem("Verschieben abbrechen", "move")
         self.w.abort_btn = QPushButton("\u274c Abbrechen")
         self.w.abort_btn.setEnabled(False)
         action_row.addWidget(self.w.move_finished_btn, 1)

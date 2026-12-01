@@ -185,6 +185,7 @@ class IncrementalMoveLifecycle:
         result_signal = getattr(move_thread, "batch_finished", None) or move_thread.finished
         result_signal.connect(lambda *_args, thread=move_thread: self.finish(thread))
         move_thread.start()
+        ui.abort_btn.setEnabled(True)
 
     def finish(self, move_thread=None) -> None:
         move_thread = move_thread or self._state.move_thread
@@ -213,7 +214,10 @@ class IncrementalMoveLifecycle:
             if state.move_thread is move_thread:
                 state.move_thread = None
             retire_move_thread(state, move_thread)
-            self._log_finish(move_ok, move_errors)
+            if getattr(move_thread, "abort_requested", False):
+                self._log(f"Zwischenverschieben abgebrochen. {move_ok} Datei(en) verschoben.", "warn")
+            else:
+                self._log_finish(move_ok, move_errors)
 
             conversion_running = bool(state.thread and state.thread.isRunning())
             self._set_queue_edit(True)

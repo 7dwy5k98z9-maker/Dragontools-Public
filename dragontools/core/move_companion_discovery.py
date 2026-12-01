@@ -31,6 +31,7 @@ def discover_move_companions(video_path: str | Path) -> list[str]:
 
     trickplay_name = f"{video.stem}.trickplay".casefold()
     exact_nfo = f"{video.stem}.nfo".casefold()
+    chapter_names = {f"{stem_cf}{suffix}" for suffix in ('.chapters.xml', '.chapter.xml', '-chapters.xml')}
 
     for entry in entries:
         name_cf = entry.name.casefold()
@@ -41,7 +42,7 @@ def discover_move_companions(video_path: str | Path) -> list[str]:
         if not entry.is_file():
             continue
 
-        if name_cf == exact_nfo:
+        if name_cf == exact_nfo or name_cf in chapter_names:
             found.append(entry)
             continue
 

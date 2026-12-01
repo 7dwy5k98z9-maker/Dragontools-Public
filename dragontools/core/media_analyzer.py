@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .media_analyzer_io import (
@@ -14,6 +15,7 @@ from .media_analyzer_io import (
 )
 from .media_analyzer_dynamic_hdr import apply_hdr10plus_frame_fallback
 from .media_analyzer_metadata import collect_video_metadata, log_video_metadata
+from .media_analyzer_mkv import as_media_tracks, identify_matroska
 from .media_analyzer_result import build_media_info
 from .media_analyzer_streams import (
     _build_audio_streams,
@@ -42,13 +44,21 @@ class MediaInfoHdrInspection:
         return self.available and self.video_found
 
 
+@dataclass(frozen=True, slots=True)
+class MediaAnalysis:
+    media_info: MediaInfo
+    mediainfo_json: dict
+    ffprobe_json: dict
+    mkvmerge_json: dict
+
+
 def inspect_dynamic_hdr_with_mediainfo(
     path: str,
     tools: ToolPaths | None = None,
 ) -> MediaInfoHdrInspection:
     """Prüft DV/HDR10+ ausschließlich über MediaInfo am fertigen Container."""
     resolved_tools = tools or get_tool_paths()
-    payload, warnings, available = _run_mediainfo_json(path, resolved_tools)
+    payload, warnings, available = _run_mediainfo_json(path, resolved_tools, verify_output=True)
     videos = _mi_video_tracks(payload) if payload else []
     if not available or not videos:
         return MediaInfoHdrInspection(
@@ -71,34 +81,62 @@ def inspect_dynamic_hdr_with_mediainfo(
     )
 
 
-def _analysis_payloads(
+def analyze_media(path: str, tools: ToolPaths | None = None, *, run_process=None) -> MediaInfo:
+    return analyze_media_with_details(path, tools, run_process=run_process).media_info
+
+
+def analyze_media_with_details(
+    path: str,
+    tools: ToolPaths | None = None,
+    *,
+    run_process=None,
+    on_probe: Callable[[MediaAnalysis], None] | None = None,
+) -> MediaAnalysis:
+    """Keep the original probe results for the dialog and publish the stream inventory early."""
+    tools = tools or get_tool_paths()
+    runner = {"run_process": run_process} if run_process is not None else {}
+    fp_json, warnings = _run_ffprobe_json(path, tools, **runner)
+    has_ffprobe_tracks = any(_fp_streams_by_type(fp_json, kind) for kind in ("video", "audio", "subtitle"))
+    mkv_json = {}
+    if not has_ffprobe_tracks:
+        if fp_json:
+            warnings.append("ffprobe lieferte keine verwendbaren Spuren.")
+        mkv_json, mkv_warnings = identify_matroska(path, tools, **runner)
+        warnings.extend(mkv_warnings)
+
+    mkv_tracks = as_media_tracks(mkv_json)
+    probe_source = "ffprobe" if has_ffprobe_tracks else ""
+    if mkv_tracks:
+        probe_source = "MKVToolNix"
+    if on_probe is not None and probe_source:
+        preliminary = _build_analysis(
+            path, tools, mkv_tracks, fp_json, probe_source, list(warnings), probe_frames=False,
+        )
+        on_probe(MediaAnalysis(preliminary, {}, fp_json, mkv_json))
+
+    mi_json, mi_warnings, _ = _run_mediainfo_json(path, tools, **runner)
+    warnings.extend(mi_warnings)
+    sources = [name for name in ("MediaInfo.exe" if mi_json else "", probe_source) if name]
+    if not sources:
+        warnings.append("Keine Analysequelle lieferte verwendbare Spuren.")
+    info = _build_analysis(
+        path, tools, mi_json or mkv_tracks, fp_json, " + ".join(sources) or "Unbekannt",
+        warnings, run_process=run_process,
+    )
+    return MediaAnalysis(info, mi_json, fp_json, mkv_json)
+
+
+def _build_analysis(
     path: str,
     tools: ToolPaths,
-    *, run_process=None,
-) -> tuple[dict, dict, str, list[str]]:
-    warnings: list[str] = []
-    media_info_json, media_info_warnings, media_info_found = _run_mediainfo_json(path, tools, **({"run_process": run_process} if run_process is not None else {}))
-    warnings.extend(media_info_warnings)
-
-    ffprobe_json, ffprobe_warnings = _run_ffprobe_json(path, tools, **({"run_process": run_process} if run_process is not None else {}))
-    warnings.extend(ffprobe_warnings)
-    if media_info_found and media_info_json:
-        source = "MediaInfo.exe + ffprobe" if ffprobe_json else "MediaInfo.exe"
-    elif ffprobe_json:
-        source = (
-            "MediaInfo versucht aber nicht gefunden, Fallback auf FFmpeg"
-            if not media_info_found
-            else "MediaInfo.exe (fehlgeschlagen), Fallback auf FFmpeg"
-        )
-    else:
-        warnings.append("Keine Analysequelle erfolgreich: weder MediaInfo noch ffprobe lieferten Daten")
-        source = "Unbekannt"
-    return media_info_json, ffprobe_json, source, warnings
-
-
-def analyze_media(path: str, tools: ToolPaths | None = None, *, run_process=None) -> MediaInfo:
-    resolved_tools = tools or get_tool_paths()
-    mi_json, fp_json, analysis_source, warnings = _analysis_payloads(path, resolved_tools, **({"run_process": run_process} if run_process is not None else {}))
+    mi_json: dict,
+    fp_json: dict,
+    analysis_source: str,
+    warnings: list[str],
+    *,
+    run_process=None,
+    probe_frames: bool = True,
+) -> MediaInfo:
 
     mi_general = _mi_general_track(mi_json)
     mi_videos = _mi_video_tracks(mi_json)
@@ -109,8 +147,8 @@ def analyze_media(path: str, tools: ToolPaths | None = None, *, run_process=None
     fp_subtitles = _fp_streams_by_type(fp_json, "subtitle")
 
     video_streams = _build_video_streams(mi_videos, fp_videos, mi_json, warnings)
-    frame_hdr_fallback = apply_hdr10plus_frame_fallback(
-        path, resolved_tools, video_streams, warnings,
+    frame_hdr_fallback = probe_frames and apply_hdr10plus_frame_fallback(
+        path, tools, video_streams, warnings,
         **({"run_process": run_process} if run_process is not None else {}),
     )
     if frame_hdr_fallback:
@@ -120,11 +158,12 @@ def analyze_media(path: str, tools: ToolPaths | None = None, *, run_process=None
     metadata = collect_video_metadata(
         video_streams, mi_videos, fp_videos, analysis_warnings=warnings
     )
-    log_video_metadata(
-        analysis_source=analysis_source,
-        video_streams=video_streams,
-        metadata=metadata,
-    )
+    if probe_frames:
+        log_video_metadata(
+            analysis_source=analysis_source,
+            video_streams=video_streams,
+            metadata=metadata,
+        )
     return build_media_info(
         path=path,
         mi_general=mi_general,

@@ -9,7 +9,7 @@ from ..core.encoder_profile_override import (
 
 _ENCODER_KEYS = {"cpu", "nvenc", "qsv", "amf"}
 _ENCODER_OPTION_KEYS = {
-    "cpu": {"tune", "aq_mode", "aq_strength", "psy_rd", "psy_rdoq", "bf", "rc_lookahead"},
+    "cpu": {"tune", "aq_mode", "aq_strength", "psy_rd", "psy_rdoq", "bf", "rc_lookahead", "hdr10_opt"},
     "nvenc": {
         "preset", "cq", "bf", "bref_mode", "rc_lookahead", "lookahead_level",
         "multipass", "aq_strength", "spatial_aq", "temporal_aq",

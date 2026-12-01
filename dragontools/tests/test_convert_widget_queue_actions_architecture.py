@@ -64,7 +64,7 @@ def test_queue_action_collaborators_are_bounded_and_single_owner():
             assert method.name not in owners, f"{method.name} duplicated in {filename} and {owners[method.name]}"
             owners[method.name] = filename
 
-    assert len(owners) == 56
+    assert len(owners) == 57
 
 
 def test_queue_action_mixins_keep_unique_aggregation_surface():
@@ -78,6 +78,7 @@ def test_queue_action_mixins_keep_unique_aggregation_surface():
         "_add_files",
         "_add_folder",
         "_sync_queue_order",
+        "_confirm_clear_queue",
         "_active_queue_paths",
         "_move_selected_queue",
         "_queue_move_up",

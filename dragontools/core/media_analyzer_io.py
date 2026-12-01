@@ -9,16 +9,18 @@ from .tool_paths import ToolPaths
 from .process_runner import run_analysis_tool as _run_tool, tool_available
 from .type_utils import _safe_bool, _safe_int
 
+_PROBE_TIMEOUT_S = 10
+_MEDIAINFO_PARSE_SPEEDS = (None, "0.1", "0")
+
+
 class AnalysisStoppedError(RuntimeError):
     """A worker stop must never trigger another analysis-tool fallback."""
 
 
-def _run_mediainfo_json(path: str, tools: ToolPaths, *, run_process=None) -> tuple[dict, list[str], bool]:
-    """Führt MediaInfo aus und gibt (json_dict, warnings, mi_found) zurück.
-
-    mi_found=True  : MediaInfo-Executable wurde gefunden und gestartet
-    mi_found=False : Executable nicht vorhanden oder nicht erreichbar
-    """
+def _run_mediainfo_json(
+    path: str, tools: ToolPaths, *, run_process=None, verify_output: bool = False
+) -> tuple[dict, list[str], bool]:
+    """Try bounded source probes, or use the standard scan for output verification."""
     warnings: list[str] = []
     mi_exe = getattr(tools, "mediainfo", None)
 
@@ -29,18 +31,27 @@ def _run_mediainfo_json(path: str, tools: ToolPaths, *, run_process=None) -> tup
         warnings.append("MediaInfo nicht gefunden")
         return {}, warnings, False
 
-    try:
-        result = (run_process or _run_tool)([exe_str, "--Output=JSON", path])
-        data = json.loads(result.stdout or "{}")
-        if not isinstance(data, dict):
-            raise ValueError("MediaInfo JSON hat keinen Objekt-Root")
-        return data, warnings, True
-    except AnalysisStoppedError:
-        raise
-    except Exception as e:
-        warnings.append(f"MediaInfo-Analyse fehlgeschlagen: {e}")
-        warnings.append(traceback.format_exc())
-        return {}, warnings, True   # Executable war da, hat aber versagt
+    speeds = (None,) if verify_output else _MEDIAINFO_PARSE_SPEEDS
+    timeout = 60 if verify_output else _PROBE_TIMEOUT_S
+    for speed in speeds:
+        command = [exe_str, "--Output=JSON"]
+        mode = "Standard"
+        if speed is not None:
+            mode = f"ParseSpeed={speed}"
+            command.append(f"--{mode}")
+        try:
+            result = (run_process or _run_tool)([*command, path], timeout=timeout)
+            data = json.loads(result.stdout or "{}")
+            if not isinstance(data, dict):
+                raise ValueError("MediaInfo JSON hat keinen Objekt-Root")
+            if not any(track.get("@type") in {"Video", "Audio", "Text"} for track in _mi_tracks(data)):
+                raise ValueError("keine verwendbaren Video-, Audio- oder Untertitelspuren")
+            return data, warnings, True
+        except AnalysisStoppedError:
+            raise
+        except Exception as exc:
+            warnings.append(f"MediaInfo ({mode}): {exc}")
+    return {}, warnings, True
 
 def _run_ffprobe_json(path: str, tools: ToolPaths, *, run_process=None) -> tuple[dict, list[str]]:
     warnings: list[str] = []
@@ -50,9 +61,10 @@ def _run_ffprobe_json(path: str, tools: ToolPaths, *, run_process=None) -> tuple
             "-v", "error",
             "-show_streams",
             "-show_format",
+            "-show_chapters",
             "-of", "json",
             path,
-        ])
+        ], timeout=_PROBE_TIMEOUT_S)
         data = json.loads(result.stdout or "{}")
         if not isinstance(data, dict):
             raise ValueError("ffprobe JSON hat keinen Objekt-Root")
@@ -91,7 +103,7 @@ def _run_ffprobe_dynamic_hdr_frames(
             "-show_frames",
             "-of", "json",
             path,
-        ])
+        ], timeout=_PROBE_TIMEOUT_S)
         data = json.loads(result.stdout or "{}")
         if not isinstance(data, dict):
             raise ValueError("ffprobe Frame-JSON hat keinen Objekt-Root")

@@ -7,7 +7,7 @@ verwenden koennen, ohne Seiteneffekte zu importieren.
 """
 from __future__ import annotations
 
-APP_VERSION = "9.9.3"
+APP_VERSION = "9.9.5"
 APP_VERSION_MAJOR = 9
 APP_VERSION_LABEL = f"V{APP_VERSION}"
 APP_BUILD_NAME = f"DragonToolsV{APP_VERSION}"

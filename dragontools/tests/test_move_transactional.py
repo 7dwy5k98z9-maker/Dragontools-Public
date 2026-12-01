@@ -121,6 +121,8 @@ def test_journal_failure_after_backup_rename_rolls_back_and_propagates(tmp_path)
 
 def test_directory_overwrite_copy_failure_keeps_old_destination(tmp_path, monkeypatch):
     from dragontools.core import move_file_service as move_file_module
+    from dragontools.core import move_directory_transfer
+    import errno
 
     source_parent = tmp_path / "source"
     target_parent = tmp_path / "target"
@@ -141,6 +143,10 @@ def test_directory_overwrite_copy_failure_keeps_old_destination(tmp_path, monkey
         raise OSError("simulierter Copy-Fehler")
 
     monkeypatch.setattr(move_file_module.shutil, "copytree", failing_copytree)
+    def require_copy(src, dst):
+        raise OSError(errno.EXDEV, "simulierte Datenträgergrenze")
+
+    monkeypatch.setattr(move_directory_transfer, "publish_staged_no_replace", require_copy)
 
     ok = thread._move(str(source), str(target_parent))
 
@@ -155,6 +161,8 @@ def test_directory_overwrite_copy_failure_keeps_old_destination(tmp_path, monkey
 
 def test_directory_overwrite_commit_failure_restores_old_destination(tmp_path, monkeypatch):
     from dragontools.worker import move_thread as move_module
+    from dragontools.core import move_directory_transfer
+    import errno
 
     source_parent = tmp_path / "source"
     target_parent = tmp_path / "target"
@@ -175,6 +183,10 @@ def test_directory_overwrite_commit_failure_restores_old_destination(tmp_path, m
         return real_replace(src, dst)
 
     monkeypatch.setattr(move_module.os, "rename", failing_commit)
+    def require_copy(src, dst):
+        raise OSError(errno.EXDEV, "simulierte Datenträgergrenze")
+
+    monkeypatch.setattr(move_directory_transfer, "publish_staged_no_replace", require_copy)
 
     ok = thread._move(str(source), str(target_parent))
 

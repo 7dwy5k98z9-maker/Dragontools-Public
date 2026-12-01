@@ -33,11 +33,12 @@ class _RenamerTab(QWidget):
     def _init_ui(self, data: dict) -> None:
         root = QVBoxLayout(self)
 
-        char_group = QGroupBox("Zeichenersetzungen für Zieldateinamen")
+        char_group = QGroupBox("Zeichenersetzungen für Datei- und Zielordnernamen")
         char_layout = QVBoxLayout(char_group)
         char_layout.addWidget(QLabel(
-            "Diese Regeln waren bisher fest im Renamer eingebaut. "
-            "Leeres Ersatzfeld bedeutet: Zeichen entfernen."
+            "Diese Regeln gelten für Renamer-Dateinamen und neu gebildete Film-, Serien- und Reihenordner. "
+            "Leeres Ersatzfeld bedeutet: Zeichen entfernen. Beispiel: Doppelpunkt durch Leerzeichen + Bindestrich ersetzen. "
+            "Bestehende Ordner und gewählte Basisordner werden nicht umbenannt."
         ))
         self.char_table = QTableWidget(0, 2)
         self.char_table.setHorizontalHeaderLabels(["Zeichen", "Ersetzung"])

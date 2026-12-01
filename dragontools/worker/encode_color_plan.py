@@ -26,10 +26,12 @@ def build_encode_color_filters(media_info, pipeline, codec, options, *, logger, 
     color_pre_filter = None
     color_post_filters: list[str] = []
     options["_sdr_hdr_applied"] = False
+    options["_hdr10_pixels_normalized"] = False
     pipeline_value = str(getattr(pipeline, "value", pipeline) or "").strip().lower()
     is_standard_pipeline = pipeline_value not in {"dv", "av1_dv", "pipeline.dv", "pipeline.av1_dv"}
     if is_standard_pipeline and _is_dv5_source(media_info):
         color_pre_filter = dv_p5_libplacebo_filter(options)
+        options["_hdr10_pixels_normalized"] = True
         color_post_filters = [hdr10_setparams_filter(options)]
         logger.info(
             "⚠️ DV Profil 5 erkannt (ICtCp-Farbraum) – "
@@ -58,6 +60,7 @@ def build_encode_color_filters(media_info, pipeline, codec, options, *, logger, 
         if enhancement.applied:
             color_post_filters = list(enhancement.filter_chain)
             options["_sdr_hdr_applied"] = True
+            options["_hdr10_pixels_normalized"] = True
             options["_force_10bit"] = True
             backend = str(options.get("sdr_hdr_backend", "ffmpeg") or "ffmpeg").strip().lower()
             if backend == "comfyui":

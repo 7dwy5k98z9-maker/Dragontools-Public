@@ -229,6 +229,8 @@ class MoveBatchExecutor:
                 self._set_last_move_result(move_result)
             else:
                 prepared = self._prepare_move(path, target)
+                if self._is_immediate_abort():
+                    break
                 move_result = dict(prepared.get("result") or {})
                 self._set_last_move_result(move_result)
                 if not bool(prepared.get("ready", True)):
@@ -251,6 +253,9 @@ class MoveBatchExecutor:
                 staged_sidecars = self._stage_sidecars(
                     path, str(target), planned_dest, original_source
                 )
+                if self._is_immediate_abort():
+                    self._rollback_staged_sidecars(staged_sidecars)
+                    break
                 if not bool(staged_sidecars.get("ok", True)):
                     self._rollback_staged_sidecars(staged_sidecars)
                     failed_count = int(staged_sidecars.get("failed", 0) or 0)

@@ -10,6 +10,7 @@ from ..core.output_timestamps import build_output_timestamp_args
 from ..core.media_analyzer import analyze_media
 from ..core.codec_utils import normalize_target_codec
 from ..core.quality_tester import QualityMetricResult, automatic_quality_segments, parse_extra_args, parse_quality_segments, quality_output_name
+from .hdr10_optimization import prepare_hdr10_optimization
 from .encoder_args import _scale, _vid_args
 from .utility_media_analysis import analyze_owned_media
 from .quality_output_validation import quality_video, finite_duration
@@ -109,7 +110,7 @@ class QualityTestService:
             raise RuntimeError('Abgebrochen')
 
     @staticmethod
-    def video_args(run) -> list[str]:
+    def video_args(run, media_info=None) -> list[str]:
         codec = normalize_target_codec(run.codec or 'h265')
         encoder = (run.encoder or "cpu").lower()
         aliases = {"software": "cpu", "libx264": "cpu", "libx265": "cpu", "libsvtav1": "cpu", "nvidia": "nvenc", "nvidia nvenc": "nvenc", "intel": "qsv", "intel qsv": "qsv", "amd": "amf", "amd amf": "amf"}
@@ -124,17 +125,24 @@ class QualityTestService:
         elif encoder == "qsv": opts['q'] = quality
         elif encoder == "amf": opts.update(qp=quality, quality=preset)
         elif codec == "av1" and not str(preset).isdigit(): preset = "6"
+        extra = parse_extra_args(run.extra_args)
+        # Manual color/filter/pixel-format overrides have no trusted image contract.
+        unsafe = {"-vf", "-filter", "-filter_complex", "-pix_fmt", "-color_primaries", "-color_trc",
+                  "-colorspace", "-x265-params", "-c", "-codec", "-profile"}
+        source = None if any(arg.split(":", 1)[0] in unsafe for arg in extra) else media_info
+        opts = prepare_hdr10_optimization(codec, opts, source)
         args = _vid_args(codec, quality, preset, opts)
         scale_key = {"1080": "1080p", "720": "720p"}.get(str(run.scale or "").strip().lower(), str(run.scale or "").strip().lower())
         scale_filter = _scale(scale_key)
         if scale_filter:
             args = ["-vf", scale_filter] + args
-        return args + parse_extra_args(run.extra_args)
+        return args + extra
 
     def encode_segment(self, input_path: str, output_path: str, run, segment) -> None:
+        source_probe = self.probe_output(input_path)
         cmd = [str(self._tools.ffmpeg), "-y", "-hide_banner", "-loglevel", "error",
                "-ss", f"{segment.start_s:.3f}", "-t", f"{segment.duration_s:.3f}", "-i", input_path,
-               "-map", "0:v:0", "-an", "-sn", *self.video_args(run), *build_output_timestamp_args(output_path), output_path]
+               "-map", "0:v:0", "-an", "-sn", *self.video_args(run, source_probe), *build_output_timestamp_args(output_path), output_path]
         self._runner.run(cmd, label="Encode")
 
     def probe_output(self, output_path: str) -> dict:

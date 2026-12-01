@@ -12,7 +12,7 @@ class ConversionResultFinishMixin:
         try:
             ui = self._ui
             ui.pause_btn.setEnabled(False)
-            ui.abort_btn.setEnabled(False)
+            ui.abort_btn.setEnabled(getattr(self._state, 'move_thread', None) is not None)
             ui.pause_btn.setText("⏸ Pause")
             if hasattr(ui.abort_btn, "setText"):
                 ui.abort_btn.setText("❌ Abbrechen")

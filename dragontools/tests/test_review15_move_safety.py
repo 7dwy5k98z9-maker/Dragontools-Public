@@ -84,13 +84,13 @@ def test_late_file_collision_is_not_overwritten_by_copy_commit(tmp_path, monkeyp
     )
 
     monkeypatch.setattr(transfer_mod.os, "link", lambda *_a, **_k: (_ for _ in ()).throw(OSError("no fast hardlink")))
-    real_verify = transfer_mod.verify_staged_file_copy
+    real_verify = transfer_mod.MoveTransferExecutor._verify_copied_file
 
-    def verify_then_create_late_target(src, staged):
-        real_verify(src, staged)
+    def verify_then_create_late_target(self, src, staged, *receipts):
+        real_verify(self, src, staged, *receipts)
         destination.write_bytes(b"concurrent-owner")
 
-    monkeypatch.setattr(transfer_mod, "verify_staged_file_copy", verify_then_create_late_target)
+    monkeypatch.setattr(transfer_mod.MoveTransferExecutor, "_verify_copied_file", verify_then_create_late_target)
 
     ok, result = service.move(str(source), str(target_dir))
 

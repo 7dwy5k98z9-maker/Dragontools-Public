@@ -6,14 +6,14 @@ import shutil
 from .move_file_service import new_move_result
 from .move_conflicts import same_path
 from .move_transaction import PathSwapTransaction, PathTransactionRollbackError, publish_staged_no_replace
-from .transaction_identity import path_receipt, receipt_matches
+from .transaction_identity import move_path_receipt, receipt_matches
 
 def move_trickplay_path(src_p: Path, dst_p: Path, *, mode, log, record_companion,
         remove_verified_source, overwrite_backup_path, trickplay_backup_path) -> tuple[bool, dict]:
     result = new_move_result(str(src_p), str(dst_p.parent), dest_name=dst_p.name)
     transaction: PathSwapTransaction | None = None
     try:
-        source_receipt = path_receipt(src_p)
+        source_receipt = move_path_receipt(src_p, verify_size=False)
         dst_p.parent.mkdir(parents=True, exist_ok=True)
         result["target_dir"] = str(dst_p.parent)
         result["dest_path"] = str(dst_p)
@@ -34,6 +34,7 @@ def move_trickplay_path(src_p: Path, dst_p: Path, *, mode, log, record_companion
                     dst_p,
                     overwrite_backup_path(dst_p),
                     replace_existing_destination=False,
+                    verification='metadata',
                 )
                 transaction.stage()
                 if not receipt_matches(src_p, source_receipt):
@@ -60,7 +61,7 @@ def move_trickplay_path(src_p: Path, dst_p: Path, *, mode, log, record_companion
 
         backup_mode = mode == "backup"
         backup_p = trickplay_backup_path(dst_p) if backup_mode else overwrite_backup_path(dst_p)
-        transaction = PathSwapTransaction(src_p, dst_p, backup_p)
+        transaction = PathSwapTransaction(src_p, dst_p, backup_p, verification='metadata')
         transaction.stage()
         if not receipt_matches(src_p, source_receipt):
             raise OSError('Trickplay-Quelle wurde nach der Kopierprüfung verändert.')

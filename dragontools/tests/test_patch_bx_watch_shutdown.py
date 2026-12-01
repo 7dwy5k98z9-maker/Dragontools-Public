@@ -39,7 +39,11 @@ def test_intake_and_delayed_autostart_are_blocked(aborted, shutdown):
 
 
 def test_abort_latches_watch_gate_even_without_current_worker():
-    owner = SimpleNamespace(_state=SimpleNamespace(), active_worker=lambda: None)
+    owner = SimpleNamespace(
+        _state=SimpleNamespace(),
+        _ui=SimpleNamespace(abort_combo=SimpleNamespace(currentIndex=lambda: 0)),
+        active_worker=lambda: None,
+    )
     ConversionWorkerLifecycle.abort(owner)
     assert owner._state.watch_intake_blocked
 

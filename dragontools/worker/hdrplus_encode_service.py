@@ -8,6 +8,7 @@ from .converter_utils import _fs
 from .dv_runtime_models import DVTempState
 from .encoder_args import _vid_args
 from .hdr10_color import hdr10_output_args
+from .hdr10_optimization import prepare_hdr10_optimization
 from .hdrplus_runtime_models import HDRPlusEncoderConfig
 from ..core.media_stream_selection import pin_primary_video_selector
 from .hdrplus_source_selection import trusted_hdr_primary_index
@@ -62,6 +63,10 @@ class HDRPlusEncodeService:
         if color_args and encoder.codec == "h265":
             options["_force_hdr10_vui"] = True
 
+        options = prepare_hdr10_optimization(
+            encoder.codec, options, media_info,
+            normalized_to_pq=bool(options.get("_hdr10_pixels_normalized")), log=self._log,
+        )
         cmd = (
             [self._ffmpeg, "-y", "-loglevel", "error"]
             + list(audio_input_args or ())

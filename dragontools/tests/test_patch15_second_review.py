@@ -40,11 +40,11 @@ def test_abort_after_copy_verification_keeps_source(tmp_path, monkeypatch):
     source, target, dest = pair(tmp_path)
     stopped = []
     monkeypatch.setattr(module.os, 'link', lambda *a, **k: (_ for _ in ()).throw(OSError('EXDEV')))
-    verify = module.verify_staged_file_copy
-    def verified(src, stage):
-        verify(src, stage)
+    verify = module.MoveTransferExecutor._verify_copied_file
+    def verified(self, src, stage, *receipts):
+        verify(self, src, stage, *receipts)
         stopped.append(True)
-    monkeypatch.setattr(module, 'verify_staged_file_copy', verified)
+    monkeypatch.setattr(module.MoveTransferExecutor, '_verify_copied_file', verified)
     ok, result = service(abort=lambda: bool(stopped)).move(str(source), str(target))
     assert not ok and not result['ok']
     assert source.read_bytes() == b'original-video' and not dest.exists()
@@ -54,12 +54,12 @@ def test_source_replaced_after_copy_is_never_deleted(tmp_path, monkeypatch):
     from dragontools.core import move_transfer_executor as module
     source, target, dest = pair(tmp_path)
     monkeypatch.setattr(module.os, 'link', lambda *a, **k: (_ for _ in ()).throw(OSError('EXDEV')))
-    verify = module.verify_staged_file_copy
-    def verified(src, stage):
-        verify(src, stage)
+    verify = module.MoveTransferExecutor._verify_copied_file
+    def verified(self, src, stage, *receipts):
+        verify(self, src, stage, *receipts)
         source.unlink()
         source.write_bytes(b'concurrent-user-source')
-    monkeypatch.setattr(module, 'verify_staged_file_copy', verified)
+    monkeypatch.setattr(module.MoveTransferExecutor, '_verify_copied_file', verified)
     ok, result = service().move(str(source), str(target))
     assert not ok and not result['ok']
     assert source.read_bytes() == b'concurrent-user-source'
@@ -221,28 +221,30 @@ def test_sidecar_stem_cannot_consume_neighbor_name(tmp_path):
     assert neighbor.read_bytes() == b'user-neighbor'
 
 
-def test_cached_filecmp_never_authorizes_source_deletion(tmp_path):
+def test_unrelated_sidecar_with_same_size_never_authorizes_source_deletion(tmp_path):
     from dragontools.tests.test_review15_move_safety import _sidecar_service
     source = tmp_path / 'source.nfo'
-    dest = tmp_path / 'dest.nfo'
-    source.write_bytes(b'original')
+    target = tmp_path / 'target'
+    target.mkdir()
+    dest = target / source.name
+    source.write_bytes(b'user-new')
     dest.write_bytes(b'original')
     worker = _sidecar_service()
-    assert worker._paths_equivalent(source, dest)
-    previous = source.stat()
-    source.write_bytes(b'user-new')
-    os.utime(source, ns=(previous.st_atime_ns, previous.st_mtime_ns))
-    assert not worker._paths_equivalent(source, dest)
+    worker.move_sidecars('video.mkv', str(target), [str(source)])
+    assert source.read_bytes() == b'user-new'
+    assert dest.read_bytes() == b'original'
 
 
-def test_directory_equivalence_includes_empty_directories(tmp_path):
-    from dragontools.tests.test_review15_move_safety import _sidecar_service
+def test_directory_size_check_includes_empty_directories(tmp_path):
+    from dragontools.core.move_copy_verification import verify_move_copy_size
+    from dragontools.core.transaction_identity import move_path_receipt
     source = tmp_path / 'source'
     dest = tmp_path / 'dest'
     source.mkdir()
     dest.mkdir()
     (source / 'valuable-empty-folder').mkdir()
-    assert not _sidecar_service()._paths_equivalent(source, dest)
+    with pytest.raises(OSError, match='unvollständig'):
+        verify_move_copy_size(move_path_receipt(source), move_path_receipt(dest), dest)
 
 
 def test_skip_trickplay_keeps_unverified_source_cache(tmp_path):

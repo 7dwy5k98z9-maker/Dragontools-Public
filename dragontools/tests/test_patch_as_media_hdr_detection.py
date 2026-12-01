@@ -187,11 +187,8 @@ def test_analyze_media_nutzt_kurzen_frame_fallback_fuer_hdr10plus(monkeypatch):
             }
         ],
     }
-    monkeypatch.setattr(
-        analyzer,
-        "_analysis_payloads",
-        lambda *_args, **_kwargs: (mi_json, fp_json, "MediaInfo.exe + ffprobe", []),
-    )
+    monkeypatch.setattr(analyzer, "_run_ffprobe_json", lambda *_args, **_kwargs: (fp_json, []))
+    monkeypatch.setattr(analyzer, "_run_mediainfo_json", lambda *_args, **_kwargs: (mi_json, [], True))
     import dragontools.core.media_analyzer_dynamic_hdr as dynamic_hdr
     monkeypatch.setattr(
         dynamic_hdr,
@@ -246,11 +243,8 @@ def test_analyze_media_ffprobe_only_dv_profile_wird_in_media_info_uebernommen(mo
             }
         ],
     }
-    monkeypatch.setattr(
-        analyzer,
-        "_analysis_payloads",
-        lambda *_args, **_kwargs: ({}, fp_json, "FFmpeg", []),
-    )
+    monkeypatch.setattr(analyzer, "_run_ffprobe_json", lambda *_args, **_kwargs: (fp_json, []))
+    monkeypatch.setattr(analyzer, "_run_mediainfo_json", lambda *_args, **_kwargs: ({}, [], False))
     import dragontools.core.media_analyzer_dynamic_hdr as dynamic_hdr
     monkeypatch.setattr(
         dynamic_hdr,

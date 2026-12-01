@@ -115,11 +115,29 @@ class ConversionWorkerLifecycle:
         return stopped
 
     def abort(self) -> None:
-        self._state.watch_intake_blocked = True
-        worker = self.active_worker()
-        if not worker:
+        combo = self._ui.abort_combo
+        mode = "sofort" if combo.currentIndex() == 0 else "nach_datei"
+        if getattr(combo, "currentData", lambda: None)() == "move":
+            worker = self._state.move_thread
+            if self._worker_is_running(worker):
+                if not self._worker_is_running(self._state.thread):
+                    self._state.watch_intake_blocked = True
+                worker.request_abort("sofort")
+                self._log("Abbruch für Verschieben angefordert.")
+                self._refresh_queue()
+            else:
+                self._log("Es läuft kein Verschiebevorgang.", "info")
             return
-        mode = "sofort" if self._ui.abort_combo.currentIndex() == 0 else "nach_datei"
+
+        worker = self.active_worker()
+        self._state.watch_intake_blocked = True
+        if worker is None:
+            return
+        if worker is self._state.move_thread:
+            worker.request_abort(mode)
+            self._refresh_queue()
+            return
+
         if (
             mode == "nach_datei"
             and bool(getattr(worker, "abort_requested", False))

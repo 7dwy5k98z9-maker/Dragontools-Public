@@ -60,6 +60,7 @@ def apply_backend_values(controller, encoder: str, opts: dict) -> None:
         if number is not None:
             getattr(widgets, name).setValue(number)
     if encoder == 'cpu':
+        widgets.x265_hdr10_opt.setChecked(_safe_bool(opts.get('hdr10_opt', True), True))
         for name, key in [('x265_aqs', 'aq_strength'), ('x265_psy', 'psy_rd'), ('x265_psyrdoq', 'psy_rdoq')]:
             if opts.get(key) is not None:
                 getattr(widgets, name).setValue(_safe_float(opts[key]))

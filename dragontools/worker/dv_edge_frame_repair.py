@@ -204,6 +204,7 @@ class DVEdgeFrameRepair:
             output_hevc=output,
             vf_args=list(state.effective_vf_args or state.request.vf_args),
             profile_major=state.request.profile_major,
+            media_info=getattr(state.request, "media_info", None),
             source_stream_index=primary_ffmpeg_video_index(getattr(state.request, "media_info", None)),
         ).command
 

@@ -4,6 +4,9 @@ set "BACKUP_CREATED="
 set "LEGACY_BACKUP_CREATED="
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
+REM Keine fremden Python-Suchpfade aus der aufrufenden Werkzeugumgebung erben.
+set "PYTHONPATH="
+set "PYTHONHOME="
 
 REM Immer aus dem Ordner dieser BAT arbeiten. Wichtig bei Doppelklick/Verknuepfungen.
 pushd "%~dp0"
@@ -13,8 +16,8 @@ if errorlevel 1 (
 )
 echo [INFO] Arbeitsverzeichnis: %CD%
 
-REM Ohne Argumente ist dies ein privater Build. Nur --public prueft PDF-Inhalte.
-set "CHECK_PDF_PRIVACY=False"
+REM Oeffentliches Bundle ohne externe Medienprogramme.
+set "CHECK_PDF_PRIVACY=True"
 :BUILD_ARGUMENTS
 if "%~1"=="" goto :BUILD_ARGUMENTS_DONE
 if /I "%~1"=="--private" (
@@ -81,6 +84,7 @@ if not exist "Handbuch\Handbuch.pdf" if exist "Handbuch.pdf" copy /Y "Handbuch.p
 for %%F in (
   "help.html"
   "Handbuch\Handbuch.pdf"
+  "TOOLS_INSTALLIEREN.txt"
   "Aenderungshistorie\CHANGELOG.json"
   "Aenderungshistorie\CHANGELOG.txt"
   "icon\Feuerdrache.ico"
@@ -166,6 +170,19 @@ if errorlevel 1 (
   goto :BUILD_FAILED
 )
 
+REM Vor jeder Dist-Aenderung native Quellen pruefen. Der Builder bereinigt PATH
+REM vor seinen Imports und bindet OpenSSL und ucrtbase explizit ein.
+REM Standard: geprueftes OpenSSL 3.5.0 aus Windows\System32. Alternativ vorher setzen:
+REM set "DRAGONTOOLS_OPENSSL_DIR=C:\Pfad\zum\freigegebenen\OpenSSL\bin"
+REM Neue Versionen erst testen, dann explizit DRAGONTOOLS_OPENSSL_VERSION setzen.
+echo [INFO] Pruefe kontrollierte native Build-Umgebung ...
+"%PYTHON_EXE%" -B -m extras.release_pyinstaller --check-native-environment
+if errorlevel 1 (
+  echo [FEHLER] Native Build-Umgebung unvollstaendig oder OpenSSL-Paar unpassend.
+  echo          DRAGONTOOLS_OPENSSL_DIR auf einen geprueften x64-OpenSSL-3.x-Ordner setzen.
+  goto :BUILD_FAILED
+)
+
 REM Paketdaten muessen am Runtime-Paketpfad vorhanden sein.
 for %%F in (
   default_audio_rules.json
@@ -180,31 +197,7 @@ for %%F in (
   )
 )
 
-REM Externe Tools, die im Build gebuendelt werden.
-for %%F in (
-  "third_party\FFmpeg\ffmpeg.exe"
-  "third_party\FFmpeg\ffprobe.exe"
-  "third_party\GPAC\mp4box.exe"
-  "third_party\dovi_tool\dovi_tool.exe"
-  "third_party\hdr10plus_tool\hdr10plus_tool.exe"
-  "third_party\Mediainfo\MediaInfo.exe"
-) do (
-  if not exist %%F (
-    echo [FEHLER] Externes Build-Tool fehlt: %%~F
-    goto :BUILD_FAILED
-  )
-)
-for %%D in (
-  "third_party\rmts"
-  "third_party\HandBrake"
-  "third_party\MKVToolNix"
-  "third_party\MakeMKV"
-) do (
-  if not exist %%D (
-    echo [FEHLER] Externer Build-Ordner fehlt: %%~D
-    goto :BUILD_FAILED
-  )
-)
+REM Externe Medienwerkzeuge werden separat installiert.
 
 REM Vor dem Source-Release-Check alte App-Bundles entfernen.
 REM validate_release(..., mode='source') prueft einen vorhandenen dist-Build ebenfalls.
@@ -296,6 +289,7 @@ REM Versionsinfo fuer reproduzierbare Build-Logs.
   --copy-metadata ctranslate2 ^
   --add-data "icon\Feuerdrache.ico;icon" ^
   --add-data "help.html;." ^
+  --add-data "TOOLS_INSTALLIEREN.txt;." ^
   --add-data "Handbuch\Handbuch.pdf;Handbuch" ^
   --add-data "Aenderungshistorie\CHANGELOG.json;Aenderungshistorie" ^
   --add-data "Aenderungshistorie\CHANGELOG.txt;Aenderungshistorie" ^
@@ -303,17 +297,7 @@ REM Versionsinfo fuer reproduzierbare Build-Logs.
   --add-data "Aenderungshistorie\CHANGELOGV7.txt;Aenderungshistorie" ^
   --add-data "Bilder\banner.png;Bilder" ^
   --add-data "Bilder\splash_Intro.png;Bilder" ^
-  --add-data "third_party\rmts;Programme\rmts" ^
-  --add-data "third_party\HandBrake;Programme\handbrake" ^
   --add-data "dragontools\config;dragontools\config" ^
-  --add-data "third_party\MKVToolNix;Programme\mkvtoolnix" ^
-  --add-data "third_party\MakeMKV;Programme\MakeMKV" ^
-  --add-binary "third_party\FFmpeg\ffmpeg.exe;Programme" ^
-  --add-binary "third_party\FFmpeg\ffprobe.exe;Programme" ^
-  --add-binary "third_party\GPAC\mp4box.exe;Programme" ^
-  --add-binary "third_party\dovi_tool\dovi_tool.exe;Programme" ^
-  --add-binary "third_party\hdr10plus_tool\hdr10plus_tool.exe;Programme" ^
-  --add-binary "third_party\Mediainfo\MediaInfo.exe;Programme" ^
   DragonToolsV9.py
 
 if errorlevel 1 (
@@ -360,6 +344,9 @@ if errorlevel 1 (
   echo [FEHLER] Finale App-Bundle-Pruefung fehlgeschlagen.
   goto :BUILD_FAILED
 )
+
+"%PYTHON_EXE%" -B scripts\check_public_bundle.py "%DIST_ROOT%"
+if errorlevel 1 goto :BUILD_FAILED
 
 REM Der entscheidende Smoke laeuft gegen EXAKT die finale Release-EXE und
 REM initialisiert eine echte QApplication. Damit werden insbesondere fehlende

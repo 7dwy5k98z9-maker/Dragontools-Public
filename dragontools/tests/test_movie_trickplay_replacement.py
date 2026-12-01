@@ -66,9 +66,9 @@ def test_movie_trickplay_disappearing_just_before_backup_is_optional(tmp_path, m
     source, target, old, cache, nfo, service, logs = movie_fixture(tmp_path)
     original_backup = service._conflicts.backup
 
-    def remove_cache_then_backup(*args):
+    def remove_cache_then_backup(*args, **kwargs):
         shutil.rmtree(cache)
-        return original_backup(*args)
+        return original_backup(*args, **kwargs)
 
     monkeypatch.setattr(service._conflicts, "backup", remove_cache_then_backup)
     ok, result = service.move(source, target)
@@ -84,9 +84,9 @@ def test_missing_trickplay_does_not_hide_missing_target_folder(tmp_path, monkeyp
     source, target, old, cache, nfo, service, logs = movie_fixture(tmp_path)
     original_backup = service._conflicts.backup
 
-    def remove_target_then_backup(*args):
+    def remove_target_then_backup(*args, **kwargs):
         shutil.rmtree(target)
-        return original_backup(*args)
+        return original_backup(*args, **kwargs)
 
     monkeypatch.setattr(service._conflicts, "backup", remove_target_then_backup)
     ok, _ = service.move(source, target)
@@ -178,14 +178,14 @@ def test_trickplay_disappearing_during_rename_clears_pending_journal_pair(tmp_pa
 def test_missing_child_inside_existing_trickplay_is_not_silently_ignored(tmp_path, monkeypatch):
     from dragontools.core import move_conflict_transactions as module
     source, target, old, cache, nfo, service, logs = movie_fixture(tmp_path)
-    original_receipt = module.path_receipt
+    original_receipt = module.move_path_receipt
 
-    def fail_child_read(path):
+    def fail_child_read(path, **kwargs):
         if Path(path) == cache:
             raise FileNotFoundError(2, "cache child disappeared", str(cache / "0.jpg"))
-        return original_receipt(path)
+        return original_receipt(path, **kwargs)
 
-    monkeypatch.setattr(module, "path_receipt", fail_child_read)
+    monkeypatch.setattr(module, "move_path_receipt", fail_child_read)
     ok, _ = service.move(source, target)
     assert not ok
     assert old.read_bytes() == b"old-video" and source.read_bytes() == b"new-video"

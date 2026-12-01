@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PureWindowsPath
 from ..core.path_syntax import user_path_stem
+from .renamer_rules import apply_character_replacements
 
 _WIN_FORBIDDEN_SEGMENT_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WIN_RESERVED_NAMES = {
@@ -17,10 +18,11 @@ _WIN_RESERVED_NAMES = {
 def sanitize_win_segment(value: str, fallback: str = "Unbekannt") -> str:
     """Bereinigt einen Pfadsegment-Namen für Windows-Kompatibilität.
 
-    Ersetzt verbotene Zeichen durch '_', entfernt fuehrende/trailing Punkte
-    und Leerzeichen, und hängt '_' an reservierte Namen an.
+    Nutzt zuerst dieselben Zeichenersetzungen wie der Renamer. Danach werden
+    verbliebene verbotene Zeichen durch '_' ersetzt, Randpunkte/-leerzeichen
+    entfernt und reservierte Windows-Namen mit '_' abgesichert.
     """
-    text = str(value or "").strip()
+    text = apply_character_replacements(str(value or "").strip())
     text = _WIN_FORBIDDEN_SEGMENT_CHARS.sub("_", text)
     text = re.sub(r"\s+", " ", text).strip(" .")
     if not text:

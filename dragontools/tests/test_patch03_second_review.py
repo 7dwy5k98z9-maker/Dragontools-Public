@@ -63,7 +63,8 @@ def test_foreign_video_metadata_does_not_contaminate_primary():
                                      {'index':0,'codec_type':'audio','codec_name':'aac'}]])
 def test_empty_or_duplicate_probe_mappings_are_untrusted(monkeypatch,streams):
     from dragontools.core import media_analyzer as module
-    monkeypatch.setattr(module,'_analysis_payloads',lambda *a:({}, {'streams':streams},'ffprobe',[]))
+    monkeypatch.setattr(module, '_run_ffprobe_json', lambda *a: ({'streams': streams}, []))
+    monkeypatch.setattr(module, '_run_mediainfo_json', lambda *a: ({}, [], False))
     info=module.analyze_media('missing.mkv',NS())
     assert not info.ffmpeg_stream_indices_trusted
 

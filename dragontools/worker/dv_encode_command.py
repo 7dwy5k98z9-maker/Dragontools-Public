@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .dv_runtime_models import DVEncoderConfig
+from .hdr10_optimization import prepare_hdr10_optimization
 from .dv_video_filters import (
     build_dv5_libplacebo_vf,
     inject_dv_colorspace,
@@ -24,13 +25,16 @@ _DV_HDR10_OUTPUT_FLAGS = [
 ]
 
 
-def dv_video_encode_args(encoder_config: DVEncoderConfig) -> list:
+def dv_video_encode_args(encoder_config: DVEncoderConfig, *, media_info=None, normalized_to_pq=False, log=None) -> list:
     """DV-Video-Encoding-Argumente plus HDR10-VUI ohne Pixelformat-Doppelung."""
     return _vid_args(
         encoder_config.codec,
         encoder_config.crf,
         encoder_config.preset,
-        encoder_config.options,
+        prepare_hdr10_optimization(
+            encoder_config.codec, encoder_config.options, media_info,
+            normalized_to_pq=normalized_to_pq, log=log,
+        ),
     ) + list(_DV_HDR10_OUTPUT_FLAGS)
 
 
@@ -54,6 +58,8 @@ def build_dv_encode_command(
     vf_args: list,
     profile_major: int | None,
     source_stream_index: int | None = None,
+    media_info=None,
+    log=None,
 ) -> DVEncodeCommand:
     """Build the normal DV picture encode directly from the source container.
 
@@ -91,7 +97,7 @@ def build_dv_encode_command(
             "-i", input_path,
         ]
         + processed_vf
-        + dv_video_encode_args(encoder_config)
+        + dv_video_encode_args(encoder_config, media_info=media_info, normalized_to_pq=uses_libplacebo, log=log)
         + ["-an", "-fps_mode", "passthrough"]
         + [
             "-progress", "pipe:1",

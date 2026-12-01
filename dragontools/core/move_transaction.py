@@ -14,10 +14,11 @@ import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 from copy import deepcopy
-from .move_copy_verification import verify_staged_path_copy
-from .transaction_identity import (object_identity, same_object, path_receipt,
+from functools import partial
+from .move_copy_verification import verify_move_copy_size, verify_staged_path_copy
+from .transaction_identity import (object_identity, same_object, move_path_receipt, path_receipt,
     receipt_matches, renamed_receipt_matches)
 
 
@@ -120,7 +121,7 @@ def publish_staged_no_replace(staging: str | Path, destination: str | Path) -> N
         raise FileExistsError(f"Move-Ziel wurde zwischenzeitlich belegt: {dst}")
     os.rename(str(stage), str(dst))
 
-def copy_file_to_staging(source, staging, *, follow_symlinks=False):
+def copy_file_to_staging(source, staging, *, follow_symlinks=False, checkpoint=None):
     src, stage = Path(source), Path(staging)
     if src.is_symlink() and not follow_symlinks:
         stage.symlink_to(os.readlink(src), target_is_directory=src.is_dir())
@@ -129,7 +130,13 @@ def copy_file_to_staging(source, staging, *, follow_symlinks=False):
     try:
         with open(src, 'rb') as left, open(stage, 'xb') as right:
             identity = object_identity(stage)
-            shutil.copyfileobj(left, right, 1024 * 1024)
+            if checkpoint is None:
+                shutil.copyfileobj(left, right, 1024 * 1024)
+            else:
+                checkpoint()
+                while chunk := left.read(8 * 1024 * 1024):
+                    right.write(chunk)
+                    checkpoint()
             right.flush()
             os.fsync(right.fileno())
         shutil.copystat(src, stage, follow_symlinks=False)
@@ -141,15 +148,16 @@ def copy_file_to_staging(source, staging, *, follow_symlinks=False):
         raise
 
 
-def copy_path_to_staging(source: str | Path, staging: str | Path) -> None:
+def copy_path_to_staging(source: str | Path, staging: str | Path, *, checkpoint=None) -> None:
     """Kopiert Quelle vollstaendig in einen noch nicht existierenden Staging-Pfad."""
     src = Path(source)
     stage = Path(staging)
+    copier = copy_file_to_staging if checkpoint is None else partial(copy_file_to_staging, checkpoint=checkpoint)
     if src.is_dir() and not src.is_symlink():
         stage.mkdir()
         identity = object_identity(stage)
         try:
-            shutil.copytree(src, stage, copy_function=copy_file_to_staging,
+            shutil.copytree(src, stage, copy_function=copier,
                 symlinks=True, dirs_exist_ok=True)
         except Exception:
             if same_object(stage, identity):
@@ -157,7 +165,7 @@ def copy_path_to_staging(source: str | Path, staging: str | Path) -> None:
             raise
     else:
         stage.parent.mkdir(parents=True, exist_ok=True)
-        copy_file_to_staging(src, stage, follow_symlinks=False)
+        copier(src, stage, follow_symlinks=False)
 
 
 @dataclass
@@ -185,6 +193,7 @@ class PathSwapTransaction:
     replace_existing_destination: bool = True
     expected_destination_receipt: dict | None = None
     expected_staging_receipt: dict | None = None
+    verification: Literal['content', 'size', 'metadata'] = 'content'
 
     def __post_init__(self) -> None:
         self.source = Path(self.source)
@@ -192,25 +201,38 @@ class PathSwapTransaction:
         self.backup_path = Path(self.backup_path)
         if self.staging_path is not None:
             self.staging_path = Path(self.staging_path)
-        self._destination_receipt = path_receipt(self.destination) if self.destination.exists() or self.destination.is_symlink() else None
-        self._staging_receipt = path_receipt(self.staging_path) if self.staging_path is not None and self.staging_path.exists() else None
+        self._destination_receipt = self._receipt(self.destination) if self.destination.exists() or self.destination.is_symlink() else None
+        self._staging_receipt = self._receipt(self.staging_path) if self.staging_path is not None and self.staging_path.exists() else None
         if self.expected_destination_receipt is not None:
             self._destination_receipt = deepcopy(self.expected_destination_receipt)
         if self.expected_staging_receipt is not None:
             self._staging_receipt = deepcopy(self.expected_staging_receipt)
         self._backup_receipt = None
+        self._source_receipt = None
         self.installed_receipt = None
 
-    def stage(self) -> Path:
+    def _receipt(self, path, *, checkpoint=None):
+        if self.verification == 'content':
+            return path_receipt(path, checkpoint=checkpoint)
+        return move_path_receipt(path, checkpoint=checkpoint, verify_size=self.verification == 'size')
+
+    def stage(self, *, checkpoint=None) -> Path:
         if self.staging_path is None:
             self.staging_path = unique_staging_path(self.destination)
         if self.staging_path.exists() or self.staging_path.is_symlink():
             raise FileExistsError(f"Staging-Pfad existiert bereits: {self.staging_path}")
-        source_receipt = path_receipt(self.source)
+        source_receipt = self._receipt(self.source, checkpoint=checkpoint)
+        self._source_receipt = source_receipt
         try:
-            copy_path_to_staging(self.source, self.staging_path)
-            self._staging_receipt = path_receipt(self.staging_path)
-            verify_staged_path_copy(self.source, self.staging_path)
+            if checkpoint is None:
+                copy_path_to_staging(self.source, self.staging_path)
+            else:
+                copy_path_to_staging(self.source, self.staging_path, checkpoint=checkpoint)
+            self._staging_receipt = self._receipt(self.staging_path)
+            if self.verification == 'size':
+                verify_move_copy_size(source_receipt, self._staging_receipt, self.staging_path)
+            elif self.verification == 'content':
+                verify_staged_path_copy(self.source, self.staging_path, checkpoint=checkpoint)
             if not receipt_matches(self.source, source_receipt):
                 raise OSError('Quelle wurde während des Kopierens ausgetauscht.')
         except (OSError, shutil.Error):
@@ -238,7 +260,7 @@ class PathSwapTransaction:
                 raise FileExistsError(f"Backup-Pfad existiert bereits: {self.backup_path}")
             publish_staged_no_replace(self.destination, self.backup_path)
             self.backup_created = True
-            self._backup_receipt = path_receipt(self.backup_path)
+            self._backup_receipt = self._receipt(self.backup_path)
 
         try:
             if self.backup_created and not renamed_receipt_matches(self.backup_path, self._destination_receipt):
@@ -246,9 +268,18 @@ class PathSwapTransaction:
             if self.backup_created and on_backup is not None:
                 on_backup(self.destination, self.backup_path)
             publish_staged_no_replace(stage, self.destination)
+            if self.verification != 'content':
+                installed_receipt = self._receipt(self.destination)
+                staged_identity = self._staging_receipt['identity']
+                expected_identity = staged_identity[:4] + installed_receipt['identity'][4:]
+                if installed_receipt != dict(self._staging_receipt, identity=expected_identity):
+                    if (same_object(self.destination, staged_identity[:2])
+                            and receipt_matches(self.source, self._source_receipt)):
+                        remove_path(self.destination)
+                    raise OSError('Kopie wurde während der Ziel-Übergabe verändert.')
             self.committed = True
             self.staging_path = None
-            self.installed_receipt = path_receipt(self.destination)
+            self.installed_receipt = installed_receipt if self.verification != 'content' else self._receipt(self.destination)
         except Exception as operation_error:
             # Diese breite Grenze ist absichtlich: auch ein Programmier-/Callback-
             # Fehler nach dem Backup darf den Altbestand nicht unter falschem Namen

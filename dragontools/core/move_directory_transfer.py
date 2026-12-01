@@ -5,7 +5,7 @@ import shutil
 from .move_conflicts import same_path
 from .move_journal_contracts import MoveJournalWriteError
 from .move_transaction import PathSwapTransaction, publish_staged_no_replace
-from .transaction_identity import path_receipt, receipt_matches
+from .transaction_identity import move_path_receipt, receipt_matches, renamed_receipt_matches
 
 
 def _record_proof(executor, source, source_receipt, destination_receipt):
@@ -14,9 +14,7 @@ def _record_proof(executor, source, source_receipt, destination_receipt):
         callback(source, source_receipt, destination_receipt)
 
 
-def _cleanup_verified_copy(executor, source, dest, result, source_receipt):
-    destination_receipt = path_receipt(dest)
-    executor.check_abort()
+def _cleanup_verified_copy(executor, source, dest, result, source_receipt, destination_receipt):
     if not receipt_matches(source, source_receipt):
         raise OSError('Quellordner wurde nach der Kopierprüfung verändert; bleibt erhalten.')
     _record_proof(executor, source, source_receipt, destination_receipt)
@@ -29,23 +27,13 @@ def _cleanup_verified_copy(executor, source, dest, result, source_receipt):
         executor.journal.set_cleanup_pending(source, message)
 
 
-def _replace_directory(executor, source, dest, result, mode):
-    source_receipt = path_receipt(source)
-    backup = executor.conflicts.unique_backup_path(dest)
-    pairs = [{'original': str(dest), 'backup': str(backup), 'receipt': path_receipt(dest)}]
-    transaction = PathSwapTransaction(source, dest, backup)
+def _replace_directory(executor, source, dest, result, mode, *, verify_copy_size):
+    pairs = executor.conflicts.backup(source, [dest], result, checkpoint=executor.check_abort,
+                                      verify_copy_size=verify_copy_size)
+    if pairs is None:
+        return False
     try:
-        transaction.stage()
-        executor.check_abort()
-        if not receipt_matches(source, source_receipt):
-            raise OSError('Quellordner wurde nach der Kopierprüfung verändert.')
-        executor.journal.set_backups(source, pairs)
-        result['backup_pairs'] = list(pairs)
-        result['transaction_backup_count'] = 1
-        transaction.commit(on_backup=lambda *_: executor.check_abort())
-        executor.conflicts.register_backup(backup)
-        _cleanup_verified_copy(executor, source, dest, result, source_receipt)
-        result['ok'] = True
+        _install_directory(executor, source, dest, result, verify_copy_size=verify_copy_size)
         key = 'deleted_existing' if mode == 'delete_first' else 'replaced_existing'
         result[key] = True
         result[f'{key}_count'] = 1
@@ -53,13 +41,12 @@ def _replace_directory(executor, source, dest, result, mode):
             executor.conflicts.discard(source, pairs, result)
         return True
     finally:
-        transaction.cleanup_staging(best_effort=True)
-        if not transaction.committed:
+        if not result.get('ok'):
             executor.conflicts.rollback(source, pairs, result)
 
 
-def _install_directory(executor, source, dest, result):
-    source_receipt = path_receipt(source)
+def _install_directory(executor, source, dest, result, *, verify_copy_size):
+    source_receipt = move_path_receipt(source, checkpoint=executor.check_abort, verify_size=verify_copy_size)
     # Same-volume rename keeps the verified inode and tree. Persist that intent
     # before the rename so its crash window can be recognized safely.
     _record_proof(executor, source, source_receipt, source_receipt)
@@ -70,23 +57,27 @@ def _install_directory(executor, source, dest, result):
         if exc.errno != errno.EXDEV and getattr(exc, 'winerror', None) != 17:
             raise
         transaction = PathSwapTransaction(source, dest,
-            executor.conflicts.unique_backup_path(dest), replace_existing_destination=False)
+            executor.conflicts.unique_backup_path(dest), replace_existing_destination=False,
+            verification='size' if verify_copy_size else 'metadata')
         try:
-            transaction.stage()
+            transaction.stage(checkpoint=executor.check_abort)
             executor.check_abort()
             if not receipt_matches(source, source_receipt):
                 raise OSError('Quellordner wurde während des Kopierens verändert.')
+            executor.check_abort()
             transaction.commit()
-            _cleanup_verified_copy(executor, source, dest, result, source_receipt)
+            _cleanup_verified_copy(executor, source, dest, result, source_receipt, transaction.installed_receipt)
         finally:
             transaction.cleanup_staging(best_effort=True)
-    executor.check_abort()
+    else:
+        if not renamed_receipt_matches(dest, source_receipt):
+            raise OSError('Zielordner wurde während der Übergabe verändert.')
     result['ok'] = True
     result['dest_path'] = str(dest)
     return True
 
 
-def move_directory(executor, source, dest, result, mode):
+def move_directory(executor, source, dest, result, mode, *, verify_copy_size=True):
     try:
         executor.check_abort()
         if dest.exists() and same_path(source, dest):
@@ -99,13 +90,13 @@ def move_directory(executor, source, dest, result, mode):
                 result['skipped_conflict'] = True
                 return False
             if mode in {'delete_first', 'overwrite'}:
-                return _replace_directory(executor, source, dest, result, mode)
+                return _replace_directory(executor, source, dest, result, mode, verify_copy_size=verify_copy_size)
             if mode != 'rename':
                 raise ValueError(f'Unbekannter Ordner-Konfliktmodus: {mode}')
             dest = executor.resolve_directory_rename_path(dest)
             result['renamed'] = True
             executor.journal.set_destination(source, dest)
-        return _install_directory(executor, source, dest, result)
+        return _install_directory(executor, source, dest, result, verify_copy_size=verify_copy_size)
     except MoveJournalWriteError:
         raise
     except (OSError, shutil.Error, ValueError, RuntimeError) as exc:

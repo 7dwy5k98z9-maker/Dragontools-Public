@@ -78,10 +78,12 @@ def _cpu_panel(parent: QWidget) -> dict:
     psy_rdoq = QDoubleSpinBox(widget); psy_rdoq.setRange(0, 50); psy_rdoq.setSingleStep(0.5)
     bf = QSpinBox(widget); bf.setRange(0, 16)
     lookahead = QSpinBox(widget); lookahead.setRange(0, 250)
+    hdr10_opt = QCheckBox("HDR10-Optimierung automatisch", widget)
+    hdr10_opt.setChecked(True)
     fields = (
         ("Tune", tune), ("AQ-Mode", aq_mode), ("AQ-Stärke", aq_strength),
         ("psy-rd", psy_rd), ("psy-rdoq", psy_rdoq), ("B-Frames", bf),
-        ("Lookahead", lookahead),
+        ("Lookahead", lookahead), ("HDR10", hdr10_opt),
     )
     for idx, (label, control) in enumerate(fields):
         row, col = divmod(idx, 2)
@@ -90,7 +92,7 @@ def _cpu_panel(parent: QWidget) -> dict:
     return {
         "widget": widget, "tune": tune, "aq_mode": aq_mode,
         "aq_strength": aq_strength, "psy_rd": psy_rd, "psy_rdoq": psy_rdoq,
-        "bf": bf, "rc_lookahead": lookahead,
+        "bf": bf, "rc_lookahead": lookahead, "hdr10_opt": hdr10_opt,
     }
 
 

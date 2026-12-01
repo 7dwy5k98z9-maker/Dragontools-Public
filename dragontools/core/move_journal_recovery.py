@@ -227,9 +227,8 @@ def recover_interrupted_backups(data: dict[str, Any]) -> dict[str, int]:
             continue
         status = _normalize_status(row.get("status"))
         phase = str(row.get("phase") or "")
-        # A durable completed entry needs no recovery. Re-reading its full
-        # video digest on every startup can scan hours of media over SMB.
-        # Outstanding cleanup/backups and companion commits still need proof.
+        # Durable completed entries need no media checks at startup.
+        # Legacy receipts still verify the digest when recovery needs proof.
         if _completed_without_pending_work(row, status, phase):
             continue
         dest = Path(str(row.get("dest_path") or "")) if row.get("dest_path") else None

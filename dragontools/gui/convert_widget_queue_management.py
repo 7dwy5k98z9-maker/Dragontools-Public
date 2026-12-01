@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from PyQt6.QtWidgets import QMessageBox
+
+from .conversion_queue_admission import worker_queue_is_running
+
 
 class ConvertWidgetQueueManagementMixin:
 
@@ -41,6 +45,22 @@ class ConvertWidgetQueueManagementMixin:
             return
         self._file_queue.remove_selected()
         self._refresh_queue_window()
+
+    def _confirm_clear_queue(self):
+        if self._is_queue_blocking_move_active() or not self.file_list.count():
+            return
+        if worker_queue_is_running(self._state.thread) or self._runtime_ui.is_move_active():
+            reply = QMessageBox.question(
+                self,
+                "Warteliste leeren?",
+                "Sollen alle Einträge aus der Warteliste entfernt werden? "
+                "Laufende Konvertierungen werden zu Ende verarbeitet.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        self._clear()
 
     def _clear(self):
         if self._is_queue_blocking_move_active():

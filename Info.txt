@@ -1,4 +1,4 @@
-Dragon Tools V9.9.3 - Build-Hinweise
+Dragon Tools V9.9.5 - Build-Hinweise
 =====================================
 
 Diese Hinweise gelten für den aktuellen DragonTools-Quellstand unter Windows 10/11.
@@ -44,7 +44,7 @@ und danach lokal gecacht.
 
 Das fertige Programm liegt anschließend unter:
 
-   dist\DragonToolsV9.9.3\
+   dist\DragonToolsV9.9.5\
 
 Prüfung vor einer Veröffentlichung
 ----------------------------------
@@ -64,3 +64,7 @@ Wichtige Sicherheitshinweise
 - Der fertige 9.9.3-Build enthält keinen separat ausgelieferten Daten\Python-Quellbaum.
 - Die öffentliche Fassung verwendet ausschließlich Dragon Developer als Entwicklername.
 - Bei einer fehlgeschlagenen Timestamp- oder Streamprüfung ersetzt oder verschiebt DragonTools die Quelldatei nicht.
+
+Medienanalyse in 9.9.5
+ffprobe liest zuerst die Spuren, Laufzeit und Containerdaten. Der Medieninfo-Dialog zeigt diese Daten, sobald sie vorliegen. MediaInfo ergänzt sie mit bis zu drei Versuchen von je zehn Sekunden. Es probiert die Standardeinstellung, dann ParseSpeed=0.1 und zuletzt ParseSpeed=0. MKVToolNix liefert bei Matroska-Dateien ohne nutzbare ffprobe-Spuren die Trackübersicht.
+Dolby Vision lässt sich aus einem strukturierten DOVI-Datensatz von ffprobe auch ohne MediaInfo erkennen. Bei HDR10+ ergänzt bei Bedarf eine kurze Frame-Probe die Streamdaten. MKVToolNix-Tracknummern dienen der Anzeige. Die Konvertierung benötigt verlässliche globale FFmpeg-Streamindizes.

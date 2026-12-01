@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.media_analyzer import analyze_media
+from ..core.media_analyzer import MediaAnalysis, analyze_media_with_details
 from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.settings_conversion import (
     DEFAULT_OUTPUT_CONTAINER_DV,
@@ -50,6 +50,7 @@ def active_media_info_workers() -> tuple[QThread, ...]:
     return tuple(_ACTIVE_MEDIA_INFO_THREADS.values())
 
 class _MediaInfoLoadThread(QThread):
+    probed = pyqtSignal(object)
     loaded = pyqtSignal(object)
     failed = pyqtSignal(str)
 
@@ -82,10 +83,11 @@ class _MediaInfoLoadThread(QThread):
 
     def run(self) -> None:
         try:
-            mi = analyze_media(self.file_path)
+            analysis = analyze_media_with_details(self.file_path, on_probe=self._publish_probe)
+            details = build_mediainfo_display_details(self.file_path, analysis=analysis)
             rules_text = _build_media_info_text(
                 self.file_path,
-                mi=mi,
+                mi=analysis.media_info,
                 file_override=self.file_override,
                 planned_target=self.planned_target,
                 subtitle_rules=self.subtitle_rules,
@@ -96,13 +98,17 @@ class _MediaInfoLoadThread(QThread):
                 dv_container=self.dv_container,
                 preview_options=self.preview_options,
             )
-            details = build_mediainfo_display_details(self.file_path, media_info=mi)
         except Exception as exc:
             self.failed.emit(
                 f"Medieninfo konnte nicht gelesen werden.\n\nFehler:\n{exc}"
             )
             return
         self.loaded.emit({"details": details, "rules_text": rules_text})
+
+    def _publish_probe(self, analysis: MediaAnalysis) -> None:
+        details = build_mediainfo_display_details(self.file_path, analysis=analysis)
+        details.warning = "MediaInfo und HDR-Details werden geprüft …"
+        self.probed.emit(details)
 
 
 class MediaInfoDialog(QDialog):
@@ -126,6 +132,7 @@ class MediaInfoDialog(QDialog):
         self.preview_options = dict(preview_options or {})
         self._load_thread: _MediaInfoLoadThread | None = None
         self._closed = False
+        self._has_probe_details = False
 
         self.setWindowTitle(f"Medieninfo \u2013 {Path(file_path).name}")
         self.resize(900, 700)
@@ -157,7 +164,7 @@ class MediaInfoDialog(QDialog):
 
         self.raw_text = QTextEdit()
         self.raw_text.setReadOnly(True)
-        self.raw_text.setPlainText("MediaInfo-Rohdaten werden geladen …")
+        self.raw_text.setPlainText("Rohdaten werden geladen …")
 
         self.tabs.addTab(self.overview_table, "Überblick")
         self.tabs.addTab(self.video_table, "Video")
@@ -209,6 +216,7 @@ class MediaInfoDialog(QDialog):
             preview_options=self.preview_options,
             parent=app,
         )
+        self._load_thread.probed.connect(self._on_probe_loaded)
         self._load_thread.loaded.connect(self._on_info_loaded)
         self._load_thread.failed.connect(self._on_info_failed)
         self._load_thread.finished.connect(self._on_load_finished)
@@ -216,6 +224,11 @@ class MediaInfoDialog(QDialog):
         _ACTIVE_MEDIA_INFO_THREADS[id(self._load_thread)] = self._load_thread
         self._load_thread.finished.connect(lambda worker=self._load_thread: _ACTIVE_MEDIA_INFO_THREADS.pop(id(worker), None))
         self._load_thread.start()
+
+    def _on_probe_loaded(self, details: MediaInfoDisplayDetails) -> None:
+        if not self._closed:
+            self._apply_details(details)
+            self._has_probe_details = True
 
     def _on_info_loaded(self, payload: object) -> None:
         if self._closed:
@@ -229,6 +242,12 @@ class MediaInfoDialog(QDialog):
 
     def _on_info_failed(self, message: str) -> None:
         if self._closed:
+            return
+        if self._has_probe_details:
+            row = self.overview_table.rowCount() - 1
+            self.overview_table.setItem(row, 1, _item(message))
+            self.overview_table.resizeRowToContents(row)
+            self.rules_text.setPlainText(message)
             return
         _fill_pair_table(self.overview_table, [("Fehler", message)])
         self.video_table.setRowCount(0)
@@ -245,7 +264,7 @@ class MediaInfoDialog(QDialog):
         _fill_pair_table(self.video_table, details.video_rows or [("Video", "Keine Videodaten gefunden")])
         _fill_track_table(self.audio_table, details.audio_rows)
         _fill_track_table(self.subtitle_table, details.subtitle_rows)
-        self.raw_text.setPlainText(details.raw_text or "Keine MediaInfo-Rohdaten verfügbar.")
+        self.raw_text.setPlainText(details.raw_text or "Keine Rohdaten verfügbar.")
 
     def _on_load_finished(self) -> None:
         self._load_thread = None

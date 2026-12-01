@@ -48,6 +48,7 @@ class MoveCompanionAdapterMixin:
             ),
             set_last_result=lambda result: setattr(self, "_last_move_result", result),
             journal=self._attr('_move_journal', None),
+            stage_checkpoint=file_service._transfer.check_abort,
         )
 
     def _prepare_move(self, src, dst_dir, *, dest_name: str | None = None) -> dict:

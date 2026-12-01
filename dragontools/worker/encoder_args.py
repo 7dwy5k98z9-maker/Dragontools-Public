@@ -6,6 +6,7 @@ from ..core.codec_utils import (
     value_or_default,
 )
 from ..core.type_utils import _safe_bool, _safe_int
+from .hdr10_optimization import hdr10_optimization_enabled
 
 
 def _int_option(options: dict, key: str, default: int = 0) -> int:
@@ -78,6 +79,9 @@ def _cpu_args(codec, crf, preset, encoder_options):
             p.append(f"rc-lookahead={lookahead}")
         if o.get("_force_hdr10_vui"):
             p.extend(_HDR10_X265_VUI_PARAMS)
+
+        if hdr10_optimization_enabled(o):
+            p.append("hdr10-opt=1")
 
         tune = str(value_or_default(o.get("tune"), "none") or "none").strip().lower()
         if tune != "none":

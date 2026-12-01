@@ -12,7 +12,7 @@ from typing import Callable
 from .move_conflicts import episode_identity_for_path
 from .move_journal import MoveJournalWriteError
 from .move_transaction import remove_path, publish_staged_no_replace
-from .transaction_identity import path_receipt, receipt_matches
+from .transaction_identity import move_path_receipt, receipt_matches, stat_identity
 
 
 class MoveConflictTransactions:
@@ -26,20 +26,24 @@ class MoveConflictTransactions:
         token = uuid.uuid4().hex[:10]
         return conflict.with_name(f"{conflict.name}.__dragontools_backup__{token}")
 
-    def register_backup(self, backup):
-        self._owned_backups[str(backup)] = path_receipt(backup)
-
-    def backup(self, source_path: str | Path, conflicts: list[Path], result: dict) -> list[dict[str, str]] | None:
+    def backup(self, source_path: str | Path, conflicts: list[Path], result: dict, *,
+               approved=None, checkpoint=None, verify_copy_size=True) -> list[dict[str, str]] | None:
         pairs: list[dict[str, str]] = []
         try:
             for conflict in conflicts:
                 backup = self.unique_backup_path(conflict)
+                expected = (approved or {}).get(str(conflict))
+                verify_size = expected.get('verification') != 'metadata' if expected else verify_copy_size
                 try:
-                    receipt = path_receipt(conflict)
+                    receipt = move_path_receipt(conflict, checkpoint=checkpoint, verify_size=verify_size,
+                                                include_members='members' in expected if expected else None)
                 except FileNotFoundError:
                     if not self._skip_missing_trickplay(conflict):
                         raise
                     continue
+                if approved is not None and receipt != expected:
+                    result['preparation_invalidated'] = True
+                    raise OSError(f'Freigegebene Konfliktdatei wurde verändert: {conflict}')
                 pair = {"original": str(conflict), "backup": str(backup), 'receipt': receipt}
                 pairs.append(pair)
                 self._journal.set_backups(source_path, pairs)
@@ -58,7 +62,10 @@ class MoveConflictTransactions:
                     pairs.pop()
                     self._journal.set_backups(source_path, pairs)
                     continue
-                self._owned_backups[str(backup)] = path_receipt(backup)
+                backup_identity = stat_identity(backup, include_size=verify_size)
+                if backup_identity[:4] != receipt['identity'][:4]:
+                    raise OSError(f'Konfliktdatei wurde während der Sicherung verändert: {backup}')
+                self._owned_backups[str(backup)] = dict(receipt, identity=backup_identity)
                 self._log(f"🛡️ Vorhandene Datei temporär gesichert: {conflict.name}", "info")
             result["backup_pairs"] = list(pairs)
             result["transaction_backup_count"] = len(pairs)

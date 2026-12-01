@@ -17,8 +17,32 @@ class VerifiedFileCopy:
     staged_receipt: dict
 
 
-def verify_staged_path_copy(source: Path, staged: Path) -> None:
+def verify_move_copy_size(source_receipt: dict, copied_receipt: dict, path: Path) -> None:
+    """Verify every copied file's byte count and the shape of a copied tree."""
+    kind = source_receipt['kind']
+    if kind != copied_receipt['kind']:
+        raise OSError(f'Dateityp der Kopie stimmt nicht überein: {path}')
+    if kind == 'file':
+        expected_bytes = source_receipt['identity'][2]
+        copied_bytes = copied_receipt['identity'][2]
+        if expected_bytes != copied_bytes:
+            raise OSError(f'Größenprüfung fehlgeschlagen: {path} ({copied_bytes} statt {expected_bytes} Byte)')
+    elif kind == 'symlink':
+        if source_receipt['target'] != copied_receipt['target']:
+            raise OSError(f'Symlink-Ziel der Kopie stimmt nicht überein: {path}')
+    else:
+        source_members = dict(source_receipt['members'])
+        copied_members = dict(copied_receipt['members'])
+        if source_members.keys() != copied_members.keys():
+            raise OSError(f'Ordner-Kopie ist unvollständig: {path}')
+        for name, member in source_members.items():
+            verify_move_copy_size(member, copied_members[name], path / name)
+
+
+def verify_staged_path_copy(source: Path, staged: Path, *, checkpoint=None) -> None:
     """Verify directory contents and symlink targets without following links."""
+    if checkpoint is not None:
+        checkpoint()
     if source.is_symlink():
         if not staged.is_symlink() or os.readlink(source) != os.readlink(staged):
             raise OSError(f"Symlink-Kopie stimmt nicht überein: {source}")
@@ -30,14 +54,14 @@ def verify_staged_path_copy(source: Path, staged: Path) -> None:
         if originals.keys() != copies.keys():
             raise OSError(f"Ordner-Kopie ist unvollständig: {staged}")
         for name, path in originals.items():
-            verify_staged_path_copy(path, copies[name])
+            verify_staged_path_copy(path, copies[name], checkpoint=checkpoint)
     else:
         if staged.is_symlink():
             raise OSError(f"Unerwarteter Symlink in Kopie: {staged}")
-        verify_staged_file_copy(source, staged)
+        verify_staged_file_copy(source, staged, checkpoint=checkpoint)
 
 
-def verify_staged_file_copy(source: str | Path, staged: str | Path) -> VerifiedFileCopy | None:
+def verify_staged_file_copy(source: str | Path, staged: str | Path, *, checkpoint=None) -> VerifiedFileCopy | None:
     """Compare every byte before source deletion, with bounded memory."""
     src = Path(source)
     dst = Path(staged)
@@ -53,6 +77,8 @@ def verify_staged_file_copy(source: str | Path, staged: str | Path) -> VerifiedF
     digest = hashlib.sha256(b'file\0')
     with src.open('rb') as left, dst.open('rb') as right:
         while True:
+            if checkpoint is not None:
+                checkpoint()
             chunk = left.read(_SAMPLE_BYTES)
             if chunk != right.read(_SAMPLE_BYTES):
                 raise OSError(f"Integritätsprüfung der Kopie fehlgeschlagen (Byte-Offset {offset}).")

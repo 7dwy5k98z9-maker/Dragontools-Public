@@ -50,6 +50,7 @@ class EncoderSettingsWidgets:
     x265_psyrdoq: object | None = None
     x265_bf: object | None = None
     x265_la: object | None = None
+    x265_hdr10_opt: object | None = None
 
 
 class EncoderSettingsUI:
@@ -258,7 +259,7 @@ class EncoderSettingsUI:
         return w
 
     def build_x265_panel(self):
-        from PyQt6.QtWidgets import QWidget, QGridLayout, QLabel, QComboBox, QSpinBox, QDoubleSpinBox
+        from PyQt6.QtWidgets import QWidget, QGridLayout, QLabel, QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox
 
         w = QWidget()
         xp = QGridLayout(w)
@@ -344,4 +345,14 @@ class EncoderSettingsUI:
             "Lookahead: x265 analysiert kommende Frames für bessere Szenen- und Bitratenentscheidungen.\n"
             "40 ist ein guter Standard. Höhere Werte können minimal effizienter sein, aber langsamer."
         ), 4, 2)
+        self.widgets.x265_hdr10_opt = QCheckBox("HDR10-Optimierung automatisch")
+        self.widgets.x265_hdr10_opt.setChecked(True)
+        self.widgets.x265_hdr10_opt.setEnabled(self._default_codec == "h265")
+        xp.addWidget(self.widgets.x265_hdr10_opt, 4, 3, 1, 2)
+        xp.addWidget(InfoButton(
+            "Aktiviert hdr10-opt=1 nur bei libx265 mit BT.2020/PQ und 10 Bit 4:2:0.\n"
+            "Entscheidend sind die Bilddaten nach einer echten Farbkonvertierung.\n"
+            "HLG ohne PQ-Konvertierung und SDR bleiben ausgeschlossen.\n"
+            "Die Option wird gespeichert. Dateigroesse und Rechenzeit koennen steigen."
+        ), 4, 5)
         return w

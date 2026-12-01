@@ -7,7 +7,7 @@ from ..core import settings_conversion as keys
 
 _UI_OPTIONS = frozenset({
     'encoder', 'crf', 'preset', 'tune', 'aq_mode', 'aq_strength', 'psy_rd', 'psy_rdoq',
-    'bf', 'rc_lookahead', 'cq', 'bref_mode', 'lookahead_level', 'multipass',
+    'hdr10_opt', 'bf', 'rc_lookahead', 'cq', 'bref_mode', 'lookahead_level', 'multipass',
     'spatial_aq', 'temporal_aq', 'q', 'lookahead_depth', 'quality', 'qp',
     'preserve_dv', 'preserve_hdrplus', 'autocrop_enabled', 'imax_auto_detect',
 })

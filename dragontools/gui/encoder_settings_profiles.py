@@ -93,6 +93,7 @@ class EncoderSettingsProfilesMixin:
                 widgets.x265_psyrdoq.setValue(1.0)
                 widgets.x265_bf.setValue(8)
                 widgets.x265_la.setValue(40)
+                widgets.x265_hdr10_opt.setChecked(True)
             finally:
                 self._state.loading = False
             self.refresh_enc_panel()

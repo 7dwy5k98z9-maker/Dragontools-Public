@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os
 from .movie_identity import find_movie_identity_conflicts,find_movie_replacement_artifacts,movie_identity_for_path
-from .transaction_identity import path_receipt,receipt_matches
+from .transaction_identity import move_path_receipt,receipt_matches
 from .move_conflicts import VIDEO_SUFFIXES,episode_identity_for_path
 
 def validate_movie_replacement(src_p,dst_p,conflicts):
@@ -24,7 +24,9 @@ def approve_movie_replacement(prepared,src_p,dst_p,conflicts):
     artifacts=find_movie_replacement_artifacts(dst_p,conflicts)
     prepared['movie_replacement_preapproved']=True
     prepared['approved_movie_identity']=movie_identity_for_path(dst_p,metadata_path=src_p)
-    prepared['approved_artifacts']={str(path):path_receipt(path) for path in artifacts}
+    prepared['approved_artifacts'] = {
+        str(path): move_path_receipt(path, verify_size=False, include_members=True) for path in artifacts
+    }
 
 def movie_commit_artifacts(prepared,src_p,dst_p,protected_paths):
     if not prepared.get('movie_replacement_preapproved'):

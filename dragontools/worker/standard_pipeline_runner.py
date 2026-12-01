@@ -18,6 +18,7 @@ from .comfyui_video_contract import verify_comfyui_mux
 from .comfyui_mux_plan import comfyui_output_args, build_comfyui_mux_command, log_comfyui_completion
 from ..core.comfyui_timing import source_cfr
 from .hdr10_color import hdr10_output_args
+from .hdr10_optimization import prepare_hdr10_optimization
 from .workflow_models import PipelineExecutionRequest, PipelineExecutionResult
 from .subtitle_sidecar_service import SubtitleSidecarService
 from .converter_subtitle_args import build_subtitle_args
@@ -141,6 +142,11 @@ class StandardPipelineRunner:
                     "(BT.2020/PQ/10-bit/Limited).",
                     "info",
                 )
+        encoder_options = prepare_hdr10_optimization(
+            codec, encoder_options, request.media_info,
+            normalized_to_pq=bool(encoder_options.get("_hdr10_pixels_normalized")),
+            log=self._log,
+        )
         if str(request.container).lower() in {"mp4", "m4v", "mov"}:
             output_args += ["-movflags", "+faststart"]
 

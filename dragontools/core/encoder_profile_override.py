@@ -27,7 +27,7 @@ MODE_TO_SCALE_LABEL = {
 _ALLOWED_ENCODERS = {"cpu", "nvenc", "qsv", "amf"}
 _BACKEND_OPTIONS = frozenset({
     "encoder", "preset", "tune", "aq_mode", "aq_strength", "psy_rd", "psy_rdoq",
-    "bf", "rc_lookahead", "cq", "spatial_aq", "temporal_aq", "lookahead_level",
+    "hdr10_opt", "bf", "rc_lookahead", "cq", "spatial_aq", "temporal_aq", "lookahead_level",
     "multipass", "bref_mode", "q", "lookahead", "lookahead_depth", "quality", "qp",
 })
 

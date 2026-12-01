@@ -98,6 +98,7 @@ class EncoderSettingsPanelMixin:
                 widgets.imax_detect_cb,
                 widgets.preserve_dv_cb,
                 widgets.preserve_hdrplus_cb,
+                widgets.x265_hdr10_opt,
                 widgets.nv_spatial,
                 widgets.nv_temporal,
             ]:

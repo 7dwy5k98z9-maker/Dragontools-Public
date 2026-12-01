@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Callable
 
 from .move_file_service import new_move_result
-from .transaction_identity import (path_receipt, receipt_matches, object_identity,
+from .move_journal_contracts import MoveJournalWriteError
+from .transaction_identity import (move_path_receipt, receipt_matches, object_identity,
     same_object, validate_destination_name, renamed_receipt_matches)
 from .callback_dispatch import best_effort_callback
 from .move_conflicts import same_path
-from .move_copy_verification import verify_staged_path_copy
 from .move_transaction import (
     PathSwapTransaction, PathTransactionRollbackError, copy_path_to_staging,
     publish_staged_no_replace, remove_path, unique_staging_path,
@@ -33,6 +33,7 @@ class MoveSidecarService:
         append_report: Callable[[dict | None, str, str | None], None],
         set_last_result: Callable[[dict], None],
         journal=None,
+        stage_checkpoint: Callable[[], None] | None = None,
     ) -> None:
         self.filme_path = filme_path
         self.trickplay_conflict_mode = trickplay_conflict_mode
@@ -40,8 +41,8 @@ class MoveSidecarService:
         self._move_file = move_file
         self._overwrite_file = overwrite_file or move_file
         self._log = lambda message, level="info": best_effort_callback(log, message, level)
-        self._staged_receipts = {}
         self._journal = journal
+        self._stage_checkpoint = stage_checkpoint
         self._companion_proofs = {}
         self._append_report = append_report
         self._set_last_result = set_last_result
@@ -70,6 +71,7 @@ class MoveSidecarService:
             "failed": 0,
             "results": [],
         }
+        staged_keys = {self._path_key(path) for path in staged_paths or ()}
         for sidecar in self._ordered_sidecars(sidecars):
             summary["total"] += 1
             sidecar_p = Path(sidecar)
@@ -81,7 +83,7 @@ class MoveSidecarService:
                 dest_video_path=dest_video_path,
             )
             dest_path = Path(target_dir) / dest_name
-            source_receipt = path_receipt(sidecar_p) if sidecar_p.exists() else None
+            proof = self._companion_proof(sidecar_p, dest_path) if dest_path.exists() else {}
 
             # Companion-first staging copies sidecars into the final location
             # before the video is installed, but intentionally keeps the source
@@ -90,16 +92,14 @@ class MoveSidecarService:
             same_location = bool(
                 sidecar_p.exists() and dest_path.exists() and same_path(sidecar_p, dest_path)
             )
-            equivalent_copy = bool(
+            known_copy = bool(
                 sidecar_p.exists()
                 and dest_path.exists()
-                and self._paths_equivalent(sidecar_p, dest_path)
+                and (self._path_key(dest_path) in staged_keys
+                     or renamed_receipt_matches(dest_path, proof.get('receipt')))
             )
-            if same_location or (dest_path.exists() and equivalent_copy):
-                cleanup_ok = True
-                if not same_location:
-                    self._record_companion(sidecar_p, dest_path, source_receipt)
-                    cleanup_ok = self._remove_verified_source(sidecar_p, dest_path, source_receipt)
+            if same_location or known_copy:
+                cleanup_ok = same_location or self._remove_verified_source(sidecar_p, dest_path, proof.get('source'))
                 result = {
                     "kind": "sidecar",
                     "sidecar_type": sidecar_type,
@@ -132,48 +132,7 @@ class MoveSidecarService:
                 continue
 
             if not sidecar_p.exists():
-                proof = self._companion_proof(sidecar_p, dest_path)
-                if dest_path.exists() and renamed_receipt_matches(dest_path, proof.get('receipt')):
-                    result = {
-                        "kind": "sidecar",
-                        "sidecar_type": sidecar_type,
-                        "name": sidecar_p.name,
-                        "source_path": str(sidecar_p),
-                        "target_dir": str(target_dir),
-                        "dest_path": str(dest_path),
-                        "ok": True,
-                        "already_present": True,
-                        "conflict": False,
-                        "deleted_existing": False,
-                        "replaced_existing": False,
-                        "renamed": False,
-                        "skipped_conflict": False,
-                    }
-                    summary["already_present"] += 1
-                    summary["results"].append(result)
-                    self._append_report(result, "sidecar", sidecar_type)
-                    self._log(f"  ✅ Sidecar bereits im Ziel: {dest_name}", "info")
-                    continue
-
-                result = {
-                    "kind": "sidecar",
-                    "sidecar_type": sidecar_type,
-                    "name": sidecar_p.name,
-                    "source_path": str(sidecar_p),
-                    "target_dir": str(target_dir),
-                    "dest_path": str(dest_path),
-                    "ok": False,
-                    "conflict": False,
-                    "deleted_existing": False,
-                    "replaced_existing": False,
-                    "renamed": False,
-                    "skipped_conflict": False,
-                }
-                summary["ok"] = False
-                summary["failed"] += 1
-                summary["results"].append(result)
-                self._log(f"  ⚠️ Sidecar nicht gefunden: {sidecar_p.name}", "warn")
-                self._append_report(result, "sidecar", sidecar_type)
+                self._report_missing_source(summary, sidecar_p, dest_path, target_dir, sidecar_type, proof)
                 continue
 
             if sidecar_type == "trickplay" and sidecar_p.is_dir():
@@ -200,7 +159,7 @@ class MoveSidecarService:
                 if force_nfo_overwrite and sidecar_type == "nfo" and dest_path.exists()
                 else self._move_file
             )
-            ok, result = mover(sidecar, target_dir, dest_name=dest_name)
+            ok, result = mover(sidecar, target_dir, dest_name=dest_name, verify_copy_size=False)
             self._set_last_result(result)
             self._append_report(result, "sidecar", sidecar_type)
             summary["results"].append(result)
@@ -216,6 +175,50 @@ class MoveSidecarService:
                 self._log(f"  ❌ Sidecar konnte nicht verschoben werden: {sidecar_p.name}", "error")
 
         return summary
+
+    def _report_missing_source(self, summary, sidecar_p, dest_path, target_dir, sidecar_type, proof):
+        dest_name = dest_path.name
+        if dest_path.exists() and renamed_receipt_matches(dest_path, proof.get('receipt')):
+            result = {
+                "kind": "sidecar",
+                "sidecar_type": sidecar_type,
+                "name": sidecar_p.name,
+                "source_path": str(sidecar_p),
+                "target_dir": str(target_dir),
+                "dest_path": str(dest_path),
+                "ok": True,
+                "already_present": True,
+                "conflict": False,
+                "deleted_existing": False,
+                "replaced_existing": False,
+                "renamed": False,
+                "skipped_conflict": False,
+            }
+            summary["already_present"] += 1
+            summary["results"].append(result)
+            self._append_report(result, "sidecar", sidecar_type)
+            self._log(f"  ✅ Sidecar bereits im Ziel: {dest_name}", "info")
+            return
+
+        result = {
+            "kind": "sidecar",
+            "sidecar_type": sidecar_type,
+            "name": sidecar_p.name,
+            "source_path": str(sidecar_p),
+            "target_dir": str(target_dir),
+            "dest_path": str(dest_path),
+            "ok": False,
+            "conflict": False,
+            "deleted_existing": False,
+            "replaced_existing": False,
+            "renamed": False,
+            "skipped_conflict": False,
+        }
+        summary["ok"] = False
+        summary["failed"] += 1
+        summary["results"].append(result)
+        self._log(f"  ⚠️ Sidecar nicht gefunden: {sidecar_p.name}", "warn")
+        self._append_report(result, "sidecar", sidecar_type)
 
     def stage_before_video(
         self,
@@ -284,23 +287,34 @@ class MoveSidecarService:
 
             stage = unique_staging_path(dest)
             stage_identity = None
-            source_receipt = path_receipt(source)
+            published = False
+            source_receipt = None
             try:
+                source_receipt = move_path_receipt(source, checkpoint=self._stage_checkpoint, verify_size=False)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                copy_path_to_staging(source, stage)
+                copy_path_to_staging(source, stage, checkpoint=self._stage_checkpoint)
                 stage_identity = object_identity(stage)
-                verify_staged_path_copy(source, stage)
+                stage_receipt = move_path_receipt(stage, verify_size=False)
                 if not receipt_matches(source, source_receipt):
                     raise OSError('Companion-Quelle wurde nach der Prüfung verändert.')
+                if self._stage_checkpoint is not None:
+                    self._stage_checkpoint()
                 publish_staged_no_replace(stage, dest)
-                self._staged_receipts[self._path_key(dest)] = path_receipt(dest)
-                self._record_companion(source, dest, source_receipt)
+                published = True
+                if not renamed_receipt_matches(dest, stage_receipt):
+                    raise OSError('Companion-Kopie wurde bei der Ziel-Übergabe verändert.')
+                installed_receipt = move_path_receipt(dest, verify_size=False)
+                self._record_companion(source, dest, source_receipt, destination_receipt=installed_receipt)
             except (OSError, shutil.Error) as exc:
                 try:
                     if same_object(stage, stage_identity):
                         remove_path(stage)
+                    if published and same_object(dest, stage_identity) and receipt_matches(source, source_receipt):
+                        remove_path(dest)
                 except (OSError, shutil.Error):
                     pass
+                if isinstance(exc, MoveJournalWriteError):
+                    raise
                 row["status"] = "error"
                 row["message"] = str(exc)
                 summary["ok"] = False
@@ -311,10 +325,12 @@ class MoveSidecarService:
                     f"{source.name} – {exc}",
                     "error",
                 )
+                if isinstance(exc, InterruptedError):
+                    break
                 continue
 
             row["status"] = "copied"
-            row['receipt'] = self._staged_receipts[self._path_key(dest)]
+            row['receipt'] = installed_receipt
             summary["copied"] += 1
             summary["protected_paths"].append(str(dest))
             summary["staged_paths"].append(str(dest))
@@ -375,14 +391,6 @@ class MoveSidecarService:
     def _path_key(path: str | Path) -> str:
         import os
         return os.path.normcase(os.path.abspath(str(path)))
-
-    @staticmethod
-    def _paths_equivalent(source: Path, dest: Path) -> bool:
-        try:
-            verify_staged_path_copy(source, dest)
-            return True
-        except OSError:
-            return False
 
     def move_trickplay(self, src_p: Path, dst_p: Path) -> tuple[bool, dict]:
         from .move_trickplay_transfer import move_trickplay_path
@@ -489,7 +497,7 @@ class MoveSidecarService:
             return False
 
     def _record_companion(self, source, destination, source_receipt, *, destination_receipt=None):
-        receipt = destination_receipt or path_receipt(destination)
+        receipt = destination_receipt or move_path_receipt(destination, verify_size=False)
         self._companion_proofs[self._path_key(source)] = {'destination': str(destination),
             'source': source_receipt, 'receipt': receipt}
         callback = getattr(self._journal, 'record_companion_proof', None)

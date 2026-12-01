@@ -24,13 +24,27 @@ def native_opencv_arguments(arguments, native_file):
 
 
 def main(arguments=None):
+    from .release_native_environment import (
+        bundle_data_root, prepare_native_environment, snapshot_native_inputs,
+        verify_native_bundle,
+    )
+    arguments = list(sys.argv[1:] if arguments is None else arguments)
+    selected = prepare_native_environment()
+    if arguments == ['--check-native-environment']:
+        return
+    expected = snapshot_native_inputs(selected)
     import cv2
     from PyInstaller.__main__ import run
     # Importing the installed loader also establishes its native DLL search paths
     # for dependency collection, without changing files in the installed package.
     native = getattr(cv2, '_native', cv2)
-    arguments = sys.argv[1:] if arguments is None else arguments
-    run(native_opencv_arguments(arguments, native.__file__))
+    build_arguments = native_opencv_arguments(arguments, native.__file__)
+    for path in selected:
+        build_arguments.extend(('--add-binary', str(path) + ';.'))
+    run(build_arguments)
+    if selected:
+        verify_native_bundle(bundle_data_root(arguments), expected)
+        print('[OK] Native Build-Bibliotheken stimmen mit den ausgewaehlten Quellen ueberein.')
 
 
 if __name__ == '__main__':
