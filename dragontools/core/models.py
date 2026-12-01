@@ -96,6 +96,13 @@ class VideoStream:
     frame_rate_mode: str | None = None
     bitrate: int | None = None
 
+@dataclass(frozen=True, slots=True)
+class SourceProbeInventory:
+    chapter_count: int
+    attachment_count: int
+    data_count: int
+
+
 @dataclass(slots=True)
 class MediaInfo:
     path: str
@@ -140,6 +147,8 @@ class MediaInfo:
     analysis_source: str = "Unbekannt"
     analysis_warnings: list[str] = field(default_factory=list)
     ffmpeg_stream_indices_trusted: bool = True
+    source_probe_inventory: SourceProbeInventory | None = None
+    container_format: str = ""
 
     @property
     def primary_video(self) -> VideoStream | None:

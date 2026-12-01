@@ -8,6 +8,7 @@ from dragontools.core import media_analyzer_io, media_analyzer_mkv
 from dragontools.core.media_analyzer import analyze_media_with_details
 from dragontools.core.media_analyzer_io import AnalysisStoppedError
 from dragontools.core.mediainfo_details import build_mediainfo_display_details
+from dragontools.core.mediainfo_probe_settings import MediaInfoAttempt, MediaInfoProbeSettings
 from dragontools.worker import owned_probe
 from dragontools.worker.utility_media_analysis import owned_media_runner
 
@@ -87,6 +88,45 @@ def test_mediainfo_retry_stops_at_first_success(monkeypatch):
     assert actual == payload and found
     assert len(calls) == 2 and "--ParseSpeed=0.1" in calls[1]
     assert len(warnings) == 1
+
+
+def test_custom_mediainfo_first_attempts_then_ffprobe_and_matroska(monkeypatch):
+    from dragontools.core import media_analyzer
+
+    plan = MediaInfoProbeSettings((MediaInfoAttempt("0.25", 4), MediaInfoAttempt(None, 7)), True)
+    monkeypatch.setattr(media_analyzer, "read_mediainfo_probe_settings", lambda: plan)
+    monkeypatch.setattr(media_analyzer_io, "tool_available", lambda _: True)
+    monkeypatch.setattr(media_analyzer_mkv, "tool_available", lambda _: True)
+    calls = []
+
+    def run(command, *, timeout, allow_error=False):
+        calls.append((command[0], command[2:-1], timeout))
+        if command[0] == TOOLS.mediainfo:
+            raise subprocess.TimeoutExpired(command, timeout)
+        if command[0] == TOOLS.ffprobe:
+            return _result({"streams": []})
+        return _result({"tracks": [{"id": 0, "type": "video", "codec": "HEVC"}]})
+
+    result = analyze_media_with_details(SOURCE, TOOLS, run_process=run)
+    assert calls[:2] == [("MediaInfo", ["--ParseSpeed=0.25"], 4), ("MediaInfo", [], 7)]
+    assert [name for name, _, _ in calls[2:]] == ["ffprobe", "mkvmerge"]
+    assert result.media_info.analysis_source == "MKVToolNix"
+    assert not result.media_info.ffmpeg_stream_indices_trusted
+
+
+def test_zero_attempts_skips_source_mediainfo_but_keeps_output_verification(monkeypatch):
+    called = []
+
+    def run(command, *, timeout):
+        called.append((command, timeout))
+        return _result({"media": {"track": [{"@type": "Video", "Format": "HEVC"}]}})
+
+    monkeypatch.setattr(media_analyzer_io, "tool_available", lambda _: True)
+    assert media_analyzer_io._run_mediainfo_json(SOURCE, TOOLS, attempts=(), run_process=run) == ({}, [], False)
+    _, _, found = media_analyzer_io._run_mediainfo_json(
+        SOURCE, TOOLS, attempts=(), verify_output=True, run_process=run,
+    )
+    assert found and called == [(["MediaInfo", "--Output=JSON", SOURCE], 60)]
 
 
 def test_mkvtoolnix_fallback_uses_tracks_without_trusting_native_ids(monkeypatch):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dragontools.tests.subtitle_command_fixtures import subtitle_command_validation  # noqa: F401
 
 import importlib
+from inspect import unwrap
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -386,25 +387,14 @@ def test_mp4_overwrite_exportiert_sidecars_vor_original_replace(tmp_path, monkey
     thread = _mp4_thread()
     messages = []
     thread._log = lambda message, *_args: messages.append(str(message))
-    # Der Helfer laedt MP4-Module unter Qt-Stubs neu. Das persistente Journal
-    # ist hier nicht Testgegenstand und darf keine Benutzerdaten beschreiben.
-    class TestJournal:
-        @classmethod
-        def start(cls, **_kwargs):
-            return cls()
-
-        def set_status(self, *_args, **_kwargs):
-            return None
-
-        def finish(self):
-            return None
-
-    service_globals = thread._sidecar_service().commit.__func__.__globals__
-    monkeypatch.setitem(service_globals, "SidecarJournal", TestJournal)
-    file_service = thread._remux_file.__globals__["MP4RemuxFileService"]
-    replace_function = file_service.remux.__globals__["commit_staged_output"]
-    import inspect
-    monkeypatch.setitem(inspect.unwrap(replace_function).__globals__, "ReplaceJournal", TestJournal)
+    # Patch the journals used by the reloaded worker, which can retain older module instances.
+    journal_root = tmp_path / "journals"
+    sidecar_commit = thread._sidecar_service().commit.__func__
+    service_class = thread._remux_file.__globals__["MP4RemuxFileService"]
+    replace_commit = unwrap(service_class.remux.__globals__["commit_staged_output"])
+    for commit, name in ((sidecar_commit, "SidecarJournal"), (replace_commit, "ReplaceJournal")):
+        journal_start = commit.__globals__[name].start.__func__
+        monkeypatch.setitem(journal_start.__globals__, "app_documents_dir", lambda _root=None: journal_root)
     source = tmp_path / "Film.mp4"
     source.write_bytes(b"ORIGINAL-MP4")
     old_sidecar = tmp_path / "Film.de.srt"

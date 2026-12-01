@@ -60,6 +60,7 @@ class MoveBatchLifecycleMixin:
             log=self._log,
             progress_hook=progress.update,
             file_counted=self.file_counted.emit,
+            file_moved=getattr(self, "file_moved", None),
             diagnostic_target_for=self._planned_target_for,
             diagnostic_sidecars_for=lambda path: list(self._sidecar_outputs_by_video.get(path, [])),
         )

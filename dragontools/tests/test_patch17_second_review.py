@@ -148,8 +148,9 @@ def test_audio_mux_source_replaced_during_tool_execution_is_preserved(tmp_path, 
     monkeypatch.setattr(module, 'analyze_media', lambda *a: media)
     worker = SimpleNamespace(progress_file=_Signal(), log_line=_Signal(), file_result=_Signal(),
         tools=SimpleNamespace(), overwrite_original=True, abort_requested=False, abort_type='sofort')
-    planner = SimpleNamespace(build_audio_plan=lambda _: [], build_expected_contract=lambda *a: object(),
-        build_output_path=lambda *a: (source, None), build_ffmpeg_cmd=lambda src, dst, plan: ['ffmpeg', dst])
+    planner = SimpleNamespace(build_audio_plan=lambda _: [], prepare_input=lambda *a: SimpleNamespace(timed_text_subtitles=()),
+        build_expected_contract=lambda *a, **kw: object(), build_output_path=lambda *a: (source, None),
+        build_ffmpeg_cmd=lambda src, dst, plan, **kw: ['ffmpeg', dst])
     def run(cmd, *_):
         source.unlink()
         source.write_bytes(b'FOREIGN REPLACEMENT')
@@ -163,10 +164,13 @@ def test_audio_mux_source_replaced_during_tool_execution_is_preserved(tmp_path, 
     assert not worker.file_result.calls
 
 
-@pytest.mark.parametrize('mutation', ['source_before_journal', 'source_during_backup', 'stage_after_journal'])
+@pytest.mark.parametrize('mutation', [
+    'source_before_journal', 'source_during_backup', 'replacement_during_backup', 'stage_after_journal',
+])
 def test_receipts_remain_authoritative_through_replace_commit(tmp_path, monkeypatch, mutation):
     from dragontools.core import output_replace as module
     from dragontools.core import move_transaction as transactions
+    from dragontools.core.replace_journal import list_replace_journals
     from dragontools.core.transaction_identity import path_receipt
     source, stage = tmp_path / 'source.mkv', tmp_path / 'verified.mkv'
     source.write_bytes(b'ORIGINAL')
@@ -185,13 +189,23 @@ def test_receipts_remain_authoritative_through_replace_commit(tmp_path, monkeypa
     def move_with_race(current, destination):
         if mutation == 'source_during_backup' and Path(current) == source:
             source.write_bytes(b'FOREIGN SOURCE')
+        elif mutation == 'replacement_during_backup' and Path(current) == source:
+            foreign = tmp_path / 'replacement.mkv'
+            foreign.write_bytes(b'FOREIGN SOURCE')
+            foreign.replace(source)
         publish(current, destination)
     monkeypatch.setattr(transactions, 'publish_staged_no_replace', move_with_race)
     with pytest.raises(OSError):
         module.commit_staged_output(source=source, staging=stage, destination=source,
             log=lambda *a: None, journal_root=tmp_path / 'journals',
             expected_source_receipt=original_receipt, expected_staging_receipt=verified_receipt)
-    assert source.read_bytes() == (b'ORIGINAL' if mutation == 'stage_after_journal' else b'FOREIGN SOURCE')
+    if mutation == 'replacement_during_backup':
+        assert not source.exists()
+        backup = source.with_name('source.mkv.dragontools_backup')
+        assert backup.read_bytes() == b'FOREIGN SOURCE'
+        assert list_replace_journals(tmp_path / 'journals')
+    else:
+        assert source.read_bytes() == (b'ORIGINAL' if mutation == 'stage_after_journal' else b'FOREIGN SOURCE')
     assert stage.read_bytes() == (b'FOREIGN STAGE' if mutation == 'stage_after_journal' else b'VERIFIED OUTPUT')
 
 

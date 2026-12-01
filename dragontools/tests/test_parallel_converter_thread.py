@@ -191,6 +191,22 @@ def _complete(thread, child):
     thread._on_child_finished(child)
 
 
+def test_live_add_keeps_waiting_order_until_finished_signal_arrives(monkeypatch):
+    module, _ = _install_parallel_fakes(monkeypatch)
+    thread = _thread(module, ["a.mkv", "b.mkv"], jobs=1)
+    thread.start()
+    first, = FakeWorker.instances
+    thread._on_child_file_result(first, "a.mkv", "a.out.mkv", "✅")
+    first._running = False
+
+    assert thread.add_file("c.mkv")
+    assert FakeWorker.instances == [first]
+    assert thread._pending_files == ["b.mkv", "c.mkv"]
+    thread._on_child_finished(first)
+    assert FakeWorker.instances[-1].files == ["b.mkv"]
+    assert thread._pending_files == ["c.mkv"]
+
+
 def test_live_reduction_drains_running_files_before_replacing_one(monkeypatch):
     module, _ = _install_parallel_fakes(monkeypatch)
     thread = _thread(module, ["a.mkv", "b.mkv", "c.mkv", "d.mkv"], jobs=2)

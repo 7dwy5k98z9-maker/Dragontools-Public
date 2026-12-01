@@ -327,6 +327,7 @@ def test_parallel_child_options_are_detached_from_parent(monkeypatch):
     assert parent.encoder_options["nested"]["value"] == 1
     assert second.config.encoder_options["nested"]["value"] == 1
     assert parent.file_overrides["a.mkv"]["nested"]["value"] == 2
+    assert second.config.file_overrides == {}
 
 
 def test_parallel_caller_config_cannot_change_run_after_construction(monkeypatch):

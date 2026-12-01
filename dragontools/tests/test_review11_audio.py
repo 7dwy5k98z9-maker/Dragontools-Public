@@ -81,6 +81,57 @@ def test_commentary_and_descriptive_hard_exclusions_are_not_reintroduced_by_fall
     assert choose_audio_streams(streams, rules) == []
 
 
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_audio_plan_prefers_existing_equivalent_surround_track(container, reverse):
+    dts = _audio(1, codec="dts", channels=6, bitrate=1_500_000)
+    eac3 = _audio(2, codec="eac3", channels=6, bitrate=640_000)
+    streams = [eac3, dts] if reverse else [dts, eac3]
+
+    copied, = compute_audio_track_plan(streams, None, container, rules=_rules())
+    fallback, = compute_audio_track_plan([dts], None, container, rules=_rules())
+
+    assert copied.stream is eac3
+    assert not copied.needs_transcode
+    assert fallback.stream is dts
+    assert fallback.needs_transcode
+    assert (fallback.target_codec, fallback.target_channels, fallback.target_bitrate) == ("eac3", 6, 640_000)
+
+
+@pytest.mark.parametrize("limit", [0, 2])
+def test_audio_plan_keeps_audio_order_if_both_tracks_fit(limit):
+    dts = _audio(1, codec="dts", channels=6, bitrate=1_500_000)
+    eac3 = _audio(2, codec="eac3", channels=6, bitrate=640_000)
+    rules = {**_rules(), "tracks_per_language": limit}
+
+    plan = compute_audio_track_plan([eac3, dts], None, "mkv", rules=rules)
+
+    assert [decision.stream for decision in plan] == [dts, eac3]
+
+
+@pytest.mark.parametrize("constraint", ["other_bitrate", "unknown_bitrate", "commentary", "loudnorm", "custom"])
+def test_audio_plan_prefers_copy_only_for_equivalent_automatic_output(constraint):
+    dts = _audio(1, codec="dts", channels=6, bitrate=1_500_000)
+    eac3 = _audio(2, codec="eac3", channels=6, bitrate=640_000)
+    rules = _rules()
+    override = None
+    if constraint == "other_bitrate":
+        eac3.bitrate = 448_000
+    if constraint == "unknown_bitrate":
+        eac3.bitrate = None
+    if constraint == "commentary":
+        eac3.title = "Kommentar"
+        rules["ignore_commentary_tracks"] = False
+    if constraint == "loudnorm":
+        rules["audio_processing"]["loudnorm_enabled"] = True
+    if constraint == "custom":
+        override = {"audio_mode": "custom", "audio_tracks": [{"index": 1, "mode": "custom", "codec": "eac3"}]}
+
+    selected, = compute_audio_track_plan([dts, eac3], override, "mkv", rules=rules)
+    assert selected.stream is dts
+    assert selected.needs_transcode
+
+
 @pytest.mark.parametrize(
     ("channels", "source_codec", "source_bitrate", "expected_codec", "expected_bitrate"),
     [
@@ -334,9 +385,10 @@ def test_audio_mux_abort_after_verification_prevents_transactional_commit(monkey
 
     planner = SimpleNamespace(
         build_audio_plan=lambda _mi: [],
-        build_expected_contract=lambda *_args: object(),
+        prepare_input=lambda *_args: SimpleNamespace(timed_text_subtitles=()),
+        build_expected_contract=lambda *_args, **_kwargs: object(),
         build_output_path=lambda *_args: (src, staging),
-        build_ffmpeg_cmd=lambda _src, out, _plan: ["ffmpeg", out],
+        build_ffmpeg_cmd=lambda _src, out, _plan, **_kwargs: ["ffmpeg", out],
     )
 
     class _Verifier:

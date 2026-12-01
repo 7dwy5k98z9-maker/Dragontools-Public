@@ -24,7 +24,11 @@ from .media_analyzer_streams import (
 )
 from .media_hdr_detection import detect_hdr_from_mediainfo_track
 from .media_metadata import build_pix_fmt_from_mediainfo
+from .mediainfo_probe_settings import DEFAULT_MEDIAINFO_PROBES, read_mediainfo_probe_settings
 from .models import MediaInfo
+from .source_analysis_cache import (
+    cache_source_analysis, cached_source_analysis, reusable_source_info, source_analysis_key,
+)
 from .tool_paths import ToolPaths, get_tool_paths
 
 
@@ -91,10 +95,19 @@ def analyze_media_with_details(
     *,
     run_process=None,
     on_probe: Callable[[MediaAnalysis], None] | None = None,
+    _probe_plan=None,
 ) -> MediaAnalysis:
     """Keep the original probe results for the dialog and publish the stream inventory early."""
     tools = tools or get_tool_paths()
     runner = {"run_process": run_process} if run_process is not None else {}
+    plan = _probe_plan if _probe_plan is not None else read_mediainfo_probe_settings()
+    mi_options = dict(runner)
+    if plan.attempts != DEFAULT_MEDIAINFO_PROBES.attempts:
+        mi_options["attempts"] = plan.attempts
+    mi_json, mi_warnings = {}, []
+    if plan.mediainfo_first:
+        mi_json, mi_warnings, _ = _run_mediainfo_json(path, tools, **mi_options)
+
     fp_json, warnings = _run_ffprobe_json(path, tools, **runner)
     has_ffprobe_tracks = any(_fp_streams_by_type(fp_json, kind) for kind in ("video", "audio", "subtitle"))
     mkv_json = {}
@@ -108,13 +121,14 @@ def analyze_media_with_details(
     probe_source = "ffprobe" if has_ffprobe_tracks else ""
     if mkv_tracks:
         probe_source = "MKVToolNix"
-    if on_probe is not None and probe_source:
+    if on_probe is not None and probe_source and not plan.mediainfo_first:
         preliminary = _build_analysis(
             path, tools, mkv_tracks, fp_json, probe_source, list(warnings), probe_frames=False,
         )
         on_probe(MediaAnalysis(preliminary, {}, fp_json, mkv_json))
 
-    mi_json, mi_warnings, _ = _run_mediainfo_json(path, tools, **runner)
+    if not plan.mediainfo_first:
+        mi_json, mi_warnings, _ = _run_mediainfo_json(path, tools, **mi_options)
     warnings.extend(mi_warnings)
     sources = [name for name in ("MediaInfo.exe" if mi_json else "", probe_source) if name]
     if not sources:
@@ -124,6 +138,36 @@ def analyze_media_with_details(
         warnings, run_process=run_process,
     )
     return MediaAnalysis(info, mi_json, fp_json, mkv_json)
+
+
+def analyze_source_media(path: str, tools: ToolPaths | None = None, *, run_process=None) -> MediaInfo:
+    return analyze_source_with_details(path, tools, run_process=run_process).media_info
+
+
+def analyze_source_with_details(
+    path: str, tools: ToolPaths | None = None, *, run_process=None,
+    on_probe: Callable[[MediaAnalysis], None] | None = None,
+) -> MediaAnalysis:
+    """Share successful source analysis between the queue, preview and converter."""
+    tools = tools or get_tool_paths()
+    plan = read_mediainfo_probe_settings()
+    try:
+        key = source_analysis_key(path, tools, plan=plan)
+    except OSError:
+        key = None
+    if key is not None:
+        cached = cached_source_analysis(key)
+        if cached is not None:
+            return cached
+    result = analyze_media_with_details(path, tools, run_process=run_process, on_probe=on_probe, _probe_plan=plan)
+    if key is not None and reusable_source_info(result.media_info):
+        try:
+            unchanged = key == source_analysis_key(path, tools, plan=plan)
+        except OSError:
+            unchanged = False
+        if unchanged:
+            cache_source_analysis(key, result)
+    return result
 
 
 def _build_analysis(

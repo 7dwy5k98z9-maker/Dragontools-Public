@@ -1,7 +1,6 @@
 """Real final-container proof for generated DV plus HDR10+ metadata."""
 import hashlib
 import json
-import os
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +26,7 @@ pytestmark = pytest.mark.dv_hdr_integration
 def test_real_final_mux_preserves_both_dynamic_metadata_contents(tmp_path, container):
     env = external_media_environment()
     assert not env.missing
-    mkvmerge = os.environ['DRAGONTOOLS_MKVMERGE']
+    mkvmerge = env.mkvmerge
     files = DVWorkFiles.create(tmp_path)
     _make_hevc(ffmpeg=env.ffmpeg, target=files.enc_hevc, frames=10)
     config = dict(_DOVI_GENERATOR_CONFIG, length=10)

@@ -88,6 +88,75 @@ def test_backup_callback_failure_is_rolled_back_and_propagated(tmp_path):
     assert source.exists()
 
 
+def test_backup_receipt_failure_rolls_original_back_before_finishing_journal(tmp_path, monkeypatch):
+    from dragontools.core.output_replace import commit_staged_output
+    from dragontools.core.replace_journal import list_replace_journals
+
+    original = tmp_path / "original.mkv"
+    staging = tmp_path / "encoded.mkv"
+    original.write_bytes(b"old media")
+    staging.write_bytes(b"new media")
+    receipt = PathSwapTransaction._receipt
+
+    def fail_backup_receipt(self, path, **kwargs):
+        if path == self.backup_path:
+            raise PermissionError("temporärer Lesefehler beim Backup")
+        return receipt(self, path, **kwargs)
+
+    monkeypatch.setattr(PathSwapTransaction, "_receipt", fail_backup_receipt)
+    with pytest.raises(PermissionError, match="temporärer Lesefehler"):
+        commit_staged_output(source=original, staging=staging, destination=original,
+                             journal_root=tmp_path, log=lambda *_: None)
+
+    assert original.read_bytes() == b"old media"
+    assert staging.read_bytes() == b"new media"
+    assert not list_replace_journals(tmp_path)
+
+
+def test_changed_content_at_install_rolls_destination_back(tmp_path, monkeypatch):
+    import dragontools.core.move_transaction as module
+
+    source, destination, backup = _tree_pair(tmp_path)
+    transaction = PathSwapTransaction(source, destination, backup)
+    stage = transaction.stage()
+    publish = module.publish_staged_no_replace
+
+    def change_before_install(src, dst):
+        if src == stage:
+            (stage / "new.txt").write_text("changed", encoding="utf-8")
+        publish(src, dst)
+
+    monkeypatch.setattr(module, "publish_staged_no_replace", change_before_install)
+    with pytest.raises(OSError, match="Kopie wurde während der Ziel-Übergabe verändert"):
+        transaction.commit()
+
+    assert (destination / "old.txt").read_text(encoding="utf-8") == "old"
+    assert (source / "new.txt").read_text(encoding="utf-8") == "new"
+    assert not backup.exists()
+
+
+def test_changed_backup_before_validation_stays_available_for_recovery(tmp_path, monkeypatch):
+    import dragontools.core.move_transaction as module
+
+    source, destination, backup = _tree_pair(tmp_path)
+    transaction = PathSwapTransaction(source, destination, backup)
+    transaction.stage()
+    publish = module.publish_staged_no_replace
+
+    def change_backup_after_rename(src, dst):
+        publish(src, dst)
+        if dst == backup:
+            (backup / "old.txt").write_text("changed", encoding="utf-8")
+
+    monkeypatch.setattr(module, "publish_staged_no_replace", change_backup_after_rename)
+    with pytest.raises(PathTransactionRollbackError):
+        transaction.commit()
+
+    assert not destination.exists()
+    assert (backup / "old.txt").read_text(encoding="utf-8") == "changed"
+    assert (source / "new.txt").read_text(encoding="utf-8") == "new"
+
+
 def test_successful_commit_keeps_backup_until_explicit_discard(tmp_path):
     source, destination, backup = _tree_pair(tmp_path)
     tx = PathSwapTransaction(source, destination, backup)
@@ -101,6 +170,35 @@ def test_successful_commit_keeps_backup_until_explicit_discard(tmp_path):
 
     tx.discard_backup()
     assert not backup.exists()
+
+
+def test_same_path_replace_reuses_journal_receipts(tmp_path, monkeypatch):
+    from collections import Counter
+
+    from dragontools.core import transaction_identity
+    from dragontools.core.output_replace import commit_staged_output
+
+    original = tmp_path / "movie.mkv"
+    staging = tmp_path / "encoded.mkv"
+    original.write_bytes(b"old media")
+    staging.write_bytes(b"new media")
+    reads = Counter()
+    digest = transaction_identity._content_digest
+
+    def count_reads(path, *args, **kwargs):
+        reads[Path(path).name] += 1
+        return digest(path, *args, **kwargs)
+
+    monkeypatch.setattr(transaction_identity, "_content_digest", count_reads)
+    result = commit_staged_output(
+        source=original, staging=staging, destination=original,
+        journal_root=tmp_path, log=lambda *_: None,
+    )
+
+    assert not result.cleanup_pending
+    assert original.read_bytes() == b"new media"
+    assert not staging.exists()
+    assert reads == {"movie.mkv": 3, "encoded.mkv": 2, "movie.mkv.dragontools_backup": 2}
 
 
 def test_failed_rollback_surfaces_backup_path(tmp_path, monkeypatch):

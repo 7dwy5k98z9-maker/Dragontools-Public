@@ -27,6 +27,9 @@ class MainWindowSettingsActionsMixin:
     def _open_settings_tools(self):
         self._exec_settings_dialog(visible_sections=("tools",))
 
+    def _open_settings_media_analysis(self):
+        self._exec_settings_dialog(visible_sections=("media_analysis",))
+
     def _open_settings_defaults(self):
         self._exec_settings_dialog(visible_sections=("defaults",))
 

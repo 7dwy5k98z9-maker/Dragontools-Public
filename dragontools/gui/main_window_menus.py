@@ -46,6 +46,8 @@ class MainWindowMenuMixin:
                              triggered=self._open_settings_log_cleanup))
         sm.addAction(QAction("🛠️ Werkzeugpfade definieren", self,
                              triggered=self._open_settings_tools))
+        sm.addAction(QAction("🔎 Medienanalyse", self,
+                             triggered=self._open_settings_media_analysis))
         sm.addAction(QAction("⚙️ Standardwerte", self,
                              triggered=self._open_settings_defaults))
         sm.addAction(QAction("⚙️ Parallele Bearbeitung", self,
@@ -193,6 +195,8 @@ class MainWindowMenuMixin:
                              triggered=self._check_tools_extended))
         wm.addAction(QAction("🧪 Regel-/Profil-Simulator aktuelle Queue", self,
                              triggered=self._show_active_queue_rule_test))
+        wm.addAction(QAction("Mediendateien nach Geräteprofil prüfen", self,
+                             triggered=lambda: self._show_active_queue_rule_test(files_from_disk=True)))
         wm.addAction(QAction("🩺 Laufenden Job diagnostizieren", self,
                              triggered=self._show_running_job_diagnostics))
         wm.addAction(QAction("🧪 Diagnosepaket erstellen", self,

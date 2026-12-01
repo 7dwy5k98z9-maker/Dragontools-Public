@@ -1,6 +1,5 @@
 """Real decoded frame sequence and generator injection into HEVC."""
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -60,7 +59,7 @@ def test_real_generated_hdr_metadata_injection_and_final_container_proof(tmp_pat
     service = HDR10PlusBitstreamService(hdr10plus_tool_path=env.hdr10plus_tool, log=lambda *a: None)
     injected = tmp_path / 'injected.hevc'
     assert service.inject_metadata(run, input_hevc=encoded, metadata_json=metadata, output_hevc=injected)
-    tools = SimpleNamespace(ffmpeg=env.ffmpeg, ffprobe=env.ffprobe, mp4box=env.mp4box, mkvmerge=os.environ['DRAGONTOOLS_MKVMERGE'])
+    tools = SimpleNamespace(ffmpeg=env.ffmpeg, ffprobe=env.ffprobe, mp4box=env.mp4box, mkvmerge=env.mkvmerge)
     checked = lambda command, **kwargs: run(command) in kwargs.get('accepted_returncodes', (0,))
     mux = HDRPlusMuxService(tools=tools, log=lambda *a: None, run_mux_tool=checked, capture_tool=run_tool)
     output = tmp_path / ('Film Überprüfung.' + container)
@@ -96,7 +95,7 @@ def test_real_native_av1_keeps_per_frame_dynamic_metadata(tmp_path, pipeline_nam
     combined = tmp_path / 'combined.hevc'
     _run([env.dovi_tool, 'inject-rpu', '-i', str(hdr), '--rpu-in', str(rpu), '-o', str(combined)])
     source = tmp_path / 'Quelle Überprüfung.mkv'
-    _run([os.environ['DRAGONTOOLS_MKVMERGE'], '-o', str(source), str(combined)])
+    _run([env.mkvmerge, '-o', str(source), str(combined)])
     tools = SimpleNamespace(ffmpeg=env.ffmpeg, ffprobe=env.ffprobe, mediainfo='')
     media = analyze_media(str(source), tools)
     assert media.has_dv and media.has_hdrplus

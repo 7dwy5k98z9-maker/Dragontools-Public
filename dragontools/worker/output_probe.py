@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from .verification_control import stopped
+from .mp4_default_flags import mp4_chapter_track_ids
 from ..core.matroska_writer import matroska_writing_application
 
 
@@ -16,6 +17,7 @@ class OutputProbeData:
     streams: tuple[dict, ...]
     chapters: tuple[dict, ...] = ()
     writing_application: str = ""
+    chapter_track_ids: frozenset[int] = frozenset()
 
     @property
     def video_streams(self) -> list[dict]:
@@ -47,6 +49,24 @@ class OutputProbeData:
         return [stream for stream in self.streams if stream.get("codec_type") == "subtitle"]
 
     @property
+    def data_streams(self) -> list[dict]:
+        return [stream for stream in self.streams
+                if stream.get("codec_type") == "data" and not self._is_chapter_track(stream)]
+
+    @property
+    def chapter_data_streams(self) -> list[dict]:
+        return [stream for stream in self.streams
+                if stream.get("codec_type") == "data" and self._is_chapter_track(stream)]
+
+    def _is_chapter_track(self, stream):
+        if not self.chapter_track_ids or stream.get("codec_tag_string") != "text":
+            return False
+        try:
+            return int(str(stream.get("id")), 0) in self.chapter_track_ids
+        except ValueError:
+            return False
+
+    @property
     def usable(self) -> bool:
         return bool(self.format_name or self.streams)
 
@@ -65,7 +85,7 @@ def probe_output(
             "-show_entries",
             (
                 "format=format_name,duration:"
-                "stream=index,codec_type,codec_name,codec_tag_string,profile,width,height,"
+                "stream=index,id,codec_type,codec_name,codec_tag_string,profile,width,height,"
                 "pix_fmt,bits_per_raw_sample,color_space,color_transfer,color_primaries,"
                 "channels,channel_layout,duration,duration_ts,time_base,start_time:"
                 "stream_tags=language,title,handler_name,DURATION,_STATISTICS_WRITING_APP,_STATISTICS_TAGS:"
@@ -90,11 +110,21 @@ def probe_output(
         duration = float(fmt.get("duration"))
     except (TypeError, ValueError):
         duration = None
+    format_name = str(fmt.get("format_name") or "")
+    streams = tuple(payload.get("streams") or ())
+    chapters = tuple(payload.get("chapters") or ())
+    chapter_track_ids = frozenset()
+    if "mp4" in format_name.split(",") and chapters and any(
+        stream.get("codec_type") == "data" and stream.get("codec_tag_string") == "text"
+        for stream in streams
+    ):
+        chapter_track_ids = frozenset(mp4_chapter_track_ids(path))
     return OutputProbeData(
-        format_name=str(fmt.get("format_name") or ""),
+        format_name=format_name,
         duration_s=duration,
-        streams=tuple(payload.get("streams") or ()),
-        chapters=tuple(payload.get("chapters") or ()),
+        streams=streams,
+        chapters=chapters,
+        chapter_track_ids=chapter_track_ids,
         writing_application=(matroska_writing_application(path)
             if "matroska" in str(fmt.get("format_name") or "") else ""),
     )

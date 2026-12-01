@@ -35,6 +35,7 @@ class ConversionRunFinalizerMixin:
         did_shutdown: bool = False,
         move_ok: int = 0,
         move_errors: int = 0,
+        keep_move_queue: bool = False,
     ) -> None:
         if self._state.summary_written or bool(getattr(self._state, "finalization_in_progress", False)):
             return
@@ -63,7 +64,8 @@ class ConversionRunFinalizerMixin:
                     status="aborted" if getattr(finished_thread, "abort_requested", False) else "completed")
             finally:
                 try:
-                    self._clear()
+                    if not keep_move_queue and not (report.move_errors and self._state.fertig):
+                        self._clear()
                 except Exception as exc:
                     log(f"⚠️ Run-Aufräumen fehlgeschlagen: {exc}", "warn")
                 self._state.summary_written = True

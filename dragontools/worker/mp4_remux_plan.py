@@ -19,6 +19,7 @@ from ..rules.audio_plan import (
     output_default_for_decision,
 )
 from ..rules.subtitle_rules import build_mp4_subtitle_storage_plan, compute_subtitle_plan
+from ..rules.subtitle_storage import mp4_internal_subtitle_encoder
 from .media_contract import _audio_codec_family, _subtitle_codec_family
 from .media_contract_types import ExpectedAudioTrack, ExpectedMediaContract, ExpectedSubtitleTrack
 
@@ -183,7 +184,8 @@ class MP4RemuxPlanner:
     def _subtitle_args(internal) -> list[str]:
         args: list[str] = []
         for out_idx, stream in enumerate(internal):
-            args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", "mov_text"]
+            encoder = mp4_internal_subtitle_encoder(getattr(stream, "codec", None))
+            args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", encoder]
             if getattr(stream, "language", None):
                 args += [
                     f"-metadata:s:s:{out_idx}",

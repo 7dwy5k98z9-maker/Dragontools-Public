@@ -93,9 +93,10 @@ def _job(monkeypatch, tmp_path, *, overwrite=True, failure=None):
             return 7
         return 0
     worker.run_ffmpeg_with_progress = encode
-    planner = NS(build_audio_plan=lambda mi: [], build_expected_contract=lambda *a: object(),
+    planner = NS(build_audio_plan=lambda mi: [], prepare_input=lambda *a: NS(timed_text_subtitles=()),
+        build_expected_contract=lambda *a, **kw: object(),
         build_output_path=lambda *a: (final, legacy if overwrite else None),
-        build_ffmpeg_cmd=lambda src, out, plan: ['ffmpeg', '-n', '-i', src, out])
+        build_ffmpeg_cmd=lambda src, out, plan, **kw: ['ffmpeg', '-n', '-i', src, out])
     verifier = NS(verify=lambda **kw: NS(ok=True, messages=[]))
     return module, module.AudioMuxJobRunner(worker, planner=planner, verifier=verifier), source, final, legacy, worker, written
 

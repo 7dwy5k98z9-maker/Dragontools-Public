@@ -109,6 +109,7 @@ def test_external_media_environment_accepts_explicit_tool_paths(tmp_path, monkey
         ("DRAGONTOOLS_DOVI_TOOL", "dovi_tool"),
         ("DRAGONTOOLS_HDR10PLUS_TOOL", "hdr10plus_tool"),
         ("DRAGONTOOLS_MP4BOX", "MP4Box"),
+        ("DRAGONTOOLS_MKVMERGE", "mkvmerge"),
     ):
         path = tmp_path / filename
         path.write_bytes(b"tool")
@@ -121,13 +122,14 @@ def test_external_media_environment_accepts_explicit_tool_paths(tmp_path, monkey
     assert Path(env.dovi_tool) == paths["DRAGONTOOLS_DOVI_TOOL"]
     assert Path(env.hdr10plus_tool) == paths["DRAGONTOOLS_HDR10PLUS_TOOL"]
     assert Path(env.mp4box) == paths["DRAGONTOOLS_MP4BOX"]
+    assert Path(env.mkvmerge) == paths["DRAGONTOOLS_MKVMERGE"]
 
 
 def test_external_media_environment_finds_bundled_tool_dirs(tmp_path, monkeypatch):
     tool_dir = tmp_path / "third_party"
     tool_dir.mkdir()
     expected = {}
-    for filename in ("ffmpeg.exe", "ffprobe.exe", "dovi_tool.exe", "hdr10plus_tool.exe", "MP4Box.exe"):
+    for filename in ("ffmpeg.exe", "ffprobe.exe", "dovi_tool.exe", "hdr10plus_tool.exe", "MP4Box.exe", "mkvmerge.exe"):
         path = tool_dir / filename
         path.write_bytes(b"tool")
         expected[filename] = path.resolve()
@@ -138,6 +140,7 @@ def test_external_media_environment_finds_bundled_tool_dirs(tmp_path, monkeypatc
         "DRAGONTOOLS_DOVI_TOOL",
         "DRAGONTOOLS_HDR10PLUS_TOOL",
         "DRAGONTOOLS_MP4BOX",
+        "DRAGONTOOLS_MKVMERGE",
     ):
         monkeypatch.delenv(env_name, raising=False)
     monkeypatch.setattr(ci_requirements.shutil, "which", lambda _name: None)
@@ -151,3 +154,4 @@ def test_external_media_environment_finds_bundled_tool_dirs(tmp_path, monkeypatc
     assert Path(env.dovi_tool) == expected["dovi_tool.exe"]
     assert Path(env.hdr10plus_tool) == expected["hdr10plus_tool.exe"]
     assert Path(env.mp4box) == expected["MP4Box.exe"]
+    assert Path(env.mkvmerge) == expected["mkvmerge.exe"]

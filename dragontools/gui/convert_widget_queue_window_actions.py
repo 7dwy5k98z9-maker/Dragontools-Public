@@ -45,13 +45,13 @@ class ConvertWidgetQueueWindowActionsMixin:
 
     def _refresh_queue_window(self) -> None:
         if hasattr(self, "_ui") and hasattr(self._ui, "move_finished_btn"):
-            worker_running = bool(
-                self._state.thread and self._state.thread.isRunning()
-            )
-            self._ui.move_finished_btn.setEnabled(
-                bool(getattr(self._state, "fertig", set()))
-                and worker_running
-                and not self._is_move_active()
+            count = len(self._state.fertig)
+            button = self._ui.move_finished_btn
+            button.setText(f"📦 Fertige verschieben ({count})" if count else "📦 Fertige verschieben")
+            button.setEnabled(
+                count > 0
+                and self._state.move_thread is None
+                and not self._state.finalization_in_progress
             )
         if self._queue_window is not None:
             self._queue_window.schedule_refresh_from_owner()

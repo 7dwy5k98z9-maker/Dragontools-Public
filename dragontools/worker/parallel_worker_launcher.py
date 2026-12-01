@@ -6,6 +6,7 @@ from copy import deepcopy
 from .parallel_queue_coordination import coordinated_change
 from .parallel_launch_ownership import child_may_be_running, release_unstarted_child
 from .log_dispatch import dispatch_log
+from .worker_contracts import file_override_for_path
 
 from ..core.callback_dispatch import invoke_callback
 from ..core.path_syntax import path_compare_key
@@ -49,10 +50,15 @@ class ParallelWorkerLauncher:
                 or len(set(assigned_keys)) != len(assigned_keys)
                 or any(key in self._queue_state.assigned for key in assigned_keys)):
             raise ValueError("Quelldatei besitzt bereits einen Worker oder ist kein eindeutiger Queue-Eintrag.")
+        assigned_overrides = {}
+        for path in files:
+            override = file_override_for_path(file_overrides, path)
+            if override is not None:
+                assigned_overrides[path] = deepcopy(override)
         child_config = replace(
             config,
             encoder_options=deepcopy(encoder_options),
-            file_overrides=deepcopy(file_overrides),
+            file_overrides=assigned_overrides,
             subtitle_rules=deepcopy(subtitle_rules),
         )
         worker = self._worker_factory(files, child_config, shared_logger=self._logger, parent=parent)

@@ -88,6 +88,7 @@ class MoveBatchExecutor:
         log: LogFn,
         progress_hook: Callable[[int], None],
         file_counted: Callable[[int, int], None],
+        file_moved: Callable[[str], None] | None = None,
         diagnostic_target_for: Callable[[str], object] | None = None,
         diagnostic_sidecars_for: Callable[[str], Iterable[str]] | None = None,
     ) -> None:
@@ -108,6 +109,7 @@ class MoveBatchExecutor:
         self._log = log
         self._progress_hook = progress_hook
         self._file_counted = file_counted
+        self._file_moved = file_moved
         self._diagnostic_target_for = diagnostic_target_for or (lambda _path: None)
         self._diagnostic_sidecars_for = diagnostic_sidecars_for or (lambda _path: ())
         self.result = MoveBatchResult()
@@ -309,6 +311,7 @@ class MoveBatchExecutor:
                     result.error_count += 1
                 else:
                     result.ok_count += 1
+                    invoke_callback(self._file_moved, path)
             else:
                 move_result = dict(self._get_last_move_result() or {})
                 if self._is_immediate_abort():

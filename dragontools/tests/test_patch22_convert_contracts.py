@@ -395,6 +395,15 @@ def test_profile_quality_policy_uses_same_bounds_as_global_settings(qtbot, value
     assert controller.collect_enc_opts()['quality_target_vmaf'] == expected
 
 
+def test_profile_quality_time_limit_reaches_worker_and_reloads(qtbot):
+    controller = _encoder(qtbot)
+    controller.apply_profile_to_ui({"codec": "h265", "encoder_options": {"quality_target_time_limit_s": 75}})
+    assert controller.collect_enc_opts()["quality_target_time_limit_s"] == 75
+    reloaded = _encoder(qtbot, settings=controller._settings)
+    reloaded.load_encoder_settings()
+    assert reloaded.collect_enc_opts()["quality_target_time_limit_s"] == 75
+
+
 @pytest.mark.parametrize('kind', ['series', 'movie'])
 @pytest.mark.parametrize('background', [False, True])
 def test_selected_metadata_year_reaches_nfo_after_config_and_normalization(qtbot, tmp_path, kind, background):

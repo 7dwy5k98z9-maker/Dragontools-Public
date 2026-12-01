@@ -1,8 +1,8 @@
-# Dragon Tools – Patchprotokoll bis Version 9.9.5
+# Dragon Tools – Patchprotokoll bis Version 9.9.6
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 9.9.5
+**Zielversion / aktueller Stand:** Dragon Tools 9.9.6
 **Status:** laufende Entwicklung  
 **Letzte Aktualisierung:** 01.12.2026
 
@@ -11,6 +11,14 @@ Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwi
 ---
 
 ## Umgesetzte Patches
+
+### Version 9.9.6 - 01.12.2026
+
+- **Audio und Remux.** Bei der automatischen Spurauswahl hat eine gleichwertige vorhandene Kopierspur Vorrang, wenn die Regel nur eine Spur zulässt. Wenn beide Spuren übernommen werden, bleibt ihre bisherige Reihenfolge erhalten. Audio-Mux übernimmt Kapitel und wandelt getaktete MP4-Textspuren für MKV in SubRip um.
+- **Analyse und Qualität.** Gültige Quellanalysen werden zwischen Warteschlange, Medieninfo und Converter wiederverwendet. MediaInfo-Reihenfolge, ParseSpeed und Zeitlimit pro Versuch sind einstellbar. Das optionale VMAF-Gesamtzeitlimit für geeignete SDR-Quellen begrenzt kurze Testencodes und die Messungen zusammen.
+- **Warteschlange und Verschieben.** Drei Verschiebezeitpunkte sind verfügbar. Wartende Einträge lassen sich gemeinsam entfernen, während aktive Aufträge samt Nachbearbeitung ihre geplanten Ziele behalten. Erfolgreich verschobene Dateien verschwinden sofort aus der Liste. Live-Queue, Parallelstart und Watch-Folder sind bei der Zuordnung laufender Aufträge robuster.
+- **Prüfung und Diagnose.** Der Simulator prüft vorhandene Dateien anhand generischer Geräteprofile und kann ausgewählte Treffer in die Queue übernehmen. Der Auftragsbericht nennt Phasendauern, erfasste Werkzeugstarts, Datei-SHA-Lesungen und Paket-SHA-Scans.
+- **Dateiübernahme.** Identitätsnachweise werden bei Transaktionen wiederverwendet. Schlägt die Prüfung nach der Backup-Übergabe fehl, wird ein eindeutig identifizierbares Original zurückgestellt. Bei ungeklärtem Zustand bleiben Backup und Wiederherstellungsjournal erhalten.
 
 ### Version 9.9.5 - 01.12.2026
 

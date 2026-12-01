@@ -7,6 +7,12 @@ from .subtitle_plan_models import MP4SubtitleStoragePlan, SubtitlePlan
 from .subtitle_rule_config import IMAGE_SUBTITLE_CODECS, TEXT_SUBTITLE_CODECS
 from .subtitle_selection import _dedupe_streams
 
+
+def mp4_internal_subtitle_encoder(codec: str | None) -> str:
+    """Keep existing MP4 timed text intact; convert other compatible text formats."""
+    return "copy" if str(codec or "").strip().lower() in {"mov_text", "tx3g"} else "mov_text"
+
+
 def mp4_sidecars_enabled(subtitle_rules: dict | None) -> bool:
     """Liefert die globale MP4-Sidecar-Einstellung mit Legacy-Fallback.
 

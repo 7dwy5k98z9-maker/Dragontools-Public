@@ -149,13 +149,12 @@ def test_audio_mux_contract_contains_subtitles_attachments_and_data(monkeypatch)
 def test_output_contract_rejects_attachment_and_data_loss(monkeypatch, tmp_path):
     import dragontools.worker.output_verifier as module
     from dragontools.worker.media_contract_types import ExpectedMediaContract
+    from dragontools.worker.output_probe import OutputProbeData
 
     monkeypatch.setattr(
         module, "probe_output",
-        lambda *a, **k: SimpleNamespace(
-            format_name="matroska,webm", duration_s=60.0, usable=True,
-            video_streams=[{"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080}],
-            audio_streams=[], subtitle_streams=[], attached_picture_streams=[],
+        lambda *a, **k: OutputProbeData(
+            format_name="matroska,webm", duration_s=60.0,
             streams=({"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080},),
         ),
     )

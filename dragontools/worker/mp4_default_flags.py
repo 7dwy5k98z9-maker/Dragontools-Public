@@ -47,11 +47,39 @@ def _one(boxes, kind):
     return matches[0]
 
 
+def _track_boxes(stream, moov):
+    return [_boxes(stream, track.body, track.end)
+            for track in _boxes(stream, moov.body, moov.end) if track.kind == b'trak']
+
+
+def _chapter_references(stream, tracks):
+    ids = set()
+    for children in tracks:
+        for reference in (box for box in children if box.kind == b'tref'):
+            for chapter in (box for box in _boxes(stream, reference.body, reference.end) if box.kind == b'chap'):
+                size = chapter.end - chapter.body
+                if size % 4 or size > 4096:
+                    raise ValueError('Ungültige MP4-Kapitelreferenz.')
+                stream.seek(chapter.body)
+                data = stream.read(size)
+                if len(data) != size:
+                    raise ValueError('MP4-Kapitelreferenz ist abgeschnitten.')
+                ids.update(value for value, in struct.iter_unpack('>I', data))
+    return ids
+
+
+def mp4_chapter_track_ids(path):
+    """Return track IDs explicitly referenced as QuickTime chapter tracks."""
+    with Path(path).open('rb') as stream:
+        top = _boxes(stream, 0, os.fstat(stream.fileno()).st_size)
+        return _chapter_references(stream, _track_boxes(stream, _one(top, b'moov')))
+
+
 def _track_flags(stream, moov):
     tracks = {'audio':[], 'subtitle':[]}
-    for trak in _boxes(stream, moov.body, moov.end):
-        if trak.kind!=b'trak': continue
-        children = _boxes(stream, trak.body, trak.end)
+    track_boxes = _track_boxes(stream, moov)
+    chapter_ids = _chapter_references(stream, track_boxes)
+    for children in track_boxes:
         mdia = _one(children, b'mdia')
         hdlr = _one(_boxes(stream, mdia.body, mdia.end), b'hdlr')
         if hdlr.end-hdlr.body < 12: raise ValueError('MP4-Spurtyp ist abgeschnitten.')
@@ -65,6 +93,10 @@ def _track_flags(stream, moov):
         stream.seek(tkhd.body)
         full_header = stream.read(4)
         if full_header[0] not in {0,1}: raise ValueError('Unbekannte MP4-Spurheader-Version.')
+        if handler == b'text' and chapter_ids:
+            stream.seek(tkhd.body + (12 if full_header[0] == 0 else 20))
+            if int.from_bytes(stream.read(4), 'big') in chapter_ids:
+                continue
         tracks[category].append((tkhd.body+1, full_header[1:]))
     return tracks
 

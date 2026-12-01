@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..rules.subtitle_rules import build_mp4_subtitle_storage_plan, compute_subtitle_plan
+from ..rules.subtitle_storage import mp4_internal_subtitle_encoder
 from ..core.lang_codes import mkv_language_tags
 from .converter_subtitle_args import _subtitle_disposition
 from .converter_strip_runtime import subtitle_rules
@@ -29,12 +30,14 @@ def _mp4_subtitle_args(plan, rules: dict) -> list[str]:
         return ["-sn"]
     args: list[str] = []
     for out_idx, stream in enumerate(storage.internal_streams):
-        args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", "mov_text"]
+        encoder = mp4_internal_subtitle_encoder(getattr(stream, "codec", None))
+        args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", encoder]
         if getattr(stream, "language", None):
             args += [f"-metadata:s:s:{out_idx}", f"language={mkv_language_tags(stream.language)[0]}"]
         title = str(getattr(stream, "title", "") or "").replace("\n", " ").strip()
         if title:
-            args += [f"-metadata:s:s:{out_idx}", f"title={title}"]
+            args += [f"-metadata:s:s:{out_idx}", f"title={title}",
+                     f"-metadata:s:s:{out_idx}", f"handler_name={title}"]
         args += [f"-disposition:s:{out_idx}", _subtitle_disposition(stream)]
     return args
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..core.models import normalize_override_dict
 from ..core.lang_codes import mkv_language_tags
+from ..rules.subtitle_storage import mp4_internal_subtitle_encoder
 
 
 def _subtitle_disposition(stream) -> str:
@@ -41,14 +42,16 @@ def _mp4_args(worker, plan, burn_sub, rules):
         return (burn_sub if burn_sub else []), ["-sn"]
     args: list[str] = []
     for out_idx, stream in enumerate(storage.internal_streams):
-        args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", "mov_text"]
+        encoder = mp4_internal_subtitle_encoder(getattr(stream, "codec", None))
+        args += ["-map", f"0:{stream.index}", f"-c:s:{out_idx}", encoder]
         if getattr(stream, "language", None):
             args += [f"-metadata:s:s:{out_idx}", f"language={mkv_language_tags(stream.language)[0]}"]
         title = str(getattr(stream, "title", "") or "").replace("\n", " ").strip()
         if title:
-            args += [f"-metadata:s:s:{out_idx}", f"title={title}"]
+            args += [f"-metadata:s:s:{out_idx}", f"title={title}",
+                     f"-metadata:s:s:{out_idx}", f"handler_name={title}"]
         args += [f"-disposition:s:{out_idx}", _subtitle_disposition(stream)]
-        worker._logger.decision(f"Sub #{stream.index} ({stream.language}, {stream.codec}, forced={stream.forced})→mov_text intern")
+        worker._logger.decision(f"Sub #{stream.index} ({stream.language}, {stream.codec}, forced={stream.forced})→{encoder} intern")
     for stream in storage.external_streams:
         worker._logger.decision(f"Sub #{stream.index} ({stream.language}, {stream.codec})→Sidecar (MP4-Kompatibilität)")
     return (burn_sub if burn_sub else []), (args or ["-sn"])

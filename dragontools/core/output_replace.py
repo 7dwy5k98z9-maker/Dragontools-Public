@@ -125,15 +125,6 @@ def _commit_same_path(
     expected_staging_receipt: dict | None = None,
 ) -> OutputCommitResult:
     backup = unique_backup_path(destination)
-    transaction = PathSwapTransaction(
-        source=staging,
-        destination=destination,
-        backup_path=backup,
-        staging_path=staging,
-        preserve_staging_on_rollback=True,
-        expected_destination_receipt=expected_source_receipt,
-        expected_staging_receipt=expected_staging_receipt,
-    )
     journal = ReplaceJournal.start(
         source=source,
         destination=destination,
@@ -143,6 +134,15 @@ def _commit_same_path(
         root=journal_root,
         source_receipt=expected_source_receipt,
         staging_receipt=expected_staging_receipt,
+    )
+    transaction = PathSwapTransaction(
+        source=staging,
+        destination=destination,
+        backup_path=backup,
+        staging_path=staging,
+        preserve_staging_on_rollback=True,
+        expected_destination_receipt=journal.data["source_receipt"],
+        expected_staging_receipt=journal.data["staging_receipt"],
     )
 
     try:

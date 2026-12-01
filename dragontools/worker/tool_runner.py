@@ -123,6 +123,7 @@ def run_tool(
     merge_stderr: bool = False,
     activity_file: str | os.PathLike | None = None,
     stdout_file=None,
+    absolute_deadline: float | None = None,
 ) -> ToolRunResult:
     """Run a text-producing tool with shared timeout/abort/process semantics."""
     command = _normalize_command(cmd, function_name="run_tool")
@@ -135,6 +136,7 @@ def run_tool(
         abort_on_request=abort_on_request,
         timeout_mode=timeout_mode,
         file_path=activity_file,
+        absolute_deadline=absolute_deadline,
     )
     stdout_lines = ToolOutputBuffer()
     stderr_lines = ToolOutputBuffer(limit=256 * 1024)

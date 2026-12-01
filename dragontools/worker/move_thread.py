@@ -48,6 +48,7 @@ class MoveThread(
     request_user = pyqtSignal(str, dict)
     log_line = pyqtSignal(str)
     file_counted = pyqtSignal(int, int)
+    file_moved = pyqtSignal(str)
 
     def __init__(
         self,

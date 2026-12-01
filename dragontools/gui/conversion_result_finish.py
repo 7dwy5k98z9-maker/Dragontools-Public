@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import traceback
+from datetime import datetime
+
+from .conversion_move_schedule import MoveTiming
 
 
 class ConversionResultFinishMixin:
@@ -33,30 +36,48 @@ class ConversionResultFinishMixin:
             self._state.finish_waiting_for_postprocess = False
 
             finished_thread = self._state.thread
+            schedule = getattr(self, "_move_schedule", None)
+            if schedule is not None:
+                schedule.conversion_finished = True
+            if getattr(self._state, "move_thread", None) is not None:
+                self._finish_waiting_for_move = True
+                return
+            self._finish_waiting_for_move = False
             aborted = bool(
                 finished_thread and getattr(finished_thread, "abort_requested", False)
             )
             if aborted:
+                if schedule is not None:
+                    self.end_move_schedule()
                 self._handle_aborted_run(finished_thread)
                 return
 
             ui.progress_bar.setValue(100)
+            if schedule is None:
+                move_files = sorted(self._state.fertig) if ui.move_cb.isChecked() else []
+            else:
+                move_files = schedule.remaining(self._state.fertig) if schedule.timing is not None else []
+                if move_files and schedule.timing == MoveTiming.AT_TIME and not schedule.due(datetime.now()):
+                    message = f"Verschieben geplant für {schedule.deadline:%d.%m.%Y um %H:%M Uhr}"
+                    ui.file_lbl.setText(message)
+                    ui.abort_btn.setEnabled(True)
+                    if not self._state.waiting_for_scheduled_move:
+                        self._log(f"🕒 {message}", "info")
+                        self._state.waiting_for_scheduled_move = True
+                    self._set_queue_edit(False)
+                    return
+                self.end_move_schedule()
             self._log("✅ Konvertierung abgeschlossen.")
-            move_started = False
-            if ui.move_cb.isChecked() and self._state.fertig:
-                move_result = self._start_move(list(self._state.fertig), finished_thread)
+            if move_files:
+                move_result = self._start_move(move_files, finished_thread)
                 # Legacy extensions returned None after a successful hand-off.
                 # Only an explicit False means that no MoveThread owns the run.
-                move_started = move_result is not False
+                self._state.thread = None
+                if move_result is False:
+                    self._state.start_reserved = False
+                self._refresh_queue()
             else:
-                self.finalize_run(finished_thread, move_log=[], move_ok=0, move_errors=0)
-                self._set_start_enabled(True)
-                self._set_queue_edit(True)
-
-            self._state.thread = None
-            if not move_started:
-                self._state.start_reserved = False
-            self._refresh_queue()
+                self._finalize_without_move(finished_thread)
         except Exception:
             details = traceback.format_exc()
             notifications = getattr(self, "_notifications", None)
@@ -64,6 +85,18 @@ class ConversionResultFinishMixin:
                 notifications.on_internal_error("Dragon Tools Abschlussfehler", details)
             self._log("❌ Unbehandelte Ausnahme in on_finished()", "error")
             self._log(details, "error")
+
+    def _finalize_without_move(self, finished_thread, *, keep_move_queue: bool = False) -> None:
+        kwargs = {"keep_move_queue": True, "did_shutdown": True} if keep_move_queue else {}
+        self.finalize_run(finished_thread, move_log=[], move_ok=0, move_errors=0, **kwargs)
+        self._state.thread = None
+        self._state.start_reserved = False
+        self._ui.abort_btn.setEnabled(False)
+        if keep_move_queue:
+            self._ui.file_lbl.setText("")
+        self._set_start_enabled(True)
+        self._set_queue_edit(True)
+        self._refresh_queue()
 
     def _handle_aborted_run(self, finished_thread) -> None:
         self._log("⏹ Konvertierung abgebrochen.")

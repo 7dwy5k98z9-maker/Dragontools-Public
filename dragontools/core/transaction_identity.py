@@ -6,6 +6,7 @@ import json
 import os
 import stat
 from pathlib import Path
+from .conversion_job_report import record_content_read
 
 
 def stat_identity(path, *, include_size=True):
@@ -53,11 +54,14 @@ def _content_digest(path, checkpoint=None):
             digest.update(_content_digest(child, checkpoint).encode('ascii'))
     else:
         digest.update(b'file\0')
+        bytes_read = 0
         with path.open('rb') as handle:
             while chunk := handle.read(8 * 1024 * 1024):
                 digest.update(chunk)
+                bytes_read += len(chunk)
                 if checkpoint is not None:
                     checkpoint()
+        record_content_read(bytes_read)
     if stat_identity(path) != before:
         raise OSError(f'Pfad wurde während der Prüfung verändert: {path}')
     return digest.hexdigest()
@@ -141,9 +145,15 @@ def renamed_receipt_matches(path, receipt):
         return False
     try:
         current = _current_receipt(path, receipt)
-        return current == dict(receipt, identity=receipt['identity'][:4] + current['identity'][4:])
+        return receipts_match_after_rename(current, receipt)
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def receipts_match_after_rename(current, expected):
+    """Compare two captured receipts while allowing a rename to change ctime."""
+    return (_is_receipt(current) and _is_receipt(expected)
+            and current == dict(expected, identity=expected['identity'][:4] + current['identity'][4:]))
 
 
 def validate_destination_name(name):

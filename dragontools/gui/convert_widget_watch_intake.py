@@ -6,7 +6,7 @@ from PyQt6.QtCore import QTimer
 
 from ..core.encoder_profile_override import profile_to_override
 from .watch_folder_intake import apply_watch_profile_overrides
-from .conversion_queue_admission import prepare_live_paths
+from .conversion_queue_admission import prepare_live_paths, worker_queue_is_running
 from ..core.preflight_metadata_identity import with_planned_metadata
 from ..core.path_syntax import path_compare_key
 from ..core.callback_dispatch import invoke_callback, is_callback_like
@@ -22,7 +22,8 @@ class ConvertWidgetWatchMixin:
     def _watch_intake_is_blocked(self) -> bool:
         shutdown_control = getattr(self, "shut_cb", None)
         return bool(getattr(self._state, "watch_intake_blocked", False)
-                    or (bool(getattr(self._state, "start_reserved", False)) and getattr(self._state, "thread", None) is None)
+                    or (bool(getattr(self._state, "start_reserved", False))
+                        and not worker_queue_is_running(getattr(self._state, "thread", None)))
                     or (shutdown_control is not None and shutdown_control.isChecked()))
 
     def enqueue_watch_folder_files(
@@ -34,14 +35,14 @@ class ConvertWidgetWatchMixin:
         completion_callback=None,
     ) -> list[str]:
         if self._watch_intake_is_blocked():
-            return []
+            return self._watch_registered_paths(paths)
         if self._is_queue_blocking_move_active():
             self._log("Watch-Folder wartet: Queue ist während des Verschiebens gesperrt.", "warn")
-            return []
+            return self._watch_registered_paths(paths)
 
         profile_override = self._watch_profile_override(profile_key)
         if profile_key and not profile_override:
-            return []
+            return self._watch_registered_paths(paths)
 
         eligible = getattr(self, "_watch_auto_start_eligible", set())
         self._watch_auto_start_eligible = eligible
@@ -100,6 +101,18 @@ class ConvertWidgetWatchMixin:
                 for path in handled:
                     eligible.discard(path_compare_key(path))
         return handled
+
+    def _watch_registered_paths(self, paths: list[str]) -> list[str]:
+        """Report existing completion owners when new admission is blocked."""
+        owners = getattr(self, "_watch_owned_items", {})
+        callbacks = getattr(self, "_watch_completion_callbacks", {})
+        registered = []
+        for path in paths:
+            key = path_compare_key(path)
+            owner = owners.get(key)
+            if owner is not None and key in callbacks and self.file_list.item_for_path(path) is owner[1]:
+                registered.append(path)
+        return registered
 
     def _watch_prune_ownership(self, owners, eligible) -> None:
         for key, (path, item) in list(owners.items()):

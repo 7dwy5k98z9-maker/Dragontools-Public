@@ -308,7 +308,14 @@ class ConvertWidgetFileQueueHelper(ConvertWidgetQueueAddMixin, ConvertWidgetQueu
             return False
 
     def _sync_total_files(self) -> None:
-        self.state.total_files = self.file_list.count()
+        thread = self.state.thread
+        if thread and getattr(thread, "isRunning", lambda: False)():
+            # Moved rows leave the list, but still contribute to run progress.
+            paths = set(self.file_list.get_paths())
+            paths.update(self.state.completed_inputs)
+            self.state.total_files = len(paths)
+        else:
+            self.state.total_files = self.file_list.count()
 
     def _refresh_labels(self, paths: list[str]) -> None:
         updater = self.update_label

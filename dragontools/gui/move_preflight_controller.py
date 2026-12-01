@@ -33,6 +33,7 @@ class MovePreflightController:
         refresh_queue: Callable,
         remove_queued_files: Callable | None = None,
         preflight_rows_builder: Callable[[list[str], dict[str, Any]], list[dict[str, Any]]] | None = None,
+        on_incremental_finished: Callable | None = None,
     ) -> None:
         self._state = state
         self._ui = ui
@@ -73,6 +74,7 @@ class MovePreflightController:
             worker_factory=lambda *args, **kwargs: MoveThread(*args, **kwargs),
             on_move_req=lambda rid, payload: self.on_move_req(rid, payload),
             set_file_text=lambda path, text: self.set_file_list_item_text(path, text),
+            on_incremental_finished=on_incremental_finished,
         )
 
     # Preflight workflow
@@ -95,8 +97,8 @@ class MovePreflightController:
     def collect_finished_move_candidates(self) -> list[str]:
         return self._lifecycle.collect_finished_move_candidates()
 
-    def start_incremental_move(self, files: list[str]) -> None:
-        self._lifecycle.start_incremental_move(files)
+    def start_incremental_move(self, files: list[str]) -> bool:
+        return self._lifecycle.start_incremental_move(files)
 
     def finish_incremental_move(self, move_thread=None) -> None:
         self._lifecycle.finish_incremental_move(move_thread)

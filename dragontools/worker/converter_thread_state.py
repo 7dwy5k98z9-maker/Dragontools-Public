@@ -14,6 +14,7 @@ Menge lose gehaltener Attribute am QThread und machen Ownership explizit:
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from subprocess import Popen
 import threading
@@ -77,7 +78,7 @@ class ConverterSessionState:
     artifacts: ArtifactRegistry = field(default_factory=ArtifactRegistry)
     keep_verbose_log: bool = False
     suppress_session_header: bool = False
-    display_index_by_path: dict[str, int] = field(default_factory=dict)
+    display_index_by_path: Mapping[str, int] = field(default_factory=dict)
     display_total: int | None = None
     dv_crop_decisions: dict[str, dict] = field(default_factory=dict)
     dv_crop_decision_lock: threading.Lock = field(default_factory=threading.Lock)

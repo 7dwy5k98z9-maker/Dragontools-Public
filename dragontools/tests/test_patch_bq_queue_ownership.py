@@ -62,6 +62,30 @@ def test_parent_filters_global_order_by_worker_ownership():
     assert calls_b == [['b.mkv']]
 
 
+def test_canonical_lookup_uses_the_current_read_only_display_index(monkeypatch):
+    from dragontools.worker import parallel_queue_coordination as coordination
+
+    original = r"C:\Media\Episode.mkv"
+    key = path_compare_key(original)
+    state = ParallelQueueState([*(f"file-{index}.mkv" for index in range(100)), original])
+    child = object()
+    state.assigned[key] = child
+    previous_positions = state.display_index_by_path
+    state.reorder([original])
+    calls = []
+
+    def counted(path):
+        calls.append(path)
+        return path_compare_key(path)
+
+    monkeypatch.setattr(coordination, "path_compare_key", counted)
+    alias = r"c:\media\EPISODE.MKV"
+    assert coordination.canonical_owned_input(state, child, alias) == original
+    assert calls == [alias]
+    assert previous_positions[key] == 101
+    assert state.display_index_by_path[key] == 1
+
+
 def test_dv_postprocessing_child_cannot_take_next_encode_job():
     old = ConverterQueueState(['dv.mkv'])
     old.next_file(0)

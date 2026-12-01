@@ -27,6 +27,7 @@ _POLICY_KEYS = {
     keys.SET_KEY_QUALITY_TARGET_SAMPLE_DURATION: 'quality_target_sample_duration_s',
     keys.SET_KEY_QUALITY_TARGET_MIN: 'quality_target_min',
     keys.SET_KEY_QUALITY_TARGET_MAX: 'quality_target_max',
+    keys.SET_KEY_QUALITY_TARGET_TIME_LIMIT: 'quality_target_time_limit_s',
     keys.SET_KEY_SDR_HDR_ENABLED: 'sdr_hdr_enabled',
     keys.SET_KEY_SDR_HDR_CONTRAST_RECOVERY: 'sdr_hdr_contrast_recovery',
     keys.SET_KEY_SDR_HDR_BACKEND: 'sdr_hdr_backend',

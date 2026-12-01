@@ -26,6 +26,7 @@ from ..core.batch_preflight import (
     split_problem_rows,
 )
 from .ui_helpers import install_persistent_window_geometry
+from .batch_device_audit import BatchDeviceAudit
 
 
 class BatchPreflightDialog(QDialog):
@@ -54,11 +55,14 @@ class BatchPreflightDialog(QDialog):
         *,
         title: str | None = None,
         read_only: bool = False,
+        enqueue_paths=None,
     ) -> None:
         super().__init__(parent)
         self._rows = list(rows)
         self._action = self.ACTION_CANCEL
         self._read_only = read_only
+        self._device_audit = None
+        self._enqueue_paths = enqueue_paths
 
         self.setWindowTitle(title or "Batch-Preflight")
         self.resize(1180, 680)
@@ -69,11 +73,13 @@ class BatchPreflightDialog(QDialog):
         layout.addWidget(self._summary_label)
 
         self._table = QTableWidget(self)
-        self._table.setColumnCount(len(self._COLUMNS))
-        self._table.setHorizontalHeaderLabels(self._COLUMNS)
+        columns = self._COLUMNS + (["Geräteprofil"] if read_only else [])
+        self._table.setColumnCount(len(columns))
+        self._table.setHorizontalHeaderLabels(columns)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection
+                                     if enqueue_paths is not None else QAbstractItemView.SelectionMode.SingleSelection)
         self._table.verticalHeader().setVisible(False)
         self._table.horizontalHeader().setStretchLastSection(True)
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -89,6 +95,10 @@ class BatchPreflightDialog(QDialog):
         button_layout = QHBoxLayout()
         self._save_btn = QPushButton("Bericht speichern", self)
         button_layout.addWidget(self._save_btn)
+        if self._enqueue_paths is not None:
+            add_button = QPushButton("Auswahl zur Warteschlange hinzufügen", self)
+            add_button.clicked.connect(self._enqueue_selected)
+            button_layout.addWidget(add_button)
         button_layout.addStretch(1)
         self._skip_btn = QPushButton("Problemdateien überspringen", self)
         self._start_btn = QPushButton("Starten", self)
@@ -111,6 +121,11 @@ class BatchPreflightDialog(QDialog):
             self._start_btn.setText("Schliessen")
 
         self._fill_table()
+        if self._read_only:
+            self._device_audit = BatchDeviceAudit(
+                self._rows, self._table, len(self._COLUMNS), self._update_detail_from_selection,
+            )
+            layout.insertLayout(1, self._device_audit.layout)
         if self._rows:
             self._table.selectRow(0)
         install_persistent_window_geometry(self, "batch_preflight_dialog")
@@ -224,6 +239,10 @@ class BatchPreflightDialog(QDialog):
             lines.extend(f"- {warning}" for warning in warnings)
         else:
             lines.append("- Keine")
+        if self._device_audit is not None:
+            device = self._device_audit.result_for(self._table.currentRow())
+            if device is not None:
+                lines.extend(["", f"Geräteprofil: {device['profile']} · {device['status']}", *device["details"]])
         self._detail.setPlainText("\n".join(lines))
 
     def _accept_start(self) -> None:
@@ -251,8 +270,18 @@ class BatchPreflightDialog(QDialog):
         try:
             target = Path(path)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(format_batch_preflight_report(self._rows), encoding="utf-8")
+            rows = self._device_audit.report_rows() if self._device_audit is not None else self._rows
+            target.write_text(format_batch_preflight_report(rows), encoding="utf-8")
         except Exception as exc:
             QMessageBox.critical(self, "Bericht konnte nicht gespeichert werden", str(exc))
             return
         QMessageBox.information(self, "Bericht gespeichert", f"Regel-/Profil-Simulator-Bericht wurde gespeichert:\n{target}")
+
+    def _enqueue_selected(self):
+        indexes = sorted(index.row() for index in self._table.selectionModel().selectedRows())
+        paths = [self._rows[index]["path"] for index in indexes if not self._table.isRowHidden(index)]
+        if not paths:
+            QMessageBox.information(self, "Warteschlange", "Bitte zuerst Dateien auswählen.")
+            return
+        accepted = self._enqueue_paths(paths)
+        self._summary_label.setText(f"{self._summary_text()} · {len(accepted)} Datei(en) neu eingereiht")

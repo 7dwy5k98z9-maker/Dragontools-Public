@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 import math
+from .settings_conversion import DEFAULT_QUALITY_TARGET_TIME_LIMIT_S, MAX_QUALITY_TARGET_TIME_LIMIT_S
 from .type_utils import _safe_bool, _safe_float, _safe_int
 
 
@@ -15,6 +16,7 @@ class QualityTargetConfig:
     sample_duration_s: float = 10.0
     min_quality: int = 18
     max_quality: int = 30
+    time_limit_s: int = DEFAULT_QUALITY_TARGET_TIME_LIMIT_S
 
     @classmethod
     def from_encoder_options(cls, options: dict | None) -> "QualityTargetConfig":
@@ -30,6 +32,8 @@ class QualityTargetConfig:
             sample_duration_s=max(2.0, min(60.0, _finite_option(data.get("quality_target_sample_duration_s"), 10.0))),
             min_quality=minimum,
             max_quality=maximum,
+            time_limit_s=max(0, min(MAX_QUALITY_TARGET_TIME_LIMIT_S, _safe_int(
+                data.get("quality_target_time_limit_s"), DEFAULT_QUALITY_TARGET_TIME_LIMIT_S))),
         )
 
 

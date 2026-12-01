@@ -47,10 +47,10 @@ class ParallelConverterQueueMixin:
         if not self.accepts_live_file(path):
             return False
 
-        active = [worker for worker in self._active_workers if worker.isRunning()]
         self.files.append(path)
         self._rebuild_display_positions()
-        if len(active) < self.parallel_jobs and not self._paused:
+        # A child still owns its slot until the coordinator receives its completion.
+        if not self._pending_files and len(self._active_workers) < self.parallel_jobs and not self._paused:
             try:
                 self._start_child_worker([path])
             except Exception as exc:
@@ -75,7 +75,7 @@ class ParallelConverterQueueMixin:
         return True
 
     @coordinated_change
-    def remove_file(self, path: str) -> RemoveFileStatus:
+    def remove_file(self, path: str, *, preserve_active: bool = False) -> RemoveFileStatus:
         key = path_compare_key(path)
         for index, pending_path in enumerate(list(self._pending_files)):
             if path_compare_key(pending_path) == key:
@@ -88,6 +88,8 @@ class ParallelConverterQueueMixin:
         worker = self._assigned.get(key)
         terminal = any(path_compare_key(p) == key for p in self._terminal_inputs)
         if terminal or (worker is not None and not child_may_be_running(worker)):
+            if preserve_active:
+                return RemoveFileStatus.CURRENT
             self._forget_removed_file(path, release_owner=worker is None or not child_may_be_running(worker))
             self._emit_aggregate_progress()
             return RemoveFileStatus.REMOVED
@@ -95,13 +97,17 @@ class ParallelConverterQueueMixin:
         for candidate in candidates:
             if candidate is None:
                 continue
-            state = candidate.remove_file(path)
+            remove = getattr(candidate, "remove_waiting_file", candidate.remove_file) if preserve_active else candidate.remove_file
+            state = remove(path)
             if state != RemoveFileStatus.NOT_FOUND:
                 if state == RemoveFileStatus.REMOVED:
                     self._forget_removed_file(path)
                 self._emit_aggregate_progress()
                 return state
         return RemoveFileStatus.NOT_FOUND
+
+    def remove_waiting_file(self, path: str) -> RemoveFileStatus:
+        return self.remove_file(path, preserve_active=True)
 
     def _forget_removed_file(self, path: str, *, release_owner: bool = True) -> None:
         """Forget one removed row without allowing old children to own a retry."""

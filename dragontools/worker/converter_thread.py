@@ -31,7 +31,9 @@ DV-Crop-Fix:
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from subprocess import Popen
+from types import MappingProxyType
 import threading
 import traceback
 from pathlib import Path
@@ -108,8 +110,11 @@ class ConverterThread(QThread):
             self._session_state.all_input_files.append(path)
         return self._queue.add_file(path, self.log, before_enqueue=register)
 
-    def remove_file(self, path: str) -> RemoveFileStatus:
-        return self._queue.remove_file(path, self.log)
+    def remove_file(self, path: str, *, preserve_active: bool = False) -> RemoveFileStatus:
+        return self._queue.remove_file(path, self.log, preserve_active=preserve_active)
+
+    def remove_waiting_file(self, path: str) -> RemoveFileStatus:
+        return self.remove_file(path, preserve_active=True)
 
     def is_current(self, path: str) -> bool:
         """True wenn path gerade vom Worker verarbeitet wird."""
@@ -274,12 +279,12 @@ class ConverterThread(QThread):
         self._session_state.suppress_session_header = bool(value)
 
     @property
-    def _display_index_by_path(self) -> dict[str, int]:
+    def _display_index_by_path(self) -> Mapping[str, int]:
         return self._session_state.display_index_by_path
 
     @_display_index_by_path.setter
     def _display_index_by_path(self, value) -> None:
-        self._session_state.display_index_by_path = dict(value or {})
+        self._session_state.display_index_by_path = value if isinstance(value, MappingProxyType) else dict(value or {})
 
     @property
     def _display_total(self) -> int | None:

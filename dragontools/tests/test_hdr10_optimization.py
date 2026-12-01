@@ -24,6 +24,8 @@ def _params(args):
 @pytest.mark.parametrize(('transfer', 'primaries', 'matrix', 'expected'), [
     ('smpte2084', 'bt2020', 'bt2020nc', True),
     ('pq', 'bt2020', 'bt2020nc', True),
+    ('PQ', 'BT.2020', 'BT.2020 non-constant', True),
+    ('PQ', 'BT.2020', 'BT.2020 constant', False),
     ('arib-std-b67', 'bt2020', 'bt2020nc', False),
     ('hlg', 'bt2020', 'bt2020nc', False),
     ('bt709', 'bt709', 'bt709', False),
@@ -93,6 +95,25 @@ def test_standard_pipeline_resolves_hdr_policy_per_file(enabled):
     assert not any(p.startswith('aq-mode=') for p in _params(commands[0]))
     assert 'rc-lookahead=40' in _params(commands[0])
     assert any('HDR10-Optimierung' in line for line in logs)
+
+
+@pytest.mark.parametrize(('matrix', 'coefficients', 'expected'), [
+    ('YUV', 'BT.2020 non-constant', True),
+    ('YUV', None, False),
+    ('YUV', 'BT.2020 constant', False),
+    ('ictcp', 'BT.2020 non-constant', False),
+])
+def test_dv_encode_uses_matrix_coefficients_for_mediainfo_pixel_family(matrix, coefficients, expected):
+    media = _media_info(dv_profile=8)
+    media.primary_video.color_transfer = 'PQ'
+    media.primary_video.color_primaries = 'BT.2020'
+    media.primary_video.color_space = matrix
+    media.matrix_coefficients = coefficients
+    plan = build_dv_encode_command(
+        ffmpeg_path='ffmpeg', encoder_config=DVEncoderConfig('h265', 22, 'medium', {}),
+        input_path='in.mkv', output_hevc=Path('out.hevc'), vf_args=[], profile_major=8,
+        media_info=media)
+    assert ('hdr10-opt=1' in _params(plan.command)) is expected
 
 
 @pytest.mark.parametrize(('profile', 'transfer', 'expected'), [

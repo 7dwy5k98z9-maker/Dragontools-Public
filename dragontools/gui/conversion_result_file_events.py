@@ -33,6 +33,8 @@ class ConversionResultFileEventsMixin:
         previous = getattr(state, "artifacts_by_input", {}).get(input_path)
         if previous is not None and not accepts_result(previous.status, status):
             return
+        if status == "✅" and previous is None and input_path in state.completed_inputs:
+            return  # A moved file has already released its artifact bundle.
         display_status = POSTPROCESS_PENDING_ICON if status == POSTPROCESS_PENDING_STATUS else status
         self._set_file_list_item_text(input_path, f"{display_status}  {Path(input_path).name}")
         if status in {"❌", "⚠️", "⏭️"}:
@@ -99,33 +101,32 @@ class ConversionResultFileEventsMixin:
             return
 
         if status == "✅":
-            blocked_inputs = set()
-            replace_service = getattr(
-                getattr(self._state.thread, "_replace_service", None),
-                "blocked_move_inputs",
-                None,
-            )
-            if replace_service is not None:
-                blocked_inputs = set(replace_service)
-            if input_path not in blocked_inputs:
-                state.fertig.add(output_path)
-                sidecars = list(bundle.sidecars)
-                state.sidecar_outputs_by_video[output_path] = sidecars
-                self._update_result_sidecars(input_path, sidecars)
-
-                postprocess = [dict(item) for item in bundle.postprocess]
-                self._update_result_postprocess(input_path, postprocess)
-
-            planned_target = state.planned_targets.get(input_path)
-            if planned_target and output_path != input_path:
-                override = state.file_overrides.pop(input_path, None)
-                state.planned_targets[output_path] = planned_target
-                state.planned_targets.pop(input_path, None)
-                if override is not None:
-                    state.file_overrides[output_path] = override
-
+            self._record_move_output(input_path, output_path, bundle)
         self._refresh_queue()
         self._finish_pending_postprocess_run()
+
+    def _record_move_output(self, input_path: str, output_path: str, bundle: ConversionArtifactBundle) -> None:
+        state = self._state
+        replace_service = getattr(state.thread, "_replace_service", None)
+        blocked_inputs = getattr(replace_service, "blocked_move_inputs", None) or ()
+        if input_path not in blocked_inputs:
+            state.fertig.add(output_path)
+            sidecars = list(bundle.sidecars)
+            state.sidecar_outputs_by_video[output_path] = sidecars
+            self._update_result_sidecars(input_path, sidecars)
+            self._update_result_postprocess(input_path, [dict(item) for item in bundle.postprocess])
+
+        planned_target = state.planned_targets.get(input_path)
+        if planned_target and output_path != input_path:
+            override = state.file_overrides.pop(input_path, None)
+            state.planned_targets[output_path] = planned_target
+            state.planned_targets.pop(input_path, None)
+            if override is not None:
+                state.file_overrides[output_path] = override
+
+        on_ready = getattr(self, "on_move_output_ready", None)
+        if output_path in state.fertig and callable(on_ready):
+            on_ready(output_path)
 
     def _finish_pending_postprocess_run(self) -> None:
         state = self._state

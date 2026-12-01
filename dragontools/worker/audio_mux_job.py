@@ -48,14 +48,17 @@ class AudioMuxJobRunner:
 
         plan = self.planner.build_audio_plan(mi)
         self.log_audio_decisions(plan)
-        contract = self.planner.build_expected_contract(path, mi, plan)
+        source_layout = self.planner.prepare_input(path, mi)
+        if source_layout.timed_text_subtitles:
+            dispatch_log(w.log_line, "AudioMux: MP4-Textuntertitel werden für MKV als SubRip gespeichert.")
+        contract = self.planner.build_expected_contract(path, mi, plan, source_layout=source_layout)
         final_out, _legacy_temp_out = self.planner.build_output_path(src, w.overwrite_original)
         workspace = HDRPlusWorkspace(final_out.parent, "dragontools_audio_mux_")
         real_out = workspace.root / "audio_mux.mkv"
         verified_output = False
         published = False
         try:
-            cmd = self.planner.build_ffmpeg_cmd(str(src), str(real_out), plan)
+            cmd = self.planner.build_ffmpeg_cmd(str(src), str(real_out), plan, source_layout=source_layout)
             dispatch_log(w.log_line, f"Ausgabe: {real_out.name}")
             return_code = w.run_ffmpeg_with_progress(cmd, float(mi.duration_s or 0.0), path)
             if isinstance(return_code, bool) or not isinstance(return_code, int) or return_code != 0:

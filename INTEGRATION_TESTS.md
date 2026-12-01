@@ -21,7 +21,7 @@ Die Tests in `dragontools/tests/test_real_dv_hdr_integration.py` erzeugen kleine
 - HDR10+: Metadaten injizieren → extrahieren/verifizieren.
 - Dragon-Tools-Pfade über `DVRpuService`, `DVMP4BoxMuxer`, `HDR10PlusBitstreamService` und den zentralen ToolRunner.
 
-Benötigt werden `ffmpeg`, `ffprobe`, `dovi_tool`, `hdr10plus_tool` und `MP4Box`. Die Werkzeuge können über PATH, die bekannten Dragon-Tools-Werkzeugordner oder explizit über folgende Variablen bereitgestellt werden:
+Benötigt werden `ffmpeg`, `ffprobe`, `dovi_tool`, `hdr10plus_tool`, `MP4Box` und `mkvmerge`. Die Werkzeuge können über PATH, die bekannten Dragon-Tools-Werkzeugordner oder explizit über folgende Variablen bereitgestellt werden:
 
 ```text
 DRAGONTOOLS_FFMPEG
@@ -29,6 +29,7 @@ DRAGONTOOLS_FFPROBE
 DRAGONTOOLS_DOVI_TOOL
 DRAGONTOOLS_HDR10PLUS_TOOL
 DRAGONTOOLS_MP4BOX
+DRAGONTOOLS_MKVMERGE
 ```
 
 Strikter lokaler Lauf unter Windows:

@@ -94,7 +94,10 @@ class MP4RemuxFileService:
         exported_sidecars: list[str] = []
         sidecar_tx: SidecarCommitTransaction | None = None
         try:
-            if hasattr(self._output_verifier, "source_chapter_count"):
+            inventory = getattr(media_info, "source_probe_inventory", None)
+            if inventory is not None:
+                expected_chapter_count = inventory.chapter_count
+            elif hasattr(self._output_verifier, "source_chapter_count"):
                 expected_chapter_count = int(self._output_verifier.source_chapter_count(str(plan.source)))
             if not self._render_and_verify(plan, input_path, user_abort_error, expected_chapter_count):
                 return False

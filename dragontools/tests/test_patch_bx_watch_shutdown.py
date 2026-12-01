@@ -38,6 +38,54 @@ def test_intake_and_delayed_autostart_are_blocked(aborted, shutdown):
     assert not owner._watch_auto_start_eligible
 
 
+@pytest.mark.parametrize("blocked_by", ["preflight", "move", "profile"])
+def test_blocked_duplicate_scan_keeps_the_existing_completion_owner(blocked_by):
+    from logging import getLogger
+    from dragontools.core.path_syntax import path_compare_key
+    from dragontools.gui.watch_folder_intake import dispatch_watch_candidates
+    from dragontools.gui.watch_folder_main_window_bridge import enqueue_watch_folder_files
+
+    class Converter(ConvertWidgetWatchMixin):
+        def _is_queue_blocking_move_active(self):
+            return blocked_by == "move"
+
+        def _watch_profile_override(self, _key):
+            return {}
+
+        def _log(self, *_):
+            pass
+
+    path = r"C:\Watch\queued.mkv"
+    key = path_compare_key(path)
+    item = object()
+    converter = Converter()
+    converter._state = SimpleNamespace(watch_intake_blocked=blocked_by == "preflight")
+    converter._watch_owned_items = {key: (path, item)}
+    converter.file_list = SimpleNamespace(item_for_path=lambda name: item if name == path else None)
+    queued = SimpleNamespace(path=path, codec="h265", profile_key="named", auto_start=True)
+    new = SimpleNamespace(path=r"C:\Watch\new.mkv", codec="h265", profile_key="named", auto_start=True)
+    pending = {}
+    completed = []
+
+    def enqueue_first(*, completion_callback, **_):
+        converter._watch_completion_callbacks = {key: completion_callback}
+        return [path]
+
+    def complete(*result):
+        completed.append(result)
+        pending.pop(key)
+
+    dispatch_watch_candidates([queued], pending=pending, enqueue=enqueue_first,
+                              complete=complete, manual=False, log=getLogger(__name__))
+    window = SimpleNamespace(_tab_widgets={"h265": converter})
+    dispatch_watch_candidates([queued, new], pending=pending, enqueue=lambda **kw: enqueue_watch_folder_files(window, **kw),
+                              complete=complete, manual=False, log=getLogger(__name__))
+    assert pending == {key: queued}
+    converter._watch_on_file_result(path, "finished.mkv", "✅")
+    assert completed == [(path, True, "finished.mkv")]
+    assert pending == {}
+
+
 def test_abort_latches_watch_gate_even_without_current_worker():
     owner = SimpleNamespace(
         _state=SimpleNamespace(),

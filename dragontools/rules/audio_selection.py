@@ -2,6 +2,7 @@
 """Language-aware audio stream selection policy."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..core.lang_codes import canonical_lang, language_matches, normalize_language_priority
@@ -34,6 +35,8 @@ _AUDIO_CODEC_RANK = {
     "mp2": 10,
 }
 
+AudioOutput = tuple[bool, str, int, int]
+
 def _stream_text(stream: AudioStream) -> str:
     return " ".join(
         str(value).strip().lower()
@@ -65,6 +68,39 @@ def _sort_audio_candidates(streams: list[AudioStream]) -> list[AudioStream]:
             int(getattr(stream, "index", 0)),
         ),
     )
+
+
+def _track_role(stream: AudioStream) -> tuple[bool, bool, bool]:
+    text = _stream_text(stream)
+    return (_has_any_marker(text, _COMMENTARY_MARKERS),
+            _has_any_marker(text, _DESCRIPTIVE_MARKERS), bool(getattr(stream, "forced", False)))
+
+
+def _prefer_equivalent_copies(
+    ranked: list[AudioStream], output: Callable[[AudioStream], AudioOutput],
+) -> list[AudioStream]:
+    if len(ranked) < 2:
+        return ranked
+    layouts = {
+        stream.index: (stream.channels, getattr(stream, "channel_layout", None) or "", _track_role(stream))
+        for stream in ranked
+    }
+    outputs = {stream.index: output(stream) for stream in ranked}
+    copies = {}
+    for stream in ranked:
+        transcode, codec, channels, bitrate = outputs[stream.index]
+        if not transcode and bitrate > 0:
+            copies.setdefault((layouts[stream.index], codec, channels, bitrate), stream)
+
+    ordered = []
+    for stream in ranked:
+        transcode, codec, channels, bitrate = outputs[stream.index]
+        if transcode:
+            copy = copies.get((layouts[stream.index], codec, channels, bitrate))
+            if copy is not None:
+                ordered.append(copy)
+        ordered.append(stream)
+    return _dedupe_audio_streams(ordered)
 
 
 def _dedupe_audio_streams(streams: list[AudioStream]) -> list[AudioStream]:
@@ -108,6 +144,8 @@ def choose_audio_stream(
 def choose_audio_streams(
     streams: list[AudioStream],
     rules: dict | None = None,
+    *,
+    output: Callable[[AudioStream], AudioOutput] | None = None,
 ) -> list[AudioStream]:
     """
     Wählt Audio-Spuren nach der klickbaren Sprach-Priorität aus.
@@ -152,7 +190,10 @@ def choose_audio_streams(
 
         matched_languages += 1
         limit = None if tracks_per_language == 0 else tracks_per_language
-        for stream in _sort_audio_candidates(matches)[:limit]:
+        ranked = _sort_audio_candidates(matches)
+        if output is not None and limit is not None and len(ranked) > limit:
+            ranked = _prefer_equivalent_copies(ranked, output)
+        for stream in ranked[:limit]:
             _add(stream)
 
         if max_languages > 0 and matched_languages >= max_languages:

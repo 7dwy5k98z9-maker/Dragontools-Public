@@ -19,7 +19,7 @@ from ..core.settings_storage import (
 )
 from .jellyfin_refresh_dispatch import dispatch_after_move
 from .move_lifecycle_helpers import (
-    input_paths_for_output,
+    remove_moved_queue_row,
     retire_move_thread,
     successful_video_sources,
 )
@@ -41,7 +41,7 @@ class IncrementalMoveLifecycle:
         refresh_queue,
         worker_factory,
         on_move_req,
-        set_file_text,
+        on_finished=None,
     ) -> None:
         self._state = state
         self._ui = ui
@@ -53,7 +53,7 @@ class IncrementalMoveLifecycle:
         self._refresh_queue = refresh_queue
         self._worker_factory = worker_factory
         self._on_move_req = on_move_req
-        self._set_file_text = set_file_text
+        self._on_finished = on_finished
 
     def prompt_and_start(self) -> None:
         try:
@@ -80,7 +80,7 @@ class IncrementalMoveLifecycle:
                 QMessageBox.StandardButton.Yes,
             )
             if reply == QMessageBox.StandardButton.Yes:
-                self.start(files)
+                self.start(files, allow_stopped=True)
         except Exception:
             self._log("❌ Unbehandelte Ausnahme in move_finished_now()", "error")
             self._log(traceback.format_exc(), "error")
@@ -124,11 +124,19 @@ class IncrementalMoveLifecycle:
             lines.append(f"      {marker} {companion}{suffix}")
         self._log("\n".join(lines), "warn")
 
-    def start(self, files: list[str]) -> None:
-        if self._state.move_thread is not None:
-            return
+    def start(self, files: list[str], *, allow_stopped: bool = False) -> bool:
+        if not files or self._state.move_thread is not None:
+            return False
+        conversion = self._state.thread
+        conversion_running = bool(conversion and conversion.isRunning())
+        if not conversion_running and not allow_stopped:
+            self._refresh_queue()
+            return False
         try:
             self._start_owned(files)
+            if not conversion_running:
+                self._set_start_enabled(False)
+            return True
         except Exception:
             worker = self._state.move_thread
             self._state.move_thread = None
@@ -137,16 +145,12 @@ class IncrementalMoveLifecycle:
             self._ui.move_finished_btn.setEnabled(True)
             self._refresh_queue()
             self._log(traceback.format_exc(), 'error')
+            return False
 
     def _start_owned(self, files: list[str]) -> None:
         state = self._state
         ui = self._ui
         conversion_thread = state.thread
-        if not (conversion_thread and conversion_thread.isRunning()):
-            self._log("ℹ️ Zwischenverschieben wurde übersprungen: Es läuft keine Konvertierung.", "info")
-            self._refresh_queue()
-            return
-
         paths = self._get_target_paths()
         settings = QSettings(APP_ORG, APP_NAME)
         conflict_mode = settings.value(SET_KEY_MOVE_CONFLICT, "skip", type=str)
@@ -180,6 +184,10 @@ class IncrementalMoveLifecycle:
         move_thread.file_counted.connect(
             lambda done, total: self._log(f"📦 Zwischenverschieben: {done}/{total}", "info")
         )
+        if hasattr(move_thread, "file_moved"):
+            move_thread.file_moved.connect(
+                lambda path: owned_move_callback(state, move_thread, self._remove_queue_row, path)
+            )
         ui.move_finished_btn.setEnabled(False)
         self._refresh_queue()
         result_signal = getattr(move_thread, "batch_finished", None) or move_thread.finished
@@ -203,7 +211,9 @@ class IncrementalMoveLifecycle:
             state.move_report_log.extend(move_log)
             state.move_ok_count += move_ok
             state.move_error_count += move_errors
-            self._consume_moved_outputs(move_log)
+            if not hasattr(move_thread, "file_moved"):
+                for path in successful_video_sources(move_log):
+                    self._remove_queue_row(path)
             if move_ok:
                 dispatch_after_move(move_log, self._log)
 
@@ -221,7 +231,7 @@ class IncrementalMoveLifecycle:
 
             conversion_running = bool(state.thread and state.thread.isRunning())
             self._set_queue_edit(True)
-            self._set_start_enabled(not conversion_running)
+            self._set_start_enabled(not conversion_running and not getattr(state, "start_reserved", False))
             if not conversion_running:
                 ui.abort_btn.setEnabled(False)
                 ui.pause_btn.setEnabled(False)
@@ -236,14 +246,13 @@ class IncrementalMoveLifecycle:
             self._log("❌ Unbehandelte Ausnahme in _finish_incremental_move()", "error")
             self._log(traceback.format_exc(), "error")
             self._refresh_queue()
+        finally:
+            if owns_ui and self._on_finished is not None:
+                self._on_finished()
 
-    def _consume_moved_outputs(self, move_log: list) -> None:
-        state = self._state
-        for output_path in successful_video_sources(move_log):
-            result_inputs = input_paths_for_output(state.run_results, output_path)
-            consumed_inputs = state.consume_moved_output(output_path)
-            for input_path in dict.fromkeys([*result_inputs, *consumed_inputs]):
-                self._set_file_text(input_path, f"📦 Verschoben  {Path(input_path).name}")
+    def _remove_queue_row(self, path: str) -> None:
+        remove_moved_queue_row(self._state, self._ui.file_list, path)
+        self._refresh_queue()
 
     def _log_finish(self, move_ok: int, move_errors: int) -> None:
         if move_errors:

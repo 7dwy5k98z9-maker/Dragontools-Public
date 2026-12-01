@@ -115,6 +115,9 @@ class ConversionWorkerLifecycle:
         return stopped
 
     def abort(self) -> None:
+        cancel_wait = getattr(getattr(self, "_result_service", None), "cancel_move_wait", None)
+        if callable(cancel_wait) and cancel_wait():
+            return
         combo = self._ui.abort_combo
         mode = "sofort" if combo.currentIndex() == 0 else "nach_datei"
         if getattr(combo, "currentData", lambda: None)() == "move":
@@ -216,9 +219,15 @@ class ConversionWorkerLifecycle:
             # whole start transaction back, not leave a fake recovery run.
             self._log(start_message)
             self._progress.refresh_queue_after_file_progress(0)
+            begin_schedule = getattr(self._result_service, "begin_move_schedule", None)
+            if callable(begin_schedule):
+                begin_schedule()
             worker.start()
             self._archive_restored_job_journal(status="resumed_by_run")
         except (RuntimeError, OSError, TypeError, ValueError) as exc:
+            end_schedule = getattr(self._result_service, "end_move_schedule", None)
+            if callable(end_schedule):
+                end_schedule()
             self._rollback_failed_worker_start(exc)
             return False
         return True

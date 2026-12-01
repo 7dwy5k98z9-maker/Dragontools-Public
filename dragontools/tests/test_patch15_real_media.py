@@ -64,6 +64,9 @@ def test_actual_move_batch_preserves_media_companions_and_unicode_year(tmp_path,
     assert len(archives) == 1 and not list((tmp_path / 'MoveJournal').glob('move_*.json'))
     data = json.loads(archives[0].read_text(encoding='utf-8'))
     row = data['files'][str(path)]
-    assert row['status'] == 'ok' and row['commit_proof']['destination']['content']
+    receipt = row['commit_proof']['destination']
+    assert row['status'] == 'ok'
+    assert receipt['verification'] == 'size'
+    assert receipt['identity'][2] == destination.stat().st_size
     assert len(row['companion_proofs']) == 3
     assert data['planned_targets'][str(path)]['target'] == str(target)

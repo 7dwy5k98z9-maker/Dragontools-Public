@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os
 from PyQt6.QtWidgets import QFileDialog
-from .conversion_queue_admission import admit_live_queue_paths
+from .conversion_queue_admission import admit_live_queue_paths, present_queue_paths
 from .drop_path_extractor import (
     _debug_mime_data, _extract_dropped_local_path, _extract_paths_from_mime_data, _iter_video_files_in_folder,
     _log_drop_rejection, _log_long_path_dragdrop_warning, _warn_non_video_file,
@@ -98,21 +98,21 @@ class ConvertWidgetQueueAddMixin:
 
         self._sync_total_files()
 
-    def add_files(self) -> None:
+    def add_files(self, paths: list[str] | None = None) -> list[str]:
         if not self.guard_queue_edit_allowed("Dateien hinzufügen"):
-            return
-        files, _ = QFileDialog.getOpenFileNames(
-            self.parent_widget,
-            "Videos",
-            "",
-            f"Videodateien ({VIDEO_FILE_DIALOG_PATTERNS});;Alle (*)",
-        )
-
-        if not self.guard_queue_edit_allowed("Dateien hinzufügen"):
-            return
+            return []
+        if paths is None:
+            paths, _ = QFileDialog.getOpenFileNames(
+                self.parent_widget,
+                "Videos",
+                "",
+                f"Videodateien ({VIDEO_FILE_DIALOG_PATTERNS});;Alle (*)",
+            )
+            if not self.guard_queue_edit_allowed("Dateien hinzufügen"):
+                return []
 
         added: list[str] = []
-        for path in files:
+        for path in paths:
             normalized = normalize_user_path(path)
             if not is_video_file(normalized):
                 _warn_non_video_file(self.log, normalized or path)
@@ -138,6 +138,7 @@ class ConvertWidgetQueueAddMixin:
             self._refresh_labels(added)
 
         self._sync_total_files()
+        return present_queue_paths(self.file_list, added)
 
     def add_folder(self) -> None:
         if not self.guard_queue_edit_allowed("Ordner hinzufügen"):

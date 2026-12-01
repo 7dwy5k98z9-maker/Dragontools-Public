@@ -19,7 +19,7 @@ from copy import deepcopy
 from functools import partial
 from .move_copy_verification import verify_move_copy_size, verify_staged_path_copy
 from .transaction_identity import (object_identity, same_object, move_path_receipt, path_receipt,
-    receipt_matches, renamed_receipt_matches)
+    receipt_identity_matches, receipt_matches, renamed_receipt_matches, receipts_match_after_rename)
 
 
 class PathTransactionRollbackError(OSError):
@@ -201,20 +201,30 @@ class PathSwapTransaction:
         self.backup_path = Path(self.backup_path)
         if self.staging_path is not None:
             self.staging_path = Path(self.staging_path)
-        self._destination_receipt = self._receipt(self.destination) if self.destination.exists() or self.destination.is_symlink() else None
-        self._staging_receipt = self._receipt(self.staging_path) if self.staging_path is not None and self.staging_path.exists() else None
-        if self.expected_destination_receipt is not None:
-            self._destination_receipt = deepcopy(self.expected_destination_receipt)
-        if self.expected_staging_receipt is not None:
-            self._staging_receipt = deepcopy(self.expected_staging_receipt)
+        self._destination_receipt = self._initial_receipt(self.destination, self.expected_destination_receipt)
+        self._staging_receipt = self._initial_receipt(self.staging_path, self.expected_staging_receipt)
         self._backup_receipt = None
         self._source_receipt = None
         self.installed_receipt = None
+
+    def _initial_receipt(self, path, expected):
+        if expected is not None:
+            return deepcopy(expected)
+        if path is not None and (path.exists() or path.is_symlink()):
+            return self._receipt(path)
+        return None
 
     def _receipt(self, path, *, checkpoint=None):
         if self.verification == 'content':
             return path_receipt(path, checkpoint=checkpoint)
         return move_path_receipt(path, checkpoint=checkpoint, verify_size=self.verification == 'size')
+
+    def _backup_matches_destination(self) -> bool:
+        expected = self._destination_receipt
+        if self._backup_receipt.get('verification') != expected.get('verification'):
+            return renamed_receipt_matches(self.backup_path, expected)
+        return (receipt_identity_matches(self.backup_path, self._backup_receipt)
+                and receipts_match_after_rename(self._backup_receipt, expected))
 
     def stage(self, *, checkpoint=None) -> Path:
         if self.staging_path is None:
@@ -260,26 +270,33 @@ class PathSwapTransaction:
                 raise FileExistsError(f"Backup-Pfad existiert bereits: {self.backup_path}")
             publish_staged_no_replace(self.destination, self.backup_path)
             self.backup_created = True
-            self._backup_receipt = self._receipt(self.backup_path)
 
         try:
-            if self.backup_created and not renamed_receipt_matches(self.backup_path, self._destination_receipt):
-                raise OSError('Ziel wurde während der Backup-Übergabe verändert; Staging bleibt erhalten.')
-            if self.backup_created and on_backup is not None:
-                on_backup(self.destination, self.backup_path)
+            if self.backup_created:
+                self._backup_receipt = self._receipt(self.backup_path)
+                if not self._backup_matches_destination():
+                    # A same-path replace can return an edited regular file to its
+                    # now vacant name if the rename moved the original object.
+                    original_identity = self._destination_receipt['identity'][:2]
+                    if not (self.preserve_staging_on_rollback
+                            and original_identity[1]
+                            and self.backup_path.is_file()
+                            and not self.backup_path.is_symlink()
+                            and self._backup_receipt['identity'][:2] == original_identity):
+                        self._backup_receipt = None
+                    raise OSError('Ziel wurde während der Backup-Übergabe verändert; Staging bleibt erhalten.')
+                if on_backup is not None:
+                    on_backup(self.destination, self.backup_path)
             publish_staged_no_replace(stage, self.destination)
-            if self.verification != 'content':
-                installed_receipt = self._receipt(self.destination)
-                staged_identity = self._staging_receipt['identity']
-                expected_identity = staged_identity[:4] + installed_receipt['identity'][4:]
-                if installed_receipt != dict(self._staging_receipt, identity=expected_identity):
-                    if (same_object(self.destination, staged_identity[:2])
-                            and receipt_matches(self.source, self._source_receipt)):
-                        remove_path(self.destination)
-                    raise OSError('Kopie wurde während der Ziel-Übergabe verändert.')
+            installed_receipt = self._receipt(self.destination)
+            if not receipts_match_after_rename(installed_receipt, self._staging_receipt):
+                if (same_object(self.destination, self._staging_receipt['identity'][:2])
+                        and receipt_matches(self.source, self._source_receipt)):
+                    remove_path(self.destination)
+                raise OSError('Kopie wurde während der Ziel-Übergabe verändert.')
             self.committed = True
             self.staging_path = None
-            self.installed_receipt = installed_receipt if self.verification != 'content' else self._receipt(self.destination)
+            self.installed_receipt = installed_receipt
         except Exception as operation_error:
             # Diese breite Grenze ist absichtlich: auch ein Programmier-/Callback-
             # Fehler nach dem Backup darf den Altbestand nicht unter falschem Namen
@@ -308,13 +325,17 @@ class PathSwapTransaction:
         if not self.backup_created:
             return
         if not (self.backup_path.exists() or self.backup_path.is_symlink()):
-            self.backup_created = False
-            return
+            raise FileNotFoundError(f"Rollback nicht möglich: Backup fehlt: {self.backup_path}")
         if self.destination.exists() or self.destination.is_symlink():
             raise FileExistsError(
                 f"Rollback nicht moeglich: Ziel existiert bereits: {self.destination}"
             )
-        if not receipt_matches(self.backup_path, self._backup_receipt):
+        backup_matches = (
+            renamed_receipt_matches(self.backup_path, self._destination_receipt)
+            if self._backup_receipt is None
+            else receipt_matches(self.backup_path, self._backup_receipt)
+        )
+        if not backup_matches:
             raise OSError('Transaktions-Backup wurde verändert; bleibt erhalten.')
         publish_staged_no_replace(self.backup_path, self.destination)
         self.backup_created = False

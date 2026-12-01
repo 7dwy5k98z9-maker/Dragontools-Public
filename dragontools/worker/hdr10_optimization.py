@@ -25,7 +25,7 @@ def _video(media_info):
 
 
 def _norm(value):
-    return str(value or '').strip().lower().replace('-', '').replace('_', '').replace(' ', '')
+    return str(value or '').strip().lower().translate(str.maketrans('', '', '-_. '))
 
 
 def _is_unconverted_dv5(media_info, video) -> bool:
@@ -64,7 +64,10 @@ def prepare_hdr10_optimization(codec, options: dict, media_info=None, *,
         # Prefer the selected stream over aggregate/container hints.
         transfer = _norm(_value(video, 'color_transfer') or _value(media_info, 'transfer_characteristics'))
         primaries = _norm(_value(video, 'color_primaries'))
-        matrix = _norm(_value(video, 'color_space') or _value(media_info, 'matrix_coefficients'))
+        matrix = _norm(_value(video, 'color_space'))
+        # MediaInfo ColorSpace can be a pixel-family label, separate from MatrixCoefficients.
+        if matrix in {'', 'yuv', 'ycbcr'}:
+            matrix = _norm(_value(media_info, 'matrix_coefficients'))
         if _is_unconverted_dv5(media_info, video):
             reason = 'Dolby Vision Profil 5 ohne bestaetigte Bildkonvertierung'
         elif transfer in {'aribstdb67', 'hlg'}:
@@ -73,7 +76,7 @@ def prepare_hdr10_optimization(codec, options: dict, media_info=None, *,
             reason = 'PQ-Transferfunktion fehlt oder Quelle ist SDR'
         elif primaries not in {'bt2020', '2020'}:
             reason = 'BT.2020-Farbprimaerfarben fehlen'
-        elif matrix not in {'bt2020nc', 'bt2020ncl', '2020ncl'}:
+        elif matrix not in {'bt2020nc', 'bt2020ncl', '2020ncl', 'bt2020nonconstant', 'bt2020nonconstantluminance'}:
             reason = 'BT.2020nc-Farbmatrix fehlt oder passt nicht'
         else:
             resolved['_hdr10_opt_eligible'] = True

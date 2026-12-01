@@ -3,11 +3,32 @@ from __future__ import annotations
 from pathlib import Path
 
 from .media_analyzer_metadata import VideoAnalysisMetadata
-from .models import AudioStream, MediaInfo, SubtitleStream, VideoStream
+from .models import AudioStream, MediaInfo, SourceProbeInventory, SubtitleStream, VideoStream
 from .type_utils import _safe_int
 from .media_metadata import _parse_mediainfo_duration_s
 from .media_duration import source_duration
 from .matroska_writer import matroska_writing_application
+
+
+def _source_probe_inventory(payload: dict) -> SourceProbeInventory | None:
+    streams = payload.get("streams")
+    chapters = payload.get("chapters")
+    if not isinstance(streams, list) or not isinstance(chapters, list):
+        return None
+    if not all(isinstance(stream, dict) and isinstance(stream.get("codec_type"), str)
+               and isinstance(stream.get("disposition", {}), dict) for stream in streams):
+        return None
+    if not any(stream["codec_type"] == "video" for stream in streams):
+        return None
+    if not all(isinstance(chapter, dict) for chapter in chapters):
+        return None
+    return SourceProbeInventory(
+        chapter_count=len(chapters),
+        attachment_count=sum(stream["codec_type"] == "attachment"
+                             or bool(stream.get("disposition", {}).get("attached_pic"))
+                             for stream in streams),
+        data_count=sum(stream["codec_type"] == "data" for stream in streams),
+    )
 
 
 def build_media_info(
@@ -68,4 +89,6 @@ def build_media_info(
         analysis_source=analysis_source,
         analysis_warnings=analysis_warnings,
         ffmpeg_stream_indices_trusted=ffmpeg_stream_indices_trusted,
+        source_probe_inventory=_source_probe_inventory(ffprobe_json),
+        container_format=str(format_data.get("format_name") or ""),
     )

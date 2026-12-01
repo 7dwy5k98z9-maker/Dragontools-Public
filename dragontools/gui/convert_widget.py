@@ -301,6 +301,7 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
         did_shutdown: bool = False,
         move_ok: int = 0,
         move_errors: int = 0,
+        keep_move_queue: bool = False,
     ) -> None:
         self._result_service.finalize_run(
             finished_thread,
@@ -308,6 +309,7 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
             did_shutdown=did_shutdown,
             move_ok=move_ok,
             move_errors=move_errors,
+            keep_move_queue=keep_move_queue,
         )
 
     # Host actions -------------------------------------------------------------

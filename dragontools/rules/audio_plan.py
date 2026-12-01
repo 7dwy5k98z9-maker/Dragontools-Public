@@ -48,6 +48,7 @@ from .audio_plan_policy import (
     resolve_track_transcode,
     select_streams_for_plan,
 )
+from .audio_selection import AudioOutput
 
 
 @dataclass(slots=True)
@@ -323,6 +324,28 @@ def compute_audio_track_plan(
         audio_mode=audio_mode,
         audio_streams=audio_streams,
     )
+    decisions: dict[int, AudioTrackDecision] = {}
+
+    def decision_for(stream: AudioStream) -> AudioTrackDecision:
+        index = int(stream.index)
+        if index not in decisions:
+            decisions[index] = _build_track_decision(
+                out_idx=0,
+                stream=stream,
+                rules=audio_rules,
+                processing=processing,
+                container=container,
+                audio_mode=audio_mode,
+                legacy_action=legacy_action,
+                custom_entry=custom_track_map.get(index),
+            )
+        return decisions[index]
+
+    def output_for(stream: AudioStream) -> AudioOutput:
+        decision = decision_for(stream)
+        return (decision.needs_transcode, decision.target_codec,
+                decision.target_channels, decision.target_bitrate)
+
     chosen_streams = select_streams_for_plan(
         audio_streams,
         audio_rules,
@@ -330,19 +353,12 @@ def compute_audio_track_plan(
         custom_track_map=custom_track_map,
         apply_language_rules=apply_language_rules,
         custom_tracks_declared=custom_tracks_declared,
+        output=output_for if audio_mode == "auto" else None,
     )
-    plan = [
-        _build_track_decision(
-            out_idx=out_idx,
-            stream=stream,
-            rules=audio_rules,
-            processing=processing,
-            container=container,
-            audio_mode=audio_mode,
-            legacy_action=legacy_action,
-            custom_entry=custom_track_map.get(int(stream.index)),
-        )
-        for out_idx, stream in enumerate(chosen_streams)
-    ]
+    plan = []
+    for out_idx, stream in enumerate(chosen_streams):
+        decision = decision_for(stream)
+        decision.out_idx = out_idx
+        plan.append(decision)
     plan.extend(_extra_stereo_decisions(plan, rules=audio_rules, processing=processing))
     return plan

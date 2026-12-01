@@ -4,6 +4,7 @@ from __future__ import annotations
 from tempfile import TemporaryFile
 from dataclasses import dataclass
 from fractions import Fraction
+from ..core.conversion_job_report import record_packet_scan
 
 from ..core.process_runner import tool_available
 from .packet_snapshot import PacketStreamSnapshot, read_snapshot
@@ -121,4 +122,6 @@ class PacketIntegrityVerifier:
                 output.write(run.stdout)
                 run.stdout = ""
             output.seek(0)
-            return read_snapshot(output)
+            snapshot = read_snapshot(output)
+            record_packet_scan()
+            return snapshot

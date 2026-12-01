@@ -85,3 +85,13 @@ def input_paths_for_output(run_results: dict, output_path: str) -> list[str]:
     if not inputs and output_path:
         inputs.append(output_path)
     return inputs
+
+
+def remove_moved_queue_row(state, file_list, output_path: str) -> None:
+    result_inputs = input_paths_for_output(state.run_results, output_path)
+    consumed_inputs = state.consume_moved_output(output_path)
+    state.file_overrides.pop(output_path, None)
+    for path in {*result_inputs, *consumed_inputs}:
+        file_list.remove_path(path)
+        state.file_overrides.pop(path, None)
+        state.planned_targets.pop(path, None)

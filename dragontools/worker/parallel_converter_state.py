@@ -2,7 +2,9 @@
 """Qt-independent state models for parallel conversion coordination."""
 from __future__ import annotations
 import logging
+from collections.abc import Mapping
 from threading import RLock
+from types import MappingProxyType
 from .parallel_queue_coordination import coordinated_change, canonical_owned_input
 
 from dataclasses import dataclass, field, replace
@@ -22,7 +24,7 @@ class ParallelQueueState:
     terminal_inputs: set[str] = field(default_factory=set)
     postprocessing_inputs: set[str] = field(default_factory=set)
     dv_postprocessing_inputs: set[str] = field(default_factory=set)
-    display_index_by_path: dict[str, int] = field(default_factory=dict)
+    display_index_by_path: Mapping[str, int] = field(default_factory=dict)
     file_keys: set[str] = field(default_factory=set)
     display_total: int = 0
     duplicate_inputs_ignored: list[str] = field(default_factory=list)
@@ -48,11 +50,12 @@ class ParallelQueueState:
     @coordinated_change
     def rebuild_display_positions(self) -> None:
         self.display_total = len(self.files)
-        self.file_keys = {path_compare_key(path) for path in self.files}
-        self.display_index_by_path = {
+        positions = {
             path_compare_key(path): index
             for index, path in enumerate(self.files, start=1)
         }
+        self.file_keys = set(positions)
+        self.display_index_by_path = MappingProxyType(positions)
 
     @coordinated_change
     def aggregate_progress_percent(self) -> int:

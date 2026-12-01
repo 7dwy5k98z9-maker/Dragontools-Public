@@ -61,6 +61,9 @@ def format_batch_preflight_report(
         ])
         _report_block(lines, "Entscheidungen", list(row.get("decision_reasons") or []), fallback="Keine Details verfügbar")
         _report_block(lines, "Hinweise", list(row.get("warnings") or []), fallback="Keine")
+        device = row.get("device_playback")
+        if device:
+            _report_block(lines, f"Geräteprofil {device['profile']} – {device['status']}", device["details"])
         lines.extend(["", "-" * 80, ""])
 
     return "\n".join(lines).rstrip() + "\n"

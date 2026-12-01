@@ -2,10 +2,12 @@
 """Planning for lossless-video AudioMux jobs."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from ..core.output_timestamps import build_output_timestamp_args
 
 from ..core.lang_codes import canonical_lang
+from ..core.models import SourceProbeInventory
 from ..core.media_metadata import normalize_video_codec
 from ..core.process_runner import subprocess_no_window_kwargs
 from .tool_runner import run_tool
@@ -19,6 +21,14 @@ from .media_contract import _audio_codec_family, _subtitle_codec_family
 from .media_contract_types import ExpectedAudioTrack, ExpectedMediaContract, ExpectedSubtitleTrack
 from .output_probe import probe_output
 from .audio_metadata_args import audio_metadata_args, audio_output_title, audio_output_forced
+from .subtitle_movtext_plan import MOV_TEXT_CODECS
+
+
+@dataclass(frozen=True)
+class AudioMuxInputLayout:
+    inventory: SourceProbeInventory
+    chapter_data_indices: tuple[int, ...] = ()
+    timed_text_subtitles: tuple[tuple[int, str], ...] = ()
 
 
 class AudioMuxPlanService:
@@ -54,7 +64,7 @@ class AudioMuxPlanService:
             n += 1
         return out, None
 
-    def build_ffmpeg_cmd(self, src: str, out: str, plan) -> list[str]:
+    def build_ffmpeg_cmd(self, src: str, out: str, plan, *, source_layout: AudioMuxInputLayout | None = None) -> list[str]:
         cmd = [
             str(self.tools.ffmpeg), "-n", *audio_input_args_for_plan(plan), "-i", src,
             "-map_metadata", "0", "-map_chapters", "0", "-map", "0:v", "-c:v", "copy",
@@ -71,10 +81,34 @@ class AudioMuxPlanService:
                 if chain:
                     cmd += [f"-filter:a:{out_idx}", chain]
             cmd += audio_metadata_args(decision)
-        cmd += ["-map", "0:s?", "-c:s", "copy", "-map", "0:t?", "-c:t", "copy", "-map", "0:d?", "-c:d", "copy", *build_output_timestamp_args(out), out]
+        cmd += ["-map", "0:s?", "-c:s", "copy", "-map", "0:t?", "-c:t", "copy", "-map", "0:d?", "-c:d", "copy"]
+        if source_layout is not None:
+            for index in source_layout.chapter_data_indices:
+                cmd += ["-map", f"-0:{index}"]
+            for index, title in source_layout.timed_text_subtitles:
+                cmd += [f"-c:s:{index}", "srt"]
+                if title:
+                    cmd += [f"-metadata:s:s:{index}", f"title={title}"]
+        cmd += [*build_output_timestamp_args(out), out]
         return cmd
 
-    def build_expected_contract(self, source_path: str, media_info, plan) -> ExpectedMediaContract:
+    def prepare_input(self, source_path: str, media_info) -> AudioMuxInputLayout:
+        inventory = getattr(media_info, "source_probe_inventory", None)
+        chapter_data_indices = ()
+        # A QuickTime chapter track looks like data in the stream inventory.
+        # Identify it by its container reference before excluding it from -map.
+        if inventory is None or (inventory.chapter_count and inventory.data_count):
+            inventory, chapter_data_indices = self._probe_source_inventory(source_path)
+        timed_text = tuple(
+            (index, str(getattr(stream, "title", "") or ""))
+            for index, stream in enumerate(getattr(media_info, "subtitle_streams", ()) or ())
+            if str(getattr(stream, "codec", "") or "").strip().lower() in MOV_TEXT_CODECS
+        )
+        return AudioMuxInputLayout(inventory, chapter_data_indices, timed_text)
+
+    def build_expected_contract(
+        self, source_path: str, media_info, plan, *, source_layout: AudioMuxInputLayout | None = None,
+    ) -> ExpectedMediaContract:
         primary = getattr(media_info, "primary_video", None)
         audio = tuple(
             ExpectedAudioTrack(
@@ -87,26 +121,20 @@ class AudioMuxPlanService:
             )
             for decision in plan
         )
+        layout = source_layout if source_layout is not None else self.prepare_input(source_path, media_info)
+        converted_subtitles = dict(layout.timed_text_subtitles)
         subtitles = tuple(
             ExpectedSubtitleTrack(
-                codec=_subtitle_codec_family(getattr(stream, "codec", "")),
+                codec="subrip" if index in converted_subtitles else _subtitle_codec_family(getattr(stream, "codec", "")),
                 language=canonical_lang(getattr(stream, "language", None)),
                 forced=bool(getattr(stream, "forced", False)),
                 default=bool(getattr(stream, "default", False)),
                 title=str(getattr(stream, "title", "") or ""),
             )
-            for stream in (getattr(media_info, "subtitle_streams", None) or [])
+            for index, stream in enumerate(getattr(media_info, "subtitle_streams", None) or [])
         )
-        probe = probe_output(
-            Path(source_path), ffprobe_path=str(self.tools.ffprobe),
-            run_process=self.run_source_probe, no_window_kwargs=subprocess_no_window_kwargs(),
-        )
-        if not any(stream.get("codec_type") == "video" for stream in probe.streams):
-            raise RuntimeError("AudioMux-Quellprobe enthält keinen Videostream.")
-        self.expected_chapter_count = len(getattr(probe, 'chapters', ()) or ())
-        attachment_count = sum(1 for stream in probe.streams if stream.get("codec_type") == "attachment"
-                               or bool((stream.get('disposition') or {}).get('attached_pic', 0)))
-        data_count = sum(1 for stream in probe.streams if stream.get("codec_type") == "data")
+        inventory = layout.inventory
+        self.expected_chapter_count = inventory.chapter_count
         return ExpectedMediaContract(
             container="mkv",
             video_codec=normalize_video_codec(getattr(primary, "codec", "")),
@@ -120,9 +148,26 @@ class AudioMuxPlanService:
             require_hdr10plus=bool(getattr(media_info, "has_hdrplus", False)),
             expected_width=getattr(primary, "width", None),
             expected_height=getattr(primary, "height", None),
-            attachment_stream_count=attachment_count,
-            data_stream_count=data_count,
+            attachment_stream_count=inventory.attachment_count,
+            data_stream_count=inventory.data_count,
         )
+
+    def _probe_source_inventory(self, source_path: str) -> tuple[SourceProbeInventory, tuple[int, ...]]:
+        probe = probe_output(
+            Path(source_path), ffprobe_path=str(self.tools.ffprobe),
+            run_process=self.run_source_probe, no_window_kwargs=subprocess_no_window_kwargs(),
+        )
+        if not any(stream.get("codec_type") == "video" for stream in probe.streams):
+            raise RuntimeError("AudioMux-Quellprobe enthält keinen Videostream.")
+        chapter_data_indices = tuple(int(stream["index"]) for stream in getattr(probe, "chapter_data_streams", ()))
+        inventory = SourceProbeInventory(
+            chapter_count=len(getattr(probe, "chapters", ()) or ()),
+            attachment_count=sum(stream.get("codec_type") == "attachment"
+                                 or bool((stream.get("disposition") or {}).get("attached_pic"))
+                                 for stream in probe.streams),
+            data_count=sum(stream.get("codec_type") == "data" for stream in probe.streams) - len(chapter_data_indices),
+        )
+        return inventory, chapter_data_indices
 
     def run_source_probe(self, command, **_kwargs):
         result = run_tool(command, label="AudioMux Quellprobe", timeout_s=10,

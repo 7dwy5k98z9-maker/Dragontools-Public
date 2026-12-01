@@ -34,6 +34,40 @@ def tools():
     return NS(ffmpeg=env.ffmpeg, ffprobe=env.ffprobe)
 
 
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+def test_real_audio_mux_copies_existing_eac3_instead_of_encoding_dts(tmp_path, tools, container):
+    source = tmp_path / "dual-audio.mkv"
+    output = tmp_path / f"selected.{container}"
+    run([
+        tools.ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i",
+        "testsrc2=size=128x72:rate=25:duration=1", "-f", "lavfi", "-i",
+        "anullsrc=r=48000:cl=5.1(side)", "-t", "1",
+        "-map", "0:v", "-map", "1:a", "-map", "1:a",
+        "-c:v", "libx264", "-preset", "ultrafast",
+        "-c:a:0", "dca", "-strict", "experimental", "-b:a:0", "1509k",
+        "-c:a:1", "eac3", "-b:a:1", "640k",
+        "-metadata:s:a:0", "language=deu", "-metadata:s:a:1", "language=deu",
+        str(source),
+    ])
+    media = analyze_media(str(source), tools)
+    selected, = plan = compute_audio_track_plan(media.audio_streams, None, container, rules=_rules())
+    assert selected.stream.index == media.audio_streams[1].index
+    assert not selected.needs_transcode
+
+    planner = AudioMuxPlanService(tools=tools)
+    run(planner.build_ffmpeg_cmd(str(source), str(output), plan))
+
+    def packet_hashes(path, stream):
+        payload = json.loads(run([
+            tools.ffprobe, "-v", "error", "-select_streams", stream, "-show_packets",
+            "-show_data_hash", "sha256", "-show_entries", "packet=data_hash", "-of", "json", str(path),
+        ]).stdout)
+        return [packet["data_hash"] for packet in payload["packets"]]
+
+    hashes = packet_hashes(output, "a:0")
+    assert hashes and hashes == packet_hashes(source, "a:1")
+
+
 @pytest.mark.parametrize('channels,layout,codec,title', [
     (1,'mono','aac','Deutsch AAC Mono 128kbps'),
     (2,'stereo','aac','Deutsch AAC Stereo 256kbps'),
@@ -87,18 +121,54 @@ def test_real_fractional_tempo_and_signed_offsets_align_audio_pulse(tmp_path, to
     assert start==pytest.approx((1-offset)/speed,abs=.045)
 
 
-def test_real_audio_mux_job_publishes_verified_output_and_keeps_source(tmp_path, tools):
+@pytest.mark.parametrize("with_timed_text_and_chapter", [False, True])
+def test_real_audio_mux_job_publishes_verified_output_and_keeps_source(
+    tmp_path, tools, monkeypatch, with_timed_text_and_chapter,
+):
     from dragontools.tests.test_patch11_second_review import Signal
     source=tmp_path/'Quelle Ω.mkv'
     run([tools.ffmpeg,'-y','-v','error','-f','lavfi','-i','testsrc2=size=128x72:rate=25:duration=1',
          '-f','lavfi','-i','sine=frequency=440:duration=1','-c:v','libx264','-preset','ultrafast',
          '-c:a','aac','-metadata:s:a:0','language=deu',str(source)])
+    if with_timed_text_and_chapter:
+        subtitle = tmp_path / "de.srt"
+        subtitle.write_text("1\n00:00:00,250 --> 00:00:00,900\nDragonTools\n", encoding="utf-8")
+        chapter = tmp_path / "chapters.txt"
+        chapter.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n",
+                           encoding="utf-8")
+        mp4 = source.with_suffix(".mp4")
+        run([tools.ffmpeg, "-y", "-v", "error", "-i", str(source), "-i", str(subtitle), "-i", str(chapter),
+             "-map", "0", "-map", "1:s", "-map_chapters", "2", "-c", "copy", "-c:s", "mov_text",
+             "-metadata:s:s:0", "language=deu", "-metadata:s:s:0", "handler_name=Deutsch", str(mp4)])
+        source = mp4
     before=source.read_bytes()
     worker=NS(tools=tools,progress_file=Signal(),log_line=Signal(),file_result=Signal(),
         overwrite_original=False,abort_requested=False,abort_type='sofort',run_ffmpeg_with_progress=lambda cmd,*a:run(cmd).returncode)
     planner=AudioMuxPlanService(tools=tools)
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("AudioMux started a second source probe")
+    if not with_timed_text_and_chapter:
+        monkeypatch.setattr(planner, "run_source_probe", unexpected_probe)
     AudioMuxJobRunner(worker,planner=planner,verifier=AudioMuxOutputVerifier(ffprobe_path=tools.ffprobe)).run(str(source))
     assert worker.file_result.values[-1][1] is True
-    assert Path(worker.file_result.values[-1][2]).is_file()
+    output = Path(worker.file_result.values[-1][2])
+    assert output.is_file()
+    if with_timed_text_and_chapter:
+        payload = json.loads(run([tools.ffprobe, "-v", "error", "-show_chapters", "-show_streams",
+                                  "-of", "json", str(output)]).stdout)
+        intro, = payload["chapters"]
+        assert intro["tags"]["title"] == "Intro"
+        assert float(intro["start_time"]) == pytest.approx(0.0, abs=0.05)
+        assert float(intro["end_time"]) == pytest.approx(1.0, abs=0.05)
+        subtitle_stream, = [stream for stream in payload["streams"] if stream["codec_type"] == "subtitle"]
+        assert subtitle_stream["codec_name"] == "subrip"
+        assert subtitle_stream["tags"]["title"] == "Deutsch"
+        assert subtitle_stream["tags"]["language"] == "deu"
+        assert not any(stream["codec_type"] == "data" for stream in payload["streams"])
+        packets = json.loads(run([tools.ffprobe, "-v", "error", "-select_streams", "s:0",
+                                  "-show_entries", "packet=pts_time,duration_time", "-of", "json", str(output)]).stdout)
+        cue, = packets["packets"]
+        assert float(cue["pts_time"]) == pytest.approx(0.25, abs=0.05)
+        assert float(cue["duration_time"]) == pytest.approx(0.65, abs=0.01)
     assert source.read_bytes()==before
     assert not list(tmp_path.glob('dragontools_audio_mux_*'))

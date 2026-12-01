@@ -145,7 +145,7 @@ class OutputVerifier:
         videos, audios, subtitles = probe.video_streams, probe.audio_streams, probe.subtitle_streams
         attachments = [stream for stream in probe.streams if stream.get("codec_type") == "attachment"]
         attachments.extend(probe.attached_picture_streams)
-        data_streams = [stream for stream in probe.streams if stream.get("codec_type") == "data"]
+        data_streams = probe.data_streams
         result.format_name = probe.format_name
         result.duration_s = probe.duration_s
         result.video_stream_count = len(videos)

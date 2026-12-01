@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-from PyQt6.QtCore import Qt, QSettings
+from PyQt6.QtCore import Qt, QTime
 from PyQt6.QtGui import QPixmap, QColor
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSpinBox, QFrame, QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
-    QGridLayout, QToolButton,
+    QGridLayout, QTimeEdit,
 )
 from ..core.settings_conversion import SET_KEY_AUTOCROP_ENABLED, SET_KEY_IMAX_DETECT
 from ..core.settings_access import settings_bool, settings_value, ui_section_expanded_key
@@ -13,6 +13,7 @@ from .convert_widget_custom_widgets import BannerLabel, DragonProgressBar, _find
 from .convert_widget_file_queue import FileListWidget
 from .info_button import InfoButton
 from .convert_widget_layout_components import CollapsibleGroupBox
+from .conversion_move_schedule import MoveTiming
 
 class ConvertWidgetLayoutOptionsMixin:
     def _build_scroll_root(self) -> QVBoxLayout:
@@ -142,7 +143,7 @@ class ConvertWidgetLayoutOptionsMixin:
         )
         self.w.strip_cb.setToolTip(strip_tooltip)
         self.w.over_cb  = QCheckBox("♻️ Original überschreiben")
-        self.w.move_cb  = QCheckBox("📁 Nach Abschluss verschieben")
+        self.w.move_cb = QCheckBox("📁 Verschieben")
         self.w.shut_cb  = QCheckBox("🔴 Herunterfahren")
         self.w.autocrop_cb = QCheckBox("✂️ Auto-Crop")
         self.w.autocrop_cb.setChecked(self.settings.value(SET_KEY_AUTOCROP_ENABLED, True, type=bool))
@@ -150,8 +151,7 @@ class ConvertWidgetLayoutOptionsMixin:
         ol.addWidget(InfoButton(strip_tooltip), 0, 1)
         ol.addWidget(self.w.over_cb, 1, 0)
         ol.addWidget(InfoButton("Ersetzt die Quelldatei durch die konvertierte Version."), 1, 1)
-        ol.addWidget(self.w.move_cb, 0, 2)
-        ol.addWidget(InfoButton("Verschiebt konvertierte Dateien nach Abschluss automatisch."), 0, 3)
+        self._build_move_timing(ol)
         ol.addWidget(self.w.shut_cb, 2, 0)
         ol.addWidget(InfoButton("PC herunterfahren nach Abschluss aller Jobs."), 2, 1)
         ol.addWidget(self.w.autocrop_cb, 1, 2)
@@ -226,6 +226,52 @@ class ConvertWidgetLayoutOptionsMixin:
         ol.addWidget(InfoButton(profile_tip), 4, 3)
 
         root.addWidget(og)
+
+    def _build_move_timing(self, layout: QGridLayout) -> None:
+        move_cb = self.w.move_cb
+        combo = self.w.move_timing_combo = QComboBox()
+        combo.setAccessibleName("Verschiebezeitpunkt")
+        combo.addItem("Nach jeder fertigen Datei", MoveTiming.EACH.value)
+        combo.addItem("Nach Abschluss aller Dateien", MoveTiming.ALL.value)
+        combo.addItem("Um Uhrzeit …", MoveTiming.AT_TIME.value)
+        clock = self.w.move_time_edit = QTimeEdit(QTime(0, 0))
+        clock.setAccessibleName("Uhrzeit zum Verschieben")
+        clock.setDisplayFormat("HH:mm")
+        clock.setKeyboardTracking(False)
+
+        prefix = f"encoder/{self.default_codec}"
+        mode = self.settings.value(f"{prefix}/move_timing", MoveTiming.ALL.value, type=str)
+        index = combo.findData(mode)
+        combo.setCurrentIndex(index if index >= 0 else combo.findData(MoveTiming.ALL.value))
+        value = QTime.fromString(self.settings.value(f"{prefix}/move_time", "00:00", type=str), "HH:mm")
+        if value.isValid():
+            clock.setTime(value)
+
+        def update_controls() -> None:
+            combo.setEnabled(move_cb.isChecked())
+            clock.setVisible(combo.currentData() == MoveTiming.AT_TIME.value)
+            clock.setEnabled(move_cb.isChecked())
+
+        def save_timing() -> None:
+            self.settings.setValue(f"{prefix}/move_timing", combo.currentData())
+            update_controls()
+
+        move_cb.toggled.connect(update_controls)
+        combo.currentIndexChanged.connect(save_timing)
+        clock.timeChanged.connect(lambda value: self.settings.setValue(f"{prefix}/move_time", value.toString("HH:mm")))
+        row = QHBoxLayout()
+        row.addWidget(combo)
+        row.addWidget(clock)
+        row.addStretch()
+        controls = QVBoxLayout()
+        controls.addWidget(move_cb)
+        controls.addLayout(row)
+        layout.addLayout(controls, 0, 2)
+        layout.addWidget(InfoButton(
+            "Der Verschiebezeitpunkt wird beim Start übernommen. Bei einer Uhrzeit gilt die lokale Computerzeit. "
+            "Eine bereits verstrichene Uhrzeit gilt am nächsten Tag. Das Programm muss bis dahin geöffnet bleiben."
+        ), 0, 3)
+        update_controls()
 
     def _build_profile_section(self, root: QVBoxLayout) -> None:
         """

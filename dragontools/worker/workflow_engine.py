@@ -21,6 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
+from ..core.callback_dispatch import best_effort_callback
+from ..core.conversion_job_report import ConversionJobReport
+
 if TYPE_CHECKING:
     from .workflow_services import WorkflowServices
 
@@ -173,9 +176,10 @@ class WorkflowContext:
 class ConversionWorkflowRunner:
     """Führt den gemeinsamen Job-Workflow aus."""
 
-    def __init__(self, services: "WorkflowServices", *, replace_original: bool) -> None:
+    def __init__(self, services: "WorkflowServices", *, replace_original: bool, report_callback=None) -> None:
         self.services = services
         self._replace_original = replace_original
+        self._report_callback = report_callback
 
     def run(self, input_path: str, override: dict) -> bool:
         ctx = WorkflowContext(
@@ -184,25 +188,35 @@ class ConversionWorkflowRunner:
             file_override=dict(override or {}),
         )
         ctx.start_ts = time.time()
+        report = ConversionJobReport()
+        with report.activate():
+            return self._run_file(ctx, override, report)
+
+    def _run_file(self, ctx, override, report: ConversionJobReport) -> bool:
         verified = False
+        outcome = "Fehler"
         try:
-            self.analyze(ctx)
-            self.build_plan(ctx, override)
-            self.process(ctx, override)
-            self.verify(ctx)
+            report.measure("Analyse", self.analyze, ctx)
+            report.measure("Planung", self.build_plan, ctx, override)
+            report.measure("Verarbeitung", self.process, ctx, override)
+            report.measure("Ausgabeprüfung", self.verify, ctx)
             verified = True
-            self.replace(ctx)
+            report.measure("Dateiübernahme", self.replace, ctx)
             if ctx.replacement_blocked:
+                outcome = "Ersetzen gesperrt"
                 self.services.finalize_blocked(ctx)
                 return False
             if ctx.cleanup_pending:
+                outcome = "Bereinigung offen"
                 ctx.keep_failed_output = True
                 self.services.finalize_cleanup_pending(ctx)
                 return False
             ctx.success = True
-            self.finalize(ctx)
+            report.measure("Abschluss", self.finalize, ctx)
+            outcome = "Nachbearbeitung ausstehend" if ctx.postprocess_pending else "Erfolgreich"
             return True
         except Exception as exc:
+            outcome = "Fehler"
             ctx.success = False
             if verified:
                 ctx.keep_failed_output = True
@@ -210,7 +224,16 @@ class ConversionWorkflowRunner:
             self.services.fail(ctx, str(exc), traceback.format_exc())
             return False
         finally:
-            self.cleanup(ctx)
+            try:
+                report.measure("Aufräumen", self.cleanup, ctx)
+            except Exception:
+                outcome = "Aufräumen fehlgeschlagen"
+                raise
+            finally:
+                best_effort_callback(self._report_callback, report.format(
+                    ctx.input_path, outcome=outcome, repair_method=ctx.duration_repair_method,
+                    repair_attempted=ctx.duration_repair_attempted,
+                ))
 
     def analyze(self, ctx: WorkflowContext) -> None:
         self.services.analyze(ctx)

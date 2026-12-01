@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.media_analyzer import MediaAnalysis, analyze_media_with_details
+from ..core.media_analyzer import MediaAnalysis, analyze_source_with_details as analyze_media_with_details
 from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.settings_conversion import (
     DEFAULT_OUTPUT_CONTAINER_DV,
@@ -107,7 +107,7 @@ class _MediaInfoLoadThread(QThread):
 
     def _publish_probe(self, analysis: MediaAnalysis) -> None:
         details = build_mediainfo_display_details(self.file_path, analysis=analysis)
-        details.warning = "MediaInfo und HDR-Details werden geprüft …"
+        details.warning = "Analyse der technischen Details läuft …"
         self.probed.emit(details)
 
 

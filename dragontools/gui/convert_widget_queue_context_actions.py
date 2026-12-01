@@ -215,13 +215,24 @@ class ConvertWidgetQueueContextActionsMixin:
         )
         dlg.exec()
 
-    def show_batch_rule_test(self) -> None:
-        from PyQt6.QtWidgets import QApplication
+    def show_batch_rule_test(self, *, files_from_disk: bool = False) -> None:
+        from PyQt6.QtWidgets import QApplication, QFileDialog
 
         from ..core.batch_preflight import build_batch_preflight_rows
         from .batch_preflight_dialog import BatchPreflightDialog
 
-        files = self.file_list.get_paths()
+        if files_from_disk:
+            from ..core.path_syntax import is_video_file, normalize_user_path
+            from .convert_widget_queue_add import VIDEO_FILE_DIALOG_PATTERNS
+
+            selected, _ = QFileDialog.getOpenFileNames(
+                self, "Mediendateien prüfen", "", f"Videodateien ({VIDEO_FILE_DIALOG_PATTERNS})",
+            )
+            files = [normalize_user_path(path) for path in selected if is_video_file(path)]
+            if not files:
+                return
+        else:
+            files = self.file_list.get_paths()
         if not files:
             QMessageBox.information(self, "Regel-/Profil-Simulator", "Die Warteschlange ist leer.")
             return
@@ -235,7 +246,7 @@ class ConvertWidgetQueueContextActionsMixin:
                 planned_targets=dict(self._state.planned_targets),
                 subtitle_rules=self._get_subtitle_rules(),
                 overwrite_original=self.over_cb.isChecked(),
-                filesystem_checks=True,
+                filesystem_checks=not files_from_disk,
                 preview_options=self._rule_test_preview_options(),
             )
         finally:
@@ -244,7 +255,9 @@ class ConvertWidgetQueueContextActionsMixin:
         dlg = BatchPreflightDialog(
             rows,
             parent=self,
-            title=f"Regel-/Profil-Simulator - aktuelle Queue ({len(files)} Datei(en))",
+            title=(f"Mediendateien prüfen ({len(files)})" if files_from_disk
+                   else f"Regel-/Profil-Simulator - aktuelle Queue ({len(files)} Datei(en))"),
             read_only=True,
+            enqueue_paths=self._file_queue.add_files if files_from_disk else None,
         )
         dlg.exec()

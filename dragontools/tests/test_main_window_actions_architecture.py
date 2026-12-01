@@ -29,6 +29,7 @@ EXPECTED_METHODS = {
     "_open_settings_logging",
     "_open_settings_log_cleanup",
     "_open_settings_tools",
+    "_open_settings_media_analysis",
     "_open_settings_defaults",
     "_open_settings_parallel",
     "_open_settings_media_library",

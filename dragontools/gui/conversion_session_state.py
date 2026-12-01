@@ -130,6 +130,8 @@ class ConversionSessionState:
         self.incremental_move_active: bool = False
         """True während 'Fertige verschieben' parallel zu einem laufenden Encode."""
 
+        self.waiting_for_scheduled_move = False
+
     @property
     def postprocess_outputs_by_input(self) -> dict[str, list[dict]]:
         """Read-only compatibility snapshot derived from canonical bundles.
@@ -183,6 +185,8 @@ class ConversionSessionState:
         for mapping in (self.run_results, self.active_file_progress, self.active_file_eta):
             for p in list(mapping):
                 if path_compare_key(p) == key:
+                    if mapping is self.run_results and mapping[p].get("output_path"):
+                        outputs.add(mapping[p]["output_path"])
                     mapping.pop(p, None)
         output_keys = {path_compare_key(p) for p in outputs}
         self.fertig.difference_update(p for p in list(self.fertig) if path_compare_key(p) in output_keys)
@@ -223,6 +227,7 @@ class ConversionSessionState:
         self.finalization_in_progress = False
         self.last_total_pct = 0
         self.incremental_move_active = False
+        self.waiting_for_scheduled_move = False
         self.retired_move_threads.clear()
         self.active_file_progress.clear()
         self.active_file_eta.clear()
@@ -262,3 +267,4 @@ class ConversionSessionState:
         self.move_thread = None
         self.retired_move_threads.clear()
         self.incremental_move_active = False
+        self.waiting_for_scheduled_move = False

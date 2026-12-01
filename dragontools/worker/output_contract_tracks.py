@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..core.lang_codes import canonical_lang
+from ..core.media_metadata import meaningful_track_handler_name
 from .media_contract import _audio_codec_family, _subtitle_codec_family
 from .media_contract_types import ExpectedMediaContract
 
@@ -14,8 +15,7 @@ def _verified_track_title(stream, container):
         return title
     # FFmpeg stores MP4's track display label in the handler name. Generic
     # muxer labels do not prove that a requested human title was retained.
-    handler = str(tags.get("handler_name") or "").strip()
-    return "" if handler in {"SoundHandler", "SubtitleHandler", "VideoHandler"} else handler
+    return meaningful_track_handler_name(tags.get("handler_name")) or ""
 
 
 def compare_audio_tracks(contract: ExpectedMediaContract, streams: list[dict]) -> list[str]:

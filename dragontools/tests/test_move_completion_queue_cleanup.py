@@ -1,5 +1,7 @@
 """Real Qt completion-dialog regression after an already committed file move."""
 from types import SimpleNamespace
+from threading import Event
+from unittest.mock import Mock
 
 import pytest
 
@@ -12,9 +14,11 @@ from dragontools.gui.conversion_session_state import ConversionSessionState
 from dragontools.gui.conversion_start_coordinator import ConversionStartCoordinator
 from dragontools.gui.convert_widget_file_queue import ConvertWidgetFileQueueHelper, FileListWidget
 from dragontools.gui.convert_widget_queue_management import ConvertWidgetQueueManagementMixin
+from dragontools.gui.convert_widget_queue_window_actions import ConvertWidgetQueueWindowActionsMixin
 from dragontools.gui.convert_widget_runtime_ui import ConvertWidgetRuntimeUI
 from dragontools.gui.move_regular_lifecycle import RegularMoveLifecycle
 from dragontools.gui.run_summary_dialog import RunSummaryDialog
+from dragontools.worker.move_thread import MoveThread
 
 
 class _Owner(ConvertWidgetQueueManagementMixin, QWidget):
@@ -185,3 +189,91 @@ def test_queue_guard_distinguishes_start_finalization_and_active_move(qtbot, mon
     assert owner._guard_queue_edit_allowed('Warteschlange leeren') is expected
     assert len(popups) == (0 if expected else 1)
     assert state.start_reserved
+
+
+def test_real_move_removes_committed_row_before_later_file_finishes(qtbot, monkeypatch, tmp_path):
+    from dragontools.core.logger import DragonLogger
+
+    owner, state, ui, _logs, _popups = _owner(qtbot, monkeypatch)
+    monkeypatch.setattr('dragontools.worker.move_thread.create_worker_logger',
+                        lambda **kwargs: DragonLogger(tmp_path / 'logs', **kwargs))
+    monkeypatch.setattr('dragontools.worker.move_result_commit.worker_settings_snapshot',
+                        lambda: SimpleNamespace(value=lambda _key, default=None, **_kwargs: default))
+    ui.total_lbl = QLabel(owner)
+    ui.move_finished_btn = QPushButton(owner)
+    queue_window = SimpleNamespace(_state=state, _ui=ui, _queue_window=None)
+    def refresh_queue():
+        ConvertWidgetQueueWindowActionsMixin._refresh_queue_window(queue_window)
+    original = tmp_path / "original.mkv"
+    ready = tmp_path / "encoded.mkv"
+    later = tmp_path / "later.mkv"
+    library = tmp_path / "library"
+    library.mkdir()
+    for path in (original, ready, later):
+        path.write_bytes(b"video")
+    for path in (original, later):
+        ui.file_list.add_path(str(path))
+    state.run_results[str(original)] = {"output_path": str(ready), "status": "ok"}
+    state.fertig.update([str(ready), str(later)])
+    state.planned_targets.update({str(ready): str(library), str(later): str(library)})
+
+    release_later = Event()
+    prepare = MoveThread._prepare_move
+
+    def prepare_with_later_error(self, path, target):
+        if path == str(later):
+            release_later.wait(6)
+            return {"ready": False, "result": {"source_path": path, "ok": False}}
+        return prepare(self, path, target)
+
+    monkeypatch.setattr(MoveThread, "_prepare_move", prepare_with_later_error)
+    monkeypatch.setattr('dragontools.gui.move_regular_lifecycle.dispatch_after_move', lambda *_: None)
+    finalize = Mock()
+    lifecycle = RegularMoveLifecycle(
+        state=state, ui=ui, log=owner._log, get_target_paths=lambda: {"film": str(library)}, finalize_run=finalize,
+        set_start_enabled=owner._set_start_controls_enabled, set_queue_edit=owner.set_queue_edit_enabled,
+        refresh_queue=refresh_queue, on_move_req=Mock(),
+        worker_factory=lambda *args, **kwargs: MoveThread(*args, **kwargs, move_journal_root=tmp_path),
+    )
+    conversion = SimpleNamespace(log_file_path=str(tmp_path / "move.log"))
+    assert lifecycle.start([str(ready), str(later)], conversion)
+    worker = state.move_thread
+    try:
+        qtbot.waitUntil(lambda: ui.file_list.get_paths() == [str(later)], timeout=4500)
+        assert worker.isRunning()
+        assert state.fertig == {str(later)}
+        assert ui.move_finished_btn.text().endswith("(1)")
+        assert original.exists() and (library / ready.name).exists()
+        finalize.assert_not_called()
+    finally:
+        release_later.set()
+        worker.wait(8000)
+    qtbot.waitUntil(lambda: finalize.called, timeout=2500)
+    assert finalize.call_args.kwargs["move_errors"] == 1
+    assert ui.file_list.get_paths() == [str(later)]
+
+
+def test_move_only_uses_pending_encoded_file_instead_of_original(qtbot, monkeypatch, tmp_path):
+    owner, state, ui, _logs, _popups = _owner(qtbot, monkeypatch)
+    ui.total_lbl = QLabel(owner)
+    original = str(tmp_path / "original.mkv")
+    ready = str(tmp_path / "encoded.mkv")
+    target = str(tmp_path / "library")
+    ui.file_list.add_path(original)
+    state.run_results[original] = {"output_path": ready, "status": "ok"}
+    state.fertig.add(ready)
+    state.planned_targets[ready] = target
+    state.restored_move_context["target_paths"] = {"film": target}
+    preflight = SimpleNamespace(start_move=Mock(return_value=True))
+    coordinator = ConversionStartCoordinator(
+        state=state, ui=ui, log=owner._log, collect_encoder_options=Mock(), get_target_paths=lambda: {},
+        refresh_queue=Mock(), set_start_enabled=Mock(), set_queue_edit=Mock(), preflight=preflight,
+        worker_factory=None, lifecycle=SimpleNamespace(active_worker=lambda: None),
+        progress_presenter=SimpleNamespace(reset=state.reset_for_run), qt_parent=owner,
+    )
+
+    coordinator.start_move_only()
+
+    preflight.start_move.assert_called_once_with([ready], None)
+    assert state.run_results[original]["output_path"] == ready
+    assert state.fertig == {ready}

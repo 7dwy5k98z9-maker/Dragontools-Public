@@ -42,6 +42,7 @@ class ConvertWidgetRuntimeUI:
         allow_reorder_when_locked = (
             not enabled
             and self.state.thread is not None
+            and not getattr(self.state, "waiting_for_scheduled_move", False)
             and not self.is_queue_blocking_move_active()
         )
         self.ui.file_list.set_edit_locked(
@@ -63,10 +64,12 @@ class ConvertWidgetRuntimeUI:
     def guard_queue_edit_allowed(self, action: str) -> bool:
         # The start reservation also spans terminal dialogs and queue cleanup.
         # That phase is not a pending start; a real move still blocks edits below.
+        thread = getattr(self.state, "thread", None)
+        waiting_for_move = getattr(self.state, "waiting_for_scheduled_move", False)
         starting = (
             bool(getattr(self.state, "start_reserved", False))
             and not bool(getattr(self.state, "finalization_in_progress", False))
-            and getattr(self.state, "thread", None) is None
+            and (thread is None or waiting_for_move)
             and not self.is_move_active()
         )
         if not starting and not self.is_queue_blocking_move_active():

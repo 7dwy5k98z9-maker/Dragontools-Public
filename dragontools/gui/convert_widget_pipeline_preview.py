@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from PyQt6.QtCore import QObject, QTimer, Qt
 
-from ..core.transaction_identity import stat_identity
+from ..core.source_analysis_cache import reusable_source_info, source_analysis_key
 from ..core.encoder_profile_override import file_override_may_enable_encoder_option
 from ..worker.queue_pipeline_preview import QueuePipelinePreviewWorker
 
@@ -43,7 +43,7 @@ class ConvertWidgetPipelinePreview(QObject):
         if self._closed:
             return self._cache.get(path, (None, {}))[1]
         try:
-            identity = stat_identity(path)
+            identity = source_analysis_key(path, self.owner.tools)
             options = self.owner.rule_test_preview_options(probe_generator=False)
             override = deepcopy(self.owner._state.file_overrides.get(path) or {})
             options.update(
@@ -122,12 +122,12 @@ class ConvertWidgetPipelinePreview(QObject):
         if path not in self._paths():
             return
         try:
-            if stat_identity(path) != job["identity"]:
+            if source_analysis_key(path, self.owner.tools) != job["identity"]:
                 self.owner.update_queue_label(path)
                 return
         except OSError:
             return
-        if media_info is not None:
+        if reusable_source_info(media_info):
             self._media[path] = (job["identity"], media_info)
         self._cache[path] = (job["key"], {"error": error} if error else preview)
         self.owner.update_queue_label(path)

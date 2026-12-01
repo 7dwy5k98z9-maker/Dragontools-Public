@@ -7,7 +7,7 @@ from PyQt6.QtCore import QSettings
 
 from ..core.callback_dispatch import invoke_callback
 from ..worker.log_dispatch import dispatch_log
-from .move_lifecycle_helpers import claim_move_finish, owned_move_callback
+from .move_lifecycle_helpers import claim_move_finish, owned_move_callback, remove_moved_queue_row, successful_video_sources
 from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.settings_storage import (
     DEFAULT_EPISODE_REPLACEMENT_MODE,
@@ -169,6 +169,10 @@ class RegularMoveLifecycle:
             lambda done, total: ui.total_lbl.setText(f"Gesamt: Verschieben {done}/{total}")
         )
         move_thread.move_eta.connect(lambda eta_s: ui.eta_lbl.setText(format_move_eta(eta_s)))
+        if hasattr(move_thread, "file_moved"):
+            move_thread.file_moved.connect(
+                lambda path: owned_move_callback(self._state, move_thread, self._remove_queue_row, path)
+            )
         result_signal = getattr(move_thread, "batch_finished", None) or move_thread.finished
         result_signal.connect(
             lambda moved, shutdown, thread=move_thread: self._finish(
@@ -186,6 +190,10 @@ class RegularMoveLifecycle:
         ui.pause_btn.setText("⏸ Pause")
         self._refresh_queue()
 
+    def _remove_queue_row(self, path: str) -> None:
+        remove_moved_queue_row(self._state, self._ui.file_list, path)
+        self._refresh_queue()
+
     def _finish(self, move_thread, *, finished_thread, moved: bool, shutdown: bool) -> None:
         if not claim_move_finish(move_thread):
             return
@@ -199,6 +207,9 @@ class RegularMoveLifecycle:
             move_log = getattr(move_thread, "_move_report_log", [])
             move_ok = getattr(move_thread, "ok_count", 0)
             move_errors = getattr(move_thread, "error_count", 0)
+            if not hasattr(move_thread, "file_moved"):
+                for path in successful_video_sources(move_log):
+                    self._remove_queue_row(path)
             ui.abort_btn.setEnabled(False)
             ui.eta_lbl.setText("")
             if aborted:
@@ -231,6 +242,7 @@ class RegularMoveLifecycle:
                 did_shutdown=shutdown or shutdown_handled,
                 move_ok=move_ok,
                 move_errors=move_errors,
+                **({"keep_move_queue": True} if aborted and state.fertig else {}),
             )
         except Exception:
             self._log("❌ Unbehandelte Ausnahme in _move_done()", "error")

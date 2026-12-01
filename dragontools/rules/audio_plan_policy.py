@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..core.lang_codes import canonical_lang
 from ..core.models import AudioStream
+from .audio_selection import AudioOutput
 from .audio_rules import (
     audio_requires_transcode,
     choose_audio_streams,
@@ -88,6 +90,7 @@ def select_streams_for_plan(
     custom_track_map: dict[int, dict[str, Any]],
     apply_language_rules: bool,
     custom_tracks_declared: bool = False,
+    output: Callable[[AudioStream], AudioOutput] | None = None,
 ) -> list[AudioStream]:
     """Select streams while preserving the precedence of custom track mapping."""
     if audio_mode == "custom" and (custom_track_map or custom_tracks_declared):
@@ -98,7 +101,7 @@ def select_streams_for_plan(
             if index in stream_map and custom_track_map[index].get("mode") != "drop"
         ]
     if apply_language_rules:
-        return choose_audio_streams(audio_streams, rules)
+        return choose_audio_streams(audio_streams, rules, output=output)
     return list(audio_streams)
 
 

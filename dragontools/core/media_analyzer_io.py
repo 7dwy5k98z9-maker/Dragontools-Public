@@ -7,10 +7,10 @@ import traceback
 
 from .tool_paths import ToolPaths
 from .process_runner import run_analysis_tool as _run_tool, tool_available
+from .mediainfo_probe_settings import DEFAULT_MEDIAINFO_PROBES, MediaInfoAttempt
 from .type_utils import _safe_bool, _safe_int
 
 _PROBE_TIMEOUT_S = 10
-_MEDIAINFO_PARSE_SPEEDS = (None, "0.1", "0")
 
 
 class AnalysisStoppedError(RuntimeError):
@@ -18,10 +18,15 @@ class AnalysisStoppedError(RuntimeError):
 
 
 def _run_mediainfo_json(
-    path: str, tools: ToolPaths, *, run_process=None, verify_output: bool = False
+    path: str, tools: ToolPaths, *, run_process=None, verify_output: bool = False,
+    attempts: tuple[MediaInfoAttempt, ...] = DEFAULT_MEDIAINFO_PROBES.attempts,
 ) -> tuple[dict, list[str], bool]:
     """Try bounded source probes, or use the standard scan for output verification."""
     warnings: list[str] = []
+    if verify_output:
+        attempts = (MediaInfoAttempt(None, 60),)
+    if not attempts:
+        return {}, warnings, False
     mi_exe = getattr(tools, "mediainfo", None)
 
     # Executable-Prüfung: entweder absoluter Pfad existiert nicht,
@@ -31,16 +36,14 @@ def _run_mediainfo_json(
         warnings.append("MediaInfo nicht gefunden")
         return {}, warnings, False
 
-    speeds = (None,) if verify_output else _MEDIAINFO_PARSE_SPEEDS
-    timeout = 60 if verify_output else _PROBE_TIMEOUT_S
-    for speed in speeds:
+    for attempt in attempts:
         command = [exe_str, "--Output=JSON"]
         mode = "Standard"
-        if speed is not None:
-            mode = f"ParseSpeed={speed}"
+        if attempt.parse_speed is not None:
+            mode = f"ParseSpeed={attempt.parse_speed}"
             command.append(f"--{mode}")
         try:
-            result = (run_process or _run_tool)([*command, path], timeout=timeout)
+            result = (run_process or _run_tool)([*command, path], timeout=attempt.timeout_s)
             data = json.loads(result.stdout or "{}")
             if not isinstance(data, dict):
                 raise ValueError("MediaInfo JSON hat keinen Objekt-Root")

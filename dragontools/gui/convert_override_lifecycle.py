@@ -6,7 +6,7 @@ import traceback
 from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtWidgets import QDialog
 
-from ..core.media_analyzer import analyze_media
+from ..core.media_analyzer import analyze_source_media as analyze_media
 
 # A cancelled dialog must not destroy a still-running QThread. Analysis calls
 # have their own timeouts; retain the worker until it really finishes.

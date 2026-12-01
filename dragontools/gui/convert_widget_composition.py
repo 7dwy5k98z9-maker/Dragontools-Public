@@ -150,6 +150,7 @@ class ConvertWidgetComposition:
             refresh_queue=owner._refresh_queue_window,
             remove_queued_files=owner._file_queue.remove_paths,
             preflight_rows_builder=owner._build_preflight_report_rows,
+            on_incremental_finished=lambda: owner._result_service.on_incremental_move_finished(),
         )
         owner._notification_backend = WindowsNotificationBackend(owner)
         owner._notifications = ConversionNotificationService(
@@ -170,6 +171,7 @@ class ConvertWidgetComposition:
             parent_widget=owner,
             requeue_files=owner._requeue_paths,
             notifications=owner._notifications,
+            start_incremental_move=owner._move_preflight.start_incremental_move,
         )
         owner._controller = ConversionController(
             state=owner._state,

@@ -21,8 +21,10 @@ def canonical_owned_input(queue, child, path, *, allow_terminal=False):
     owner = queue.assigned.get(key)
     if owner is None or (child is not None and owner is not child):
         return None
-    canonical = next((value for value in queue.files
-        if path_compare_key(value) == key), None)
-    if canonical is None or (not allow_terminal and canonical in queue.terminal_inputs):
+    position = queue.display_index_by_path.get(key)
+    if position is None:
+        return None
+    canonical = queue.files[position - 1]
+    if not allow_terminal and canonical in queue.terminal_inputs:
         return None
     return canonical

@@ -8,6 +8,7 @@ pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from dragontools.core.result_status import POSTPROCESS_PENDING_STATUS
+from dragontools.core.source_analysis_cache import source_analysis_key
 from dragontools.gui.conversion_progress_presenter import ConversionProgressPresenter
 from dragontools.gui.conversion_result_file_events import ConversionResultFileEventsMixin
 from dragontools.gui.conversion_session_state import ConversionSessionState
@@ -42,6 +43,7 @@ def queue(qtbot, tmp_path):
     qtbot.addWidget(owner)
     owner._state = ConversionSessionState()
     owner.default_codec, owner.settings = "h265", None
+    owner.tools = SimpleNamespace()
     owner.refreshes, owner.preview_reads = 0, []
     owner.file_list = FileListWidget(owner)
     owner._ui = SimpleNamespace(
@@ -82,18 +84,19 @@ def test_preview_refresh_preserves_worker_results_without_reanalysing(queue, qtb
     assert owner.preview_reads == []
 
 
-def test_incremental_move_caption_survives_refresh_after_source_disappears(queue, qtbot, tmp_path):
+def test_incremental_move_removes_queue_row_after_source_disappears(queue, tmp_path):
     owner, source, results = queue
     results.on_file_result(str(source), str(source), "✅")
     target = tmp_path / "moved.mkv"
     source.rename(target)
     move = IncrementalMoveLifecycle.__new__(IncrementalMoveLifecycle)
     move._state = owner._state
-    move._set_file_text = lambda path, text: set_file_list_item_text(owner.file_list, path, text)
-    move._consume_moved_outputs([{"source_path": str(source), "target_path": str(target), "ok": True}])
+    move._ui = SimpleNamespace(file_list=owner.file_list)
+    move._refresh_queue = lambda: None
+    move._remove_queue_row(str(source))
     assert not owner._state.fertig and not owner._state.artifacts_by_input
-    _refresh_preview(owner, qtbot)
-    assert owner.file_list.item(0).text() == f"📦 Verschoben  {source.name}"
+    owner._pipeline_preview._refresh_labels()
+    assert owner.file_list.count() == 0
     assert owner.preview_reads == []
 
 
@@ -168,9 +171,8 @@ def test_queued_options_keep_updating_without_runtime_status(queue, qtbot):
 
 
 def test_preview_result_arriving_after_completion_keeps_checkmark(queue):
-    from dragontools.core.transaction_identity import stat_identity
     owner, source, results = queue
-    job = {"path": str(source), "identity": stat_identity(source), "key": "earlier-preview"}
+    job = {"path": str(source), "identity": source_analysis_key(source, owner.tools), "key": "earlier-preview"}
     results.on_file_result(str(source), str(source), "✅")
     owner._pipeline_preview._accept_result((job, None, {"pipeline": "dv"}, ""))
     assert owner.file_list.item(0).text() == f"✅  {source.name}"

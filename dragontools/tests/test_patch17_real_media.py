@@ -1,4 +1,5 @@
 """Exercise utility planning, media proof and publication with installed tools."""
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import shutil
@@ -63,6 +64,64 @@ def test_real_mp4_remux_maps_actual_video_and_verifies_before_publish(tmp_path, 
 
 
 @pytest.mark.media_integration
+def test_real_mp4_remux_preserves_chapters_and_copies_timed_text(tmp_path, media_tools, monkeypatch):
+    from dragontools.core.media_analyzer import analyze_media
+    from dragontools.worker.mp4_remux_file_service import MP4RemuxFileService
+    from dragontools.worker.mp4_remux_output_verifier import MP4RemuxOutputVerifier
+    from dragontools.worker.mp4_remux_plan import MP4RemuxPlanner
+    from dragontools.worker.subtitle_export_models import SubtitleExportResult
+
+    video = tmp_path / "source.mkv"
+    source = tmp_path / "source.mp4"
+    output = tmp_path / "remux.mp4"
+    caption = tmp_path / "styled.srt"
+    chapters = tmp_path / "chapters.txt"
+    _source(video, media_tools)
+    caption.write_text("1\n00:00:00,100 --> 00:00:00,900\n<i>DragonTools</i>\n", encoding="utf-8")
+    chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n",
+                        encoding="utf-8")
+    _run([media_tools.ffmpeg, "-n", "-v", "error", "-i", str(video), "-i", str(caption), "-i", str(chapters),
+          "-map", "0", "-map", "1:s", "-map_chapters", "2", "-c", "copy", "-c:s", "mov_text",
+          "-metadata:s:s:0", "language=deu", "-metadata:s:s:0", "handler_name=Deutsch", str(source)])
+    media = analyze_media(str(source), media_tools)
+    assert media.source_probe_inventory.chapter_count == 1
+
+    def subtitle_hashes(path):
+        probe = subprocess.run(
+            [media_tools.ffprobe, "-v", "error", "-select_streams", "s:0", "-show_packets",
+             "-show_data_hash", "sha256", "-show_entries", "packet=size,data_hash", "-of", "json", str(path)],
+            capture_output=True, check=True, timeout=30,
+        )
+        # MP4 may insert two-byte empty samples to mark subtitle gaps.
+        return [packet["data_hash"] for packet in json.loads(probe.stdout)["packets"] if int(packet["size"]) > 2]
+
+    verifier = MP4RemuxOutputVerifier(ffprobe_path=media_tools.ffprobe)
+    monkeypatch.setattr(verifier, "source_chapter_count", Mock(side_effect=AssertionError("duplicate source probe")))
+    renders = []
+    results = []
+
+    def render(command, *_):
+        renders.append(command)
+        return _run(command)
+
+    planner = MP4RemuxPlanner(ffmpeg_path=media_tools.ffmpeg, apply_audio_rules=False,
+        export_subtitles=True, ignore_subtitles=False, subtitle_rules={"mp4_sidecars_enabled": False},
+        faststart=True, log=lambda *_: None, log_audio=lambda *_, **__: None)
+    service = MP4RemuxFileService(planner=planner, logger=_Logger(), log=lambda *_: None, run_ffmpeg=render,
+        export_sidecars=lambda *_, **__: SubtitleExportResult(), commit_sidecars=lambda *_, **__: None,
+        cleanup_sidecars=Mock(), abort_requested=lambda: False, emit_file_result=lambda *args: results.append(args),
+        emit_file_progress=lambda *_: None, export_subtitles=True, ignore_subtitles=False, output_verifier=verifier)
+
+    assert service.remux(str(source), str(output), media, current_index=1, total_files=1,
+                         user_abort_error=RuntimeError), results
+    command, = renders
+    assert command[command.index("-c:s:0") + 1] == "copy"
+    hashes = subtitle_hashes(output)
+    assert hashes and subtitle_hashes(source) == hashes
+    assert not list(tmp_path.glob(".__dragontools_mp4_remux_*"))
+
+
+@pytest.mark.media_integration
 def test_real_iso_fallback_uses_a_source_preservation_contract(tmp_path, media_tools):
     from dragontools.worker.iso_ffmpeg_fallback_service import ISOFFmpegFallbackService
     source, output = tmp_path / 'Lesbarer Stream Ü.mkv', tmp_path / 'Disc Ω.mkv'
@@ -108,7 +167,9 @@ def test_real_merge_analyzes_and_verifies_the_complete_combined_output(tmp_path,
     assert not list(tmp_path.glob('.__dragontools_merge_*'))
 
 
-def test_native_analysis_abort_stops_only_the_workers_own_process(tmp_path):
+@pytest.mark.parametrize("conversion_service", [False, True])
+def test_native_analysis_abort_stops_only_the_workers_own_process(tmp_path, monkeypatch, conversion_service):
+    from dragontools.worker import media_analysis_service
     from dragontools.worker.utility_media_analysis import analyze_owned_media
     ready = tmp_path / 'Analyse läuft Ω.txt'
     worker = SimpleNamespace(_lock=threading.Lock(), _current_process=None,
@@ -119,9 +180,16 @@ def test_native_analysis_abort_stops_only_the_workers_own_process(tmp_path):
             'import pathlib,sys,time;pathlib.Path(sys.argv[1]).write_text("ready");time.sleep(30)', str(ready)])
     def work():
         try:
-            analyze_owned_media('source', None, worker=worker, analyzer=analyzer)
+            if conversion_service:
+                service = media_analysis_service.MediaAnalysisService(
+                    tools=None, probe_duration_ms=lambda _: None, log=lambda *_: None, worker=worker,
+                )
+                service.analyze("source")
+            else:
+                analyze_owned_media('source', None, worker=worker, analyzer=analyzer)
         except RuntimeError as exc:
             errors.append(exc)
+    monkeypatch.setattr(media_analysis_service, "analyze_media", analyzer)
     unrelated = subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(30)'],
         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
     thread = threading.Thread(target=work)

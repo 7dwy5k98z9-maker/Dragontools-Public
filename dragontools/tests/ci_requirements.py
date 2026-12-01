@@ -23,6 +23,7 @@ class ExternalMediaEnvironment:
     dovi_tool: str | None
     hdr10plus_tool: str | None
     mp4box: str | None
+    mkvmerge: str | None
     @property
     def missing(self) -> tuple[str, ...]:
         missing: list[str] = []
@@ -32,6 +33,7 @@ class ExternalMediaEnvironment:
             ("dovi_tool", self.dovi_tool),
             ("hdr10plus_tool", self.hdr10plus_tool),
             ("MP4Box", self.mp4box),
+            ("mkvmerge", self.mkvmerge),
         ):
             if not value:
                 missing.append(label)
@@ -84,4 +86,5 @@ def external_media_environment() -> ExternalMediaEnvironment:
             "DRAGONTOOLS_HDR10PLUS_TOOL", "hdr10plus_tool", "hdr10plus_tool.exe"
         ),
         mp4box=_resolve_tool("DRAGONTOOLS_MP4BOX", "MP4Box", "MP4Box.exe", "mp4box"),
+        mkvmerge=_resolve_tool("DRAGONTOOLS_MKVMERGE", "mkvmerge", "mkvmerge.exe"),
     )

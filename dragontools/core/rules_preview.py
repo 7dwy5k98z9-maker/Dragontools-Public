@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from .encoder_profile_override import effective_encoder_settings
-from .media_analyzer import analyze_media
+from .device_playback import source_playback_details
+from .media_analyzer import analyze_source_media as analyze_media
 from .models import normalize_override_dict
 from .tool_paths import ToolPaths, get_tool_paths
 from .type_utils import _safe_bool
@@ -93,6 +94,7 @@ def build_rules_preview(
         "file_path": file_path,
         "codec": codec,
         "video": _build_video_preview(mi),
+        "source_playback": source_playback_details(file_path, mi),
         "analysis_source": getattr(mi, "analysis_source", "Unbekannt"),
         "analysis_warnings": list(getattr(mi, "analysis_warnings", []) or []),
         "pipeline": pipeline,

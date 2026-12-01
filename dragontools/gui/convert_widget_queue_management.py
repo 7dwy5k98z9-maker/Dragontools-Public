@@ -49,12 +49,13 @@ class ConvertWidgetQueueManagementMixin:
     def _confirm_clear_queue(self):
         if self._is_queue_blocking_move_active() or not self.file_list.count():
             return
-        if worker_queue_is_running(self._state.thread) or self._runtime_ui.is_move_active():
+        if (worker_queue_is_running(self._state.thread) or self._state.pending_postprocess_inputs
+                or self._runtime_ui.is_move_active()):
             reply = QMessageBox.question(
                 self,
                 "Warteliste leeren?",
                 "Sollen alle Einträge aus der Warteliste entfernt werden? "
-                "Laufende Konvertierungen werden zu Ende verarbeitet.",
+                "Laufende Dateien werden zu Ende verarbeitet und anschließend wie geplant verschoben.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -72,10 +73,8 @@ class ConvertWidgetQueueManagementMixin:
         except (AttributeError, RuntimeError, TypeError):
             conversion_running = False
         self._file_queue.clear()
-        # During a live conversion the queue helper marks current files for
-        # deferred removal. Clearing these run-state sets here used to erase
-        # terminal accounting and the deferred-removal contract.
-        if not conversion_running:
+        # Live conversion and post-processing still own their terminal results.
+        if not (conversion_running or self._state.pending_postprocess_inputs or self._state.job_journal_current_paths):
             self._state.completed_inputs.clear()
             self._state.pending_remove_paths.clear()
         self._refresh_queue_window()

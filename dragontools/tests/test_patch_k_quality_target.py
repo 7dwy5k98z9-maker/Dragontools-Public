@@ -15,12 +15,33 @@ def test_quality_target_config_normalizes_range_and_limits():
         "quality_target_sample_duration_s": 1,
         "quality_target_min": 35,
         "quality_target_max": 12,
+        "quality_target_time_limit_s": 5000,
     })
     assert cfg.enabled is True
     assert cfg.target_vmaf == 100.0
     assert cfg.sample_count == 10
     assert cfg.sample_duration_s == 2.0
     assert (cfg.min_quality, cfg.max_quality) == (12, 35)
+    assert cfg.time_limit_s == 3600
+
+
+def test_quality_time_limit_settings_dialog_round_trip(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+    from dragontools.core.settings_conversion import SET_KEY_QUALITY_TARGET_TIME_LIMIT
+    from dragontools.gui import settings_dialog
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    monkeypatch.setattr(settings_dialog, "QSettings", lambda *_: settings)
+    monkeypatch.setattr(settings_dialog, "log_qsettings_changes", lambda *_, **__: None)
+    dialog = settings_dialog.SettingsDialog(visible_sections=("quality_target",))
+    qtbot.addWidget(dialog)
+    assert dialog.quality_target_time_limit_spin.value() == 0
+    dialog.quality_target_time_limit_spin.setValue(90)
+    dialog._save()
+    assert settings.value(SET_KEY_QUALITY_TARGET_TIME_LIMIT, type=int) == 90
+    reopened = settings_dialog.SettingsDialog(visible_sections=("quality_target",))
+    qtbot.addWidget(reopened)
+    assert reopened.quality_target_time_limit_spin.value() == 90
 
 
 def test_adaptive_search_returns_max_immediately_when_it_passes():
@@ -130,7 +151,7 @@ def test_service_binary_search_applies_measured_quality(monkeypatch):
 
     monkeypatch.setattr(service, "_encode_segment", lambda **_kwargs: None)
 
-    def fake_measure(_input, output_path, _segment):
+    def fake_measure(_input, output_path, _segment, _source_video_index):
         q = int(output_path.split("q")[-1].split("_")[0])
         return 100.0 - (q - 18) * 0.7
 
@@ -157,6 +178,70 @@ def test_service_binary_search_applies_measured_quality(monkeypatch):
     assert result.selected_quality == 25
     assert result.selected_vmaf is not None and result.selected_vmaf >= 95.0
     assert any("CQ 25" in message for _level, message in logs)
+
+
+def test_auto_search_measures_the_primary_video_at_an_encodable_value():
+    from dragontools.worker.quality_metrics_service import QualityMetricsService
+
+    calls = []
+
+    def run(command, *, label):
+        calls.append(command)
+        return 0, "640x360", "VMAF score: 98.000"
+
+    runner = SimpleNamespace(run=run)
+    service = AutomaticQualityTargetService(
+        tools=SimpleNamespace(ffmpeg="ffmpeg", ffprobe="ffprobe"),
+        process_runner=runner, metrics=QualityMetricsService(ffmpeg="ffmpeg", process_runner=runner),
+        log=lambda *_: None, is_aborted=lambda: False,
+    )
+    result = service.resolve(
+        input_path="source.mkv", media_info=SimpleNamespace(duration_s=2, primary_video=SimpleNamespace(index=3)),
+        codec="h265", fixed_quality=23, preset="fast",
+        encoder_options={"encoder": "cpu", "quality_target_enabled": True, "quality_target_max": 63},
+        scale_mode="original",
+    )
+    encode, _, measure = calls
+    assert encode[encode.index("-map") + 1] == "0:3"
+    assert measure[measure.index("-filter_complex") + 1].startswith("[0:3]")
+    assert result.applied and result.selected_quality == 51
+
+
+def test_budget_expires_during_measurement_and_keeps_fixed_quality(monkeypatch):
+    from dragontools.worker import quality_process_runner as process
+    from dragontools.worker.quality_metrics_service import QualityMetricsService
+
+    elapsed = [0]
+    limits = []
+    monkeypatch.setattr(process, "monotonic", lambda: elapsed[0])
+
+    def run_tool(command, *, absolute_deadline, **_kwargs):
+        limits.append(absolute_deadline)
+        elapsed[0] += 4
+        return SimpleNamespace(
+            aborted=False, timed_out=elapsed[0] >= absolute_deadline if absolute_deadline is not None else False,
+            ok=True, returncode=0, stdout="640x360", stderr="VMAF score: 98.000",
+        )
+
+    monkeypatch.setattr(process, "run_tool", run_tool)
+    runner = process.QualityProcessRunner(worker=None, log=lambda _: None, prefix="Test")
+    service = AutomaticQualityTargetService(
+        tools=SimpleNamespace(ffmpeg="ffmpeg", ffprobe="ffprobe"),
+        process_runner=runner, metrics=QualityMetricsService(ffmpeg="ffmpeg", process_runner=runner),
+        log=lambda *_: None, is_aborted=lambda: False,
+    )
+    result = service.resolve(
+        input_path="source.mkv", media_info=SimpleNamespace(duration_s=2),
+        codec="h265", fixed_quality=23, preset="fast",
+        encoder_options={"quality_target_enabled": True, "quality_target_time_limit_s": 10},
+        scale_mode="original",
+    )
+    assert limits == [10, 10, 10]
+    assert result.attempted and not result.applied
+    assert result.selected_quality is None and not result.evaluations
+    assert "Zeitlimit von 10s" in result.reason
+    runner.run(["ffmpeg"], label="Auftrag nach der Suche")
+    assert limits[-1] is None
 
 
 def test_workflow_integration_updates_only_current_effective_settings():

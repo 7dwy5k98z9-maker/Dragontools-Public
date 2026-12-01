@@ -4,7 +4,7 @@ from __future__ import annotations
 from .base_worker import BaseWorker
 from .utility_media_analysis import analyze_owned_media
 from .hdr10plus_generator_client import HDR10PlusGeneratorClient, generator_executable_available
-from ..core.media_analyzer import analyze_media
+from ..core.media_analyzer import analyze_source_media as analyze_media
 from ..core.rules_preview import build_rules_preview
 
 

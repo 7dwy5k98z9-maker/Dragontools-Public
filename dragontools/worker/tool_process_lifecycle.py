@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Callable, Literal
 
 from ..core.crash_guard import mark_activity
+from ..core.conversion_job_report import record_tool_start
 from ..core.owned_process import terminate_owned_job
 from .log_dispatch import dispatch_log
 from .process_control import terminate_process_tree, wait_while_paused
@@ -185,6 +186,7 @@ class ProcessLifecycle:
     abort_on_request: bool = False
     timeout_mode: TimeoutMode = "absolute"
     file_path: str | os.PathLike | None = None
+    absolute_deadline: float | None = None
 
     def __post_init__(self) -> None:
         if self.timeout_mode not in {"absolute", "inactivity"}:
@@ -201,6 +203,7 @@ class ProcessLifecycle:
 
     def register(self, proc) -> None:
         self.proc = proc
+        record_tool_start(self.command)
         # Timeouts describe the lifetime of the running child, not Python's
         # Popen/startup overhead.  Reset both clocks only once the process has
         # actually been created and registered.
@@ -271,15 +274,17 @@ class ProcessLifecycle:
         display: Literal["minutes", "seconds"] = "minutes",
         message: str | None = None,
     ) -> int | None:
-        if self.timeout_s is None:
-            return None
+        now = time.monotonic()
+        deadline_reached = self.absolute_deadline is not None and now >= self.absolute_deadline
         origin = self.last_activity if self.timeout_mode == "inactivity" else self.started
-        if (time.monotonic() - origin) < float(self.timeout_s):
+        if not deadline_reached and (self.timeout_s is None or now - origin < float(self.timeout_s)):
             return None
 
         self.timed_out = True
         if message is None:
-            if display == "seconds":
+            if deadline_reached:
+                message = f"⌛ {self.label}: Gesamtzeitlimit erreicht, Prozess wird beendet."
+            elif display == "seconds":
                 message = f"❌ {self.label}: Timeout nach {self.timeout_s}s - Prozess wird abgebrochen."
             else:
                 minutes = max(1, int(round(float(self.timeout_s) / 60)))

@@ -3,6 +3,9 @@ from __future__ import annotations
 import re
 import math
 
+from ..core.media_stream_selection import pin_primary_video_selector
+from .quality_process_runner import QualityBudgetExceeded
+
 
 class QualityMetricsService:
     def __init__(self, *, ffmpeg: str, process_runner) -> None:
@@ -46,7 +49,8 @@ class QualityMetricsService:
         return self._measure(cmd, metric=metric, label=label, notes=notes, max_error=180)
 
     def measure_encoded(self, *, metric: str, input_path: str, output_path: str, start_s: float, duration_s: float,
-                        width: int, height: int, label: str, notes: list[str]) -> float | None:
+                        width: int, height: int, label: str, notes: list[str],
+                        source_video_index: int | None = None) -> float | None:
         cmd = [
             self._ffmpeg, "-hide_banner", "-nostats", "-v", "info",
             "-ss", f"{start_s:.3f}", "-t", f"{duration_s:.3f}", "-i", input_path,
@@ -54,12 +58,15 @@ class QualityMetricsService:
             "-filter_complex", self.encoded_filter(metric, width, height),
             "-f", "null", "-",
         ]
-        return self._measure(cmd, metric=metric, label=label, notes=notes, max_error=160)
+        command = pin_primary_video_selector(cmd, source_video_index)
+        return self._measure(command, metric=metric, label=label, notes=notes, max_error=160)
 
     def _measure(self, cmd: list[str], *, metric: str, label: str, notes: list[str], max_error: int) -> float | None:
         display = "VMAF" if metric == "libvmaf" else "SSIM"
         try:
             _rc, _out, err = self._runner.run(cmd, label=label)
+        except QualityBudgetExceeded:
+            raise
         except (OSError, RuntimeError, ValueError) as exc:
             notes.append(f"{display} nicht verfügbar: {str(exc)[:max_error]}")
             return None

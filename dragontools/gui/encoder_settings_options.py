@@ -7,6 +7,7 @@ from ..core.settings_conversion import (
     DEFAULT_IMAX_PROBE_DURATION_S, DEFAULT_IMAX_PROBE_INTERVAL_S,
     DEFAULT_QUALITY_TARGET_ENABLED, DEFAULT_QUALITY_TARGET_MAX, DEFAULT_QUALITY_TARGET_MIN,
     DEFAULT_QUALITY_TARGET_SAMPLE_DURATION_S, DEFAULT_QUALITY_TARGET_SAMPLES, DEFAULT_QUALITY_TARGET_VMAF,
+    DEFAULT_QUALITY_TARGET_TIME_LIMIT_S, MAX_QUALITY_TARGET_TIME_LIMIT_S,
     DEFAULT_SDR_HDR_BACKEND, DEFAULT_SDR_HDR_CONTRAST_RECOVERY, DEFAULT_SDR_HDR_ENABLED,
     DEFAULT_HDR10PLUS_GENERATOR_ENABLED,
     SET_KEY_AUTOCROP_MODE, SET_KEY_AUTOCROP_PROBE_DURATION, SET_KEY_AUTOCROP_PROBE_INTERVAL,
@@ -14,23 +15,15 @@ from ..core.settings_conversion import (
     SET_KEY_IMAX_PROBE_DURATION, SET_KEY_IMAX_PROBE_INTERVAL,
     SET_KEY_QUALITY_TARGET_ENABLED, SET_KEY_QUALITY_TARGET_MAX, SET_KEY_QUALITY_TARGET_MIN,
     SET_KEY_QUALITY_TARGET_SAMPLE_DURATION, SET_KEY_QUALITY_TARGET_SAMPLES, SET_KEY_QUALITY_TARGET_VMAF,
+    SET_KEY_QUALITY_TARGET_TIME_LIMIT,
     SET_KEY_SDR_HDR_BACKEND, SET_KEY_SDR_HDR_CONTRAST_RECOVERY, SET_KEY_SDR_HDR_ENABLED,
     SET_KEY_HDR10PLUS_GENERATOR_ENABLED,
 )
 from ..core.settings_access import settings_bool, settings_float, settings_int
+from ..core.codec_utils import encoder_quality_range as encoder_quality_range
 from ..core.comfyui_hdr_models import collect_comfyui_hdr_options
 from .encoder_profile_options import profile_policy_settings
 
-
-def encoder_quality_range(codec: str, encoder: str) -> tuple[int, int]:
-    """GUI-Grenzen passend zu den tatsächlich verwendeten FFmpeg-Encodern."""
-    codec_key = str(codec or "h265").strip().lower()
-    encoder_key = str(encoder or "cpu").strip().lower()
-    if encoder_key == "qsv":
-        return 1, 51
-    if codec_key == "av1":
-        return 0, 63
-    return 0, 51
 
 class EncoderSettingsOptionsMixin:
     def collect_enc_opts(self) -> dict:
@@ -146,6 +139,10 @@ class EncoderSettingsOptionsMixin:
             low = self._settings_int(SET_KEY_QUALITY_TARGET_MIN, DEFAULT_QUALITY_TARGET_MIN, minimum=0, maximum=63)
             high = self._settings_int(SET_KEY_QUALITY_TARGET_MAX, DEFAULT_QUALITY_TARGET_MAX, minimum=0, maximum=63)
             opts["quality_target_min"], opts["quality_target_max"] = sorted((low, high))
+            opts["quality_target_time_limit_s"] = self._settings_int(
+                SET_KEY_QUALITY_TARGET_TIME_LIMIT, DEFAULT_QUALITY_TARGET_TIME_LIMIT_S,
+                minimum=0, maximum=MAX_QUALITY_TARGET_TIME_LIMIT_S,
+            )
             opts["sdr_hdr_enabled"] = settings_bool(
                 policy_settings, SET_KEY_SDR_HDR_ENABLED, DEFAULT_SDR_HDR_ENABLED
             )

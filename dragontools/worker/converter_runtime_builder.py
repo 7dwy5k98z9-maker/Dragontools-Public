@@ -173,6 +173,7 @@ class ConverterRuntimeBuilder:
             tools=tools,
             probe_duration_ms=services.progress.probe_ms,
             log=worker.log,
+            worker=worker,
         )
         services.standard_pipeline = StandardPipelineRunner(
             tools=tools,
@@ -277,4 +278,5 @@ class ConverterRuntimeBuilder:
         services.workflow_runner = ConversionWorkflowRunner(
             services.workflow_services,
             replace_original=worker._job_state.overwrite_original,
+            report_callback=worker.log,
         )

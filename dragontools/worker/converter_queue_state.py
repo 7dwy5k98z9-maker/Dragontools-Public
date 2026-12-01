@@ -48,13 +48,15 @@ class ConverterQueueState:
         dispatch_log(log, f"➕ Queue: {name} hinzugefügt.", "info")
         return True
 
-    def remove_file(self, path: str, log: LogFn) -> RemoveFileStatus:
+    def remove_file(self, path: str, log: LogFn, *, preserve_active: bool = False) -> RemoveFileStatus:
         path = normalize_user_path(path)
         path_n = path_compare_key(path)
         name = display_name(path)
 
         with self.lock:
             if self.current_file and normalize_worker_path(self.current_file) == path_n:
+                if preserve_active:
+                    return RemoveFileStatus.CURRENT
                 if self.current_file in self.pending_remove_files:
                     status = RemoveFileStatus.CURRENT
                     message, level = f"'{name}' ist bereits zur Entfernung nach Abschluss vorgemerkt.", "info"
@@ -76,6 +78,8 @@ class ConverterQueueState:
                         break
                 completed = {p for p in self.done_files if normalize_worker_path(p) == path_n}
                 if completed:
+                    if preserve_active:
+                        return RemoveFileStatus.CURRENT
                     self.done_files.difference_update(completed)
                     self.skip_files.difference_update(
                         p for p in list(self.skip_files) if normalize_worker_path(p) == path_n)

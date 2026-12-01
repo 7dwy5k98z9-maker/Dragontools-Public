@@ -23,6 +23,7 @@ class MoveLifecycleCoordinator:
         worker_factory,
         on_move_req,
         set_file_text,
+        on_incremental_finished=None,
     ) -> None:
         self._state = state
         self._set_file_text = set_file_text
@@ -40,7 +41,7 @@ class MoveLifecycleCoordinator:
         self._regular = RegularMoveLifecycle(finalize_run=finalize_run, **common)
         self._incremental = IncrementalMoveLifecycle(
             parent=parent,
-            set_file_text=lambda path, text: self.set_file_list_item_text(path, text),
+            on_finished=on_incremental_finished,
             **common,
         )
 
@@ -53,8 +54,8 @@ class MoveLifecycleCoordinator:
     def collect_finished_move_candidates(self) -> list[str]:
         return self._incremental.collect_candidates()
 
-    def start_incremental_move(self, files: list[str]) -> None:
-        self._incremental.start(files)
+    def start_incremental_move(self, files: list[str]) -> bool:
+        return self._incremental.start(files)
 
     def finish_incremental_move(self, move_thread=None) -> None:
         self._incremental.finish(move_thread)

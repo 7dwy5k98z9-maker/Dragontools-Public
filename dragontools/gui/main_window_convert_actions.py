@@ -45,7 +45,7 @@ class MainWindowConvertActionsMixin:
             return None
         return widget
 
-    def _show_active_queue_rule_test(self):
+    def _show_active_queue_rule_test(self, *, files_from_disk=False):
         widget = self._active_convert_widget()
         if widget is None:
             QMessageBox.information(
@@ -54,7 +54,10 @@ class MainWindowConvertActionsMixin:
                 "Der Queue-Simulator kann nur aus einem aktiven Convert-Tab geöffnet werden.",
             )
             return
-        widget.show_batch_rule_test()
+        if files_from_disk:
+            widget.show_batch_rule_test(files_from_disk=True)
+        else:
+            widget.show_batch_rule_test()
 
     def _show_running_job_diagnostics(self):
         widget = self._active_convert_widget()

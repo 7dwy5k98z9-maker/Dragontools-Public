@@ -199,6 +199,13 @@ def clean_metadata_text(value: object | None) -> str | None:
     return text
 
 
+def meaningful_track_handler_name(value: object | None) -> str | None:
+    name = clean_metadata_text(value)
+    if name in {"SoundHandler", "SubtitleHandler", "VideoHandler"}:
+        return None
+    return name
+
+
 def first_metadata_text(*values: object | None) -> str | None:
     for value in values:
         text = clean_metadata_text(value)

@@ -47,6 +47,14 @@ def normalize_target_codec(value: object, *, strict: bool = True) -> str:
 
 
 
+def encoder_quality_range(codec: str, encoder: str) -> tuple[int, int]:
+    """Quality values exposed by application profiles and automatic search."""
+    codec_key = normalize_target_codec(codec, strict=False)
+    if str(encoder or "cpu").strip().lower() == "qsv":
+        return 1, 51
+    return 0, 63 if codec_key == "av1" else 51
+
+
 def encoder_10bit_filter_pixel_format(encoder: str | dict | None) -> str:
     """Return the 10-bit pixel format that should flow through FFmpeg filters.
 

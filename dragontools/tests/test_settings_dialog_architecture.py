@@ -60,6 +60,7 @@ def test_settings_sections_cover_every_visible_section_exactly_once() -> None:
         "storage.py": "StorageLoggingSection",
         "runtime.py": "RuntimeToolsSection",
         "media.py": "MediaPostprocessSection",
+        "media_analysis.py": "MediaAnalysisSection",
         "jellyfin.py": "JellyfinIntegrationSection",
         "video.py": "VideoAnalysisSection",
         "safety.py": "SafetyValidationSection",

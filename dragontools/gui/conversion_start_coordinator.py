@@ -118,6 +118,14 @@ class ConversionStartCoordinator:
             if not files:
                 return
 
+            run_results = getattr(self._state, "run_results", {})
+            ready_results = {
+                path: row for path in files
+                if (row := run_results.get(path))
+                and row.get("output_path") in self._state.fertig
+            }
+            files = list(dict.fromkeys(ready_results.get(path, {}).get("output_path", path) for path in files))
+
             paths = self._get_target_paths()
             restore_context = dict(getattr(self._state, "restored_move_context", {}) or {})
             restore_target_paths = (
@@ -178,6 +186,8 @@ class ConversionStartCoordinator:
             self._state.planned_targets.update(preserved_planned_targets)
             self._state.sidecar_outputs_by_video.update(preserved_sidecars)
             self._state.restored_move_context.update(restore_context)
+            if ready_results:
+                self._state.run_results.update(ready_results)
             for path in files:
                 self._state.fertig.add(path)
 

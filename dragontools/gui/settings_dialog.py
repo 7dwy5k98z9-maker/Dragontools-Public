@@ -15,7 +15,7 @@ from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.version import APP_VERSION
 from .info_button import InfoButton
 from .settings_sections import (
-    JellyfinIntegrationSection, MediaPostprocessSection, RuntimeToolsSection, SafetyValidationSection,
+    JellyfinIntegrationSection, MediaAnalysisSection, MediaPostprocessSection, RuntimeToolsSection, SafetyValidationSection,
     StorageLoggingSection, VideoAnalysisSection,
 )
 from .ui_helpers import install_persistent_window_geometry
@@ -27,6 +27,7 @@ class SettingsDialog(QDialog):
         "logging": "Loggingordner festlegen",
         "log_cleanup": "Log-Bereinigung",
         "tools": "Werkzeugpfade definieren",
+        "media_analysis": "Medienanalyse",
         "defaults": "Standardwerte",
         "parallel": "Parallele Bearbeitung",
         "media_library": "Mediathek-Datenbank",
@@ -65,7 +66,7 @@ class SettingsDialog(QDialog):
         self._video_section = VideoAnalysisSection(self)
         self._safety_section = SafetyValidationSection(self)
         self._sections = (
-            self._storage_section, self._runtime_section, self._media_section,
+            self._storage_section, self._runtime_section, MediaAnalysisSection(self), self._media_section,
             self._jellyfin_section, self._video_section, self._safety_section,
         )
 

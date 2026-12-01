@@ -147,14 +147,29 @@ class ConvertWidgetQueueRemoveMixin:
             return
         state = self.state
         thread = state.thread if worker_queue_is_running(state.thread) else None
-        current_paths: set[str] = set()
+        current_paths = set(getattr(state, "pending_postprocess_inputs", set()))
+        current_paths.update(getattr(state, "job_journal_current_paths", ()))
+        if move_worker := getattr(state, "move_thread", None):
+            moving_outputs = set(getattr(move_worker, "dateipfade", []))
+            current_paths.update(moving_outputs)
+            current_paths.update(
+                path for path, result in state.run_results.items()
+                if result.get("output_path") in moving_outputs
+            )
 
         if thread and hasattr(thread, "remove_file"):
+            remove_waiting = getattr(thread, "remove_waiting_file", thread.remove_file)
             for path in list(self.file_list.get_paths()):
+                if path in current_paths:
+                    continue
                 try:
-                    remove_state = self._normalize_remove_status(thread.remove_file(path))
+                    if getattr(thread, "is_current", lambda _path: False)(path):
+                        current_paths.add(path)
+                        continue
+                    remove = thread.remove_file if path in getattr(state, "completed_inputs", ()) else remove_waiting
+                    result = remove(path)
+                    remove_state = self._normalize_remove_status(result)
                     if remove_state in {RemoveFileStatus.PENDING_REMOVE, RemoveFileStatus.CURRENT}:
-                        state.pending_remove_paths.add(path)
                         current_paths.add(path)
                 except Exception as exc:
                     current_paths.add(path)

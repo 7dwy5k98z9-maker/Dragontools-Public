@@ -244,11 +244,14 @@ class DVRemuxThread(QThread):
         self.files = self._queue.files
         return result
 
-    def remove_file(self, path: str) -> RemoveFileStatus:
+    def remove_file(self, path: str, *, preserve_active: bool = False) -> RemoveFileStatus:
         """Entfernt eine Datei aus der Queue oder merkt sie zur Spaet-Entfernung vor."""
-        result = self._queue.remove_file(path, self._log)
+        result = self._queue.remove_file(path, self._log, preserve_active=preserve_active)
         self.files = self._queue.files
         return result
+
+    def remove_waiting_file(self, path: str) -> RemoveFileStatus:
+        return self.remove_file(path, preserve_active=True)
 
     def is_current(self, path: str) -> bool:
         """True wenn path gerade vom Worker verarbeitet wird."""

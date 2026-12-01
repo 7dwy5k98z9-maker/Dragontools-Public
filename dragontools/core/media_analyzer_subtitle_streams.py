@@ -7,6 +7,7 @@ from .media_metadata import (
     _parse_seconds_value,
     clean_metadata_text,
     first_metadata_text,
+    meaningful_track_handler_name,
 )
 from .media_track_pairing import pair_media_tracks
 from .models import SubtitleStream
@@ -136,7 +137,9 @@ def _build_subtitle_streams(
             )
             or ""
         )
-        title = first_metadata_text(tags.get("title"), mi_s.get("Title")) or ""
+        title = first_metadata_text(
+            tags.get("title"), mi_s.get("Title"), meaningful_track_handler_name(tags.get("handler_name")),
+        ) or ""
         fp_lang = tags.get("language")
         mi_lang = mi_s.get("Language") or mi_s.get("Language_String3")
         fp_lang_text = clean_metadata_text(fp_lang)

@@ -1,5 +1,14 @@
-DragonTools V9.9.5 · Stand 01.12.2026
+DragonTools V9.9.6 · Stand 01.12.2026
 - Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Diese Übersicht beschreibt die Entwicklung der Funktionen nach Fachbereichen.
+
+Neu in 9.9.6
+- Unter „Verschieben“ stehen drei Zeitpunkte zur Wahl. Nach jeder fertigen Datei, nach Abschluss aller Dateien oder zur lokalen Uhrzeit. „Alle“ lässt laufende Jobs samt Nachbearbeitung und geplantem Ziel weiterlaufen. Erfolgreich verschobene Dateien verschwinden sofort aus der Warteschlange.
+- Bei einer einzigen erlaubten Audiospur pro Sprache bevorzugt die automatische Auswahl eine gleichwertige Kopierspur. Eine passende E-AC-3-Spur mit 5.1 und 640 kbit/s kann direkt übernommen werden. Wenn beide Spuren übernommen werden, bleibt ihre Reihenfolge erhalten.
+- Audio-Mux übernimmt Kapitel und konvertiert MP4-Textuntertitel für die MKV-Ausgabe zu SubRip. Bei der MP4-Ausgabe wird der Kapitel-Datenstrom von übrigen Datenspuren unterschieden.
+- Medieninfo, Warteschlange und Converter verwenden gültige Quellanalysen erneut. MediaInfo-Reihenfolge, ParseSpeed und das Zeitlimit pro Versuch sind einstellbar. Für das automatische VMAF-Qualitätsziel bei SDR-Quellen gibt es ein Gesamtzeitlimit je Datei.
+- Der Regel-/Profil-Simulator prüft auch Dateien außerhalb der Warteschlange anhand generischer Geräteprofile und kann ausgewählte Dateien einreihen. Auftragsberichte zeigen Phasendauern, erfasste Werkzeugstarts, Datei-SHA-Lesungen und Paket-SHA-Scans.
+- Beim Überschreiben werden vorhandene Dateinachweise wiederverwendet. Nach Fehlern wird ein verifiziertes Original zurückgestellt. Bei ungeklärtem Zustand bleiben Backup und Wiederherstellungsjournal erhalten.
+- Die Parallel-Queue und Watch-Folder halten die Zuordnung aktiver Dateien, Regeln und Profile konsistent.
 
 Neu in 9.9.5
 - Beim laufwerksübergreifenden Verschieben wird die Hauptdatei einmal kopiert. DragonTools gleicht danach die Bytezahl ab und prüft die Identität von Quelle und Ziel vor der Quelllöschung. Für Sidecars wie NFO, Untertitel und Trickplay genügen Kopiererfolg und Dateinachweis. Die Verschiebeprüfung liest den Dateiinhalt dafür nicht erneut für SHA-256.
