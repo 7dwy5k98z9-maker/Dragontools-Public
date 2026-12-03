@@ -6,6 +6,7 @@ import traceback
 from datetime import datetime
 
 from .conversion_move_schedule import MoveTiming
+from .conversion_scheduled_storage import change_scheduled_output
 
 
 class ConversionResultFinishMixin:
@@ -37,15 +38,17 @@ class ConversionResultFinishMixin:
 
             finished_thread = self._state.thread
             schedule = getattr(self, "_move_schedule", None)
-            if schedule is not None:
+            aborted = bool(
+                finished_thread and getattr(finished_thread, "abort_requested", False)
+            )
+            if schedule is not None and not schedule.conversion_finished:
                 schedule.conversion_finished = True
+                if not aborted:
+                    change_scheduled_output(self._state, self._log, finished=True)
             if getattr(self._state, "move_thread", None) is not None:
                 self._finish_waiting_for_move = True
                 return
             self._finish_waiting_for_move = False
-            aborted = bool(
-                finished_thread and getattr(finished_thread, "abort_requested", False)
-            )
             if aborted:
                 if schedule is not None:
                     self.end_move_schedule()
@@ -118,6 +121,7 @@ class ConversionResultFinishMixin:
                 "ℹ️ Abbruch: Erfolgreich konvertierte Datei(en) werden nicht verschoben.",
                 "info",
             )
+            change_scheduled_output(self._state, self._log, cancel=True)
             self.finalize_run(
                 finished_thread,
                 move_log=[],
@@ -126,6 +130,7 @@ class ConversionResultFinishMixin:
                 move_errors=0,
             )
         else:
+            change_scheduled_output(self._state, self._log, cancel=True)
             self._finish_job_journal(finished_thread, status="aborted")
             self._clear()
 

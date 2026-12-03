@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from http.client import IncompleteRead, RemoteDisconnected
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -11,6 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .online_metadata_retry import RetryableOnlineMetadataError
+from .renamer_lookup_scope import current_renamer_lookup
 from .online_metadata_types import (
     OnlineMetadataAuthError,
     OnlineMetadataError,
@@ -23,7 +25,7 @@ _RETRYABLE_HTTP_STATUS = frozenset({408, 425, 429, 500, 502, 503, 504})
 
 def request_json(
     request: Request,
-    timeout: int,
+    timeout: float,
     *,
     label: str,
     auth_error_template: str | None = None,
@@ -32,7 +34,7 @@ def request_json(
     try:
         with urlopen(request, timeout=timeout) as response:
             try:
-                payload = json.loads(response.read().decode("utf-8"))
+                payload = json.loads(_response_body(response).decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise OnlineMetadataResponseError(
                     f"{label}-Antwort war kein gültiges UTF-8-JSON."
@@ -46,7 +48,11 @@ def request_json(
     except HTTPError as exc:
         if exc.code in (401, 403) and auth_error_template:
             raise OnlineMetadataAuthError(auth_error_template.format(code=exc.code)) from exc
-        detail = _http_error_detail(exc)
+        if current_renamer_lookup() is None:
+            detail = _http_error_detail(exc)
+        else:
+            detail = ""
+            exc.close()
         message = f"{label} meldet HTTP {exc.code}{detail}"
         if exc.code == 404:
             raise OnlineMetadataNotFoundError(message) from exc
@@ -54,6 +60,7 @@ def request_json(
             raise RetryableOnlineMetadataError(
                 message,
                 retry_after=_retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None),
+                http_status=exc.code,
             ) from exc
         raise OnlineMetadataError(message) from exc
     except URLError as exc:
@@ -76,12 +83,33 @@ def _http_error_detail(exc: HTTPError) -> str:
     return f" ({body[:200]})" if body else ""
 
 
+def _response_body(response) -> bytes:
+    lookup = current_renamer_lookup()
+    if lookup is None:
+        return response.read()
+    read_chunk = getattr(response, "read1", None)
+    if read_chunk is None:
+        body = response.read()
+        lookup.checkpoint()
+        return body
+
+    body = bytearray()
+    while True:
+        lookup.checkpoint()
+        chunk = read_chunk(64 * 1024)
+        if not chunk:
+            lookup.check_deadline()
+            return bytes(body)
+        body.extend(chunk)
+
+
 def _retry_after_seconds(value: str | None) -> float | None:
     raw = str(value or "").strip()
     if not raw:
         return None
     try:
-        return max(0.0, float(raw))
+        seconds = float(raw)
+        return max(0.0, seconds) if math.isfinite(seconds) else None
     except ValueError:
         pass
     try:

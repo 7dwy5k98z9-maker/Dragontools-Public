@@ -106,6 +106,7 @@ class _Owner(ConvertWidgetQueueBadgesMixin, QWidget):
         self.tools = SimpleNamespace(ffmpeg="ffmpeg", ffprobe="ffprobe", hdr10plus_generator="")
         self._state = SimpleNamespace(file_overrides={}, preflight_rows_by_path={})
         self.preserve_dv_cb, self.preserve_hdrplus_cb, self.autocrop_cb = [QCheckBox(self) for _ in range(3)]
+        self.strip_cb = QCheckBox(self)
         self.preserve_dv_cb.setChecked(True)
         self.preserve_hdrplus_cb.setChecked(True)
         self.file_list = QListWidget(self)
@@ -162,6 +163,19 @@ def test_queue_detects_pipeline_without_manual_preflight(queue_owner, qtbot, mon
     owner.update_queue_label(str(source))
     assert "Analyse läuft" in owner.file_list.item(0).text()
     qtbot.waitUntil(lambda: f"[Encode: {label}]" in owner.file_list.item(0).text(), timeout=5000)
+    probe.assert_called_once()
+
+
+def test_queue_processing_badge_updates_on_global_strip_only_toggle(queue_owner, qtbot, monkeypatch):
+    owner, source = queue_owner
+    probe = Mock(return_value=_media(str(source)))
+    monkeypatch.setattr("dragontools.worker.queue_pipeline_preview.analyze_media", probe)
+    owner.update_queue_label(str(source))
+    qtbot.waitUntil(lambda: "[Encode: Standard]" in owner.file_list.item(0).text(), timeout=5000)
+    owner.strip_cb.setChecked(True)
+    qtbot.waitUntil(lambda: "[Verarbeitung: Strip-Only]" in owner.file_list.item(0).text(), timeout=5000)
+    owner.strip_cb.setChecked(False)
+    qtbot.waitUntil(lambda: "[Encode: Standard]" in owner.file_list.item(0).text(), timeout=5000)
     probe.assert_called_once()
 
 

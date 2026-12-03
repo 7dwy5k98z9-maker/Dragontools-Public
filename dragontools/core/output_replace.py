@@ -13,7 +13,7 @@ from typing import Callable
 
 from .move_transaction import PathSwapTransaction, PathTransactionRollbackError, publish_staged_no_replace
 from .replace_journal import ReplaceJournal, ReplaceJournalWriteError
-from .transaction_identity import receipt_matches, renamed_receipt_matches
+from .transaction_identity import receipt_matches, renamed_receipt_matches, reuse_content_digests
 from .journal_runtime import journal_transaction
 
 LogFn = Callable[[str, str], None]
@@ -42,6 +42,7 @@ def unique_backup_path(destination: str | Path) -> Path:
 
 
 @journal_transaction
+@reuse_content_digests()
 def commit_staged_output(
     *,
     source: str | Path,

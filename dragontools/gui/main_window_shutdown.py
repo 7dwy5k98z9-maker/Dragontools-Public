@@ -26,13 +26,20 @@ def prepare_main_window_close(window, *, timeout_ms: int = 8000) -> bool:
     deadline = time.monotonic() + max(0, int(timeout_ms)) / 1000
     remaining = lambda: max(0, int((deadline - time.monotonic()) * 1000))
     begin_jellyfin_shutdown()
+    scheduled = getattr(window, "_scheduled_move_controller", None)
+    if scheduled is not None:
+        scheduled.suspend()
     try:
         ok = _close_with_budget(window, remaining)
     except Exception as exc:
+        if scheduled is not None:
+            scheduled.resume()
         finish_jellyfin_shutdown(False)
         return _shutdown_blocked(window, "DragonTools kann nicht regulär beendet werden",
             f"Worker-Zustand konnte nicht sicher ermittelt werden.\n\n{type(exc).__name__}: {exc}")
     finish_jellyfin_shutdown(ok)
+    if not ok and scheduled is not None:
+        scheduled.resume()
     return ok
 
 

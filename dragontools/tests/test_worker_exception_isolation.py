@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from dragontools.worker import exception_diagnostics as diagnostics
 from dragontools.worker import converter_run_loop as run_loop
 from dragontools.worker.move_companion_adapter import MoveCompanionAdapterMixin
+from dragontools.worker.move_result_commit import MoveResultCommitMixin
 
 
 def test_diagnostics_preserve_original_when_logging_fails(monkeypatch):
@@ -76,7 +77,7 @@ def test_move_failure_remains_local_when_logger_is_broken(monkeypatch):
         raise OSError('share disconnected')
     def broken_log(*a):
         raise RuntimeError('logger failed')
-    class Adapter(MoveCompanionAdapterMixin):
+    class Adapter(MoveCompanionAdapterMixin, MoveResultCommitMixin):
         _log = staticmethod(broken_log)
         def _file_service(self):
             return SimpleNamespace(move=broken_move, last_result={'ok': False})

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Discovery of existing companion files for Move-Only jobs.
+"""Discovery of existing companion files for Move-Only and Renamer jobs.
 
 The conversion pipeline already knows generated companions via its artifact
 registry.  Move-Only starts from arbitrary existing media, so those companions
@@ -7,53 +7,105 @@ must be discovered from the source directory before MoveThread starts.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
 
+from .path_syntax import path_compare_key
+from .transaction_identity import stat_identity
+
 _SUBTITLE_EXTENSIONS = frozenset({".srt", ".ass", ".ssa", ".sup", ".sub", ".idx", ".vtt"})
+_CHAPTER_SUFFIXES = (".chapters.xml", ".chapter.xml", "-chapters.xml")
+
+
+def _file_stems(name: str):
+    if name.endswith(".nfo"):
+        yield name[:-4]
+        return
+    for suffix in _CHAPTER_SUFFIXES:
+        if name.endswith(suffix):
+            yield name[:-len(suffix)]
+            return
+    stem, dot, extension = name.rpartition(".")
+    if dot and f".{extension}" in _SUBTITLE_EXTENSIONS:
+        while stem:
+            yield stem
+            stem = stem.rpartition(".")[0]
+
+
+def _scan_companions(folder: Path) -> dict[str, list[str]]:
+    by_stem = defaultdict(list)
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            name = entry.name.casefold()
+            if name.endswith(".trickplay") and entry.is_dir():
+                by_stem[name.removesuffix(".trickplay")].append(entry.name)
+                continue
+            stems = tuple(_file_stems(name))
+            if stems and entry.is_file():
+                for stem in stems:
+                    by_stem[stem].append(entry.name)
+    return by_stem
 
 
 def discover_move_companions(video_path: str | Path) -> list[str]:
-    """Return conservative sidecars belonging to *video_path*.
-
-    Only companions that clearly share the video's stem are selected.  This
-    deliberately avoids broad wildcard matching that could move a sidecar of a
-    neighbouring episode/movie.  ``<stem>.trickplay`` is included as a folder.
-    """
+    """Return sidecars, chapters, NFO and trickplay matching the video stem."""
     video = Path(video_path)
-    parent = video.parent
-    stem_cf = video.stem.casefold()
-    found: list[Path] = []
-
     try:
-        entries = list(parent.iterdir())
+        entries = _scan_companions(video.parent)
     except OSError:
         return []
+    names = entries.get(video.stem.casefold(), ())
+    return [str(video.parent / name) for name in sorted(names, key=str.casefold)]
 
-    trickplay_name = f"{video.stem}.trickplay".casefold()
-    exact_nfo = f"{video.stem}.nfo".casefold()
-    chapter_names = {f"{stem_cf}{suffix}" for suffix in ('.chapters.xml', '.chapter.xml', '-chapters.xml')}
 
-    for entry in entries:
-        name_cf = entry.name.casefold()
-        if entry.is_dir():
-            if name_cf == trickplay_name:
-                found.append(entry)
-            continue
-        if not entry.is_file():
-            continue
+@dataclass
+class _RenameFolderSnapshot:
+    directory_identity: tuple[int, int]
+    by_stem: dict[str, list[str]]
+    identities: dict[str, list[int] | None]
+    consumed: set[str] = field(default_factory=set)
 
-        if name_cf == exact_nfo or name_cf in chapter_names:
-            found.append(entry)
-            continue
 
-        suffix = entry.suffix.casefold()
-        if suffix not in _SUBTITLE_EXTENSIONS:
-            continue
-        sidecar_stem = entry.stem.casefold()
-        if sidecar_stem == stem_cf or sidecar_stem.startswith(stem_cf + "."):
-            found.append(entry)
+def _directory_identity(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino
 
-    return [str(path) for path in sorted(found, key=lambda p: p.name.casefold())]
+
+class RenameCompanionIndex:
+    """Snapshot each source folder once for a single rename batch."""
+
+    def __init__(self) -> None:
+        self._folders: dict[str, _RenameFolderSnapshot] = {}
+
+    def for_video(self, video: Path) -> dict[Path, list[int] | None]:
+        folder = video.parent
+        folder_key = path_compare_key(folder.absolute())
+        identity = _directory_identity(folder)
+        snapshot = self._folders.get(folder_key)
+        if snapshot is None:
+            by_stem = _scan_companions(folder)
+            names = {name for matches in by_stem.values() for name in matches}
+            identities = {}
+            for name in names:
+                try:
+                    identities[name] = stat_identity(folder / name)
+                except OSError:
+                    identities[name] = None
+            if _directory_identity(folder) != identity:
+                raise OSError(f"Quellordner wurde während der Begleitdateisuche ausgetauscht: {folder}")
+            snapshot = _RenameFolderSnapshot(identity, by_stem, identities)
+            self._folders[folder_key] = snapshot
+        elif snapshot.directory_identity != identity:
+            raise OSError(f"Quellordner wurde seit der Begleitdateisuche ausgetauscht: {folder}")
+
+        names = sorted(snapshot.by_stem.get(video.stem.casefold(), ()), key=str.casefold)
+        return {folder / name: snapshot.identities[name] for name in names if name not in snapshot.consumed}
+
+    def consume(self, companions: list[Path]) -> None:
+        for path in companions:
+            self._folders[path_compare_key(path.parent.absolute())].consumed.add(path.name)
 
 
 def merge_discovered_move_companions(
@@ -76,4 +128,4 @@ def merge_discovered_move_companions(
     return result
 
 
-__all__ = ["discover_move_companions", "merge_discovered_move_companions"]
+__all__ = ["RenameCompanionIndex", "discover_move_companions", "merge_discovered_move_companions"]

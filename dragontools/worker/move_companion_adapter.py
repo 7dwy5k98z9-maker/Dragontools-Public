@@ -11,7 +11,9 @@ from pathlib import Path
 
 from ..core.move_file_service import MoveFileService
 from ..core.move_journal import MoveJournalWriteError
+from ..core.move_result import new_move_result
 from ..core.move_sidecars import MoveSidecarService
+from ..core.scheduled_moves import scheduled_entry_error
 
 
 class MoveCompanionAdapterMixin:
@@ -52,8 +54,19 @@ class MoveCompanionAdapterMixin:
         )
 
     def _prepare_move(self, src, dst_dir, *, dest_name: str | None = None) -> dict:
+        planned = self._planned_target_for(src)
+        scheduled = planned.get("scheduled_entry") if isinstance(planned, dict) else None
+        if scheduled:
+            error = scheduled_entry_error(scheduled, dst_dir)
+            if error:
+                return {"ready": False, "result": dict(new_move_result(src, dst_dir, dest_name=dest_name), error=error)}
         service = self._file_service()
         prepared = service.prepare_move(src, dst_dir, dest_name=dest_name)
+        if scheduled:
+            error = scheduled_entry_error(scheduled, dst_dir, source_receipt=prepared.get("source_receipt"))
+            if error or prepared.get("source_receipt") is None:
+                prepared["ready"] = False
+                prepared["result"]["error"] = error or "Die geplante Videodatei ist nicht erreichbar."
         self._last_move_result = dict(prepared.get("result") or {})
         return prepared
 
@@ -67,6 +80,13 @@ class MoveCompanionAdapterMixin:
         prepared: dict | None = None,
         protected_paths: list[str] | tuple[str, ...] | set[str] | None = None,
     ):
+        planned = self._planned_target_for(src)
+        scheduled = planned.get("scheduled_entry") if isinstance(planned, dict) else None
+        if scheduled:
+            error = scheduled_entry_error(scheduled, dst_dir)
+            if error:
+                self._last_move_result = dict(new_move_result(src, dst_dir, dest_name=dest_name), error=error)
+                return False
         service = self._file_service()
         try:
             ok, result = service.move(

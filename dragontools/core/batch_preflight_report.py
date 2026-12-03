@@ -64,6 +64,8 @@ def format_batch_preflight_report(
         device = row.get("device_playback")
         if device:
             _report_block(lines, f"Geräteprofil {device['profile']} – {device['status']}", device["details"])
+            if "planned_status" in device:
+                _report_block(lines, f"Geplante Ausgabe – {device['planned_status']}", device["planned_details"])
         lines.extend(["", "-" * 80, ""])
 
     return "\n".join(lines).rstrip() + "\n"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from .scheduled_moves import scheduled_entry_error
 from typing import Callable
 
 from ..rules.move_path_helpers import _strip_dir_year_suffix
@@ -66,6 +67,11 @@ class MoveRouter:
     def route(self, path: str) -> str:
         planned_entry = self._planned_target_for(path)
         target_dir = planned_target_dir(planned_entry)
+        if isinstance(planned_entry, dict) and (scheduled := planned_entry.get("scheduled_entry")):
+            error = scheduled_entry_error(scheduled, target_dir)
+            if error:
+                self._log(error, "warn")
+                return ""
         if target_dir:
             if is_planned_move_target_valid(
                 path,
@@ -78,7 +84,9 @@ class MoveRouter:
                 return target_dir
             self._log(f"Geplantes Ziel ist ungültig: {Path(path).name} -> {target_dir}", "warn")
             return ""
-        elif planned_entry is not None:
+        elif planned_entry is not None and not (
+            isinstance(planned_entry, dict) and (planned_entry.get("job_origin") or planned_entry.get("schedule_run_id"))
+        ):
             self._log(f"Geplantes Ziel ist unlesbar: {Path(path).name}", "warn")
             return ""
 

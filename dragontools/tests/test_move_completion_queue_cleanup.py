@@ -277,3 +277,69 @@ def test_move_only_uses_pending_encoded_file_instead_of_original(qtbot, monkeypa
     preflight.start_move.assert_called_once_with([ready], None)
     assert state.run_results[original]["output_path"] == ready
     assert state.fertig == {ready}
+
+
+@pytest.mark.parametrize(("selection", "accepted"), [((0,), True), ((0, 1), True), ((0, 1), False)])
+def test_context_move_only_limits_preflight_and_preserves_other_queue_entries(
+    qtbot, monkeypatch, tmp_path, selection, accepted,
+):
+    from PyQt6.QtWidgets import QDialog
+    from dragontools.gui import preflight_dialog
+
+    owner, state, ui, _logs, _popups = _owner(qtbot, monkeypatch)
+    ui.total_lbl = QLabel(owner)
+    files = [str(tmp_path / name) for name in ("first.mkv", "second.mkv", "remaining.mkv")]
+    for path in files:
+        ui.file_list.add_path(path)
+    remaining = files[-1]
+    target = str(tmp_path / "library")
+    state.planned_targets[remaining] = str(tmp_path / "other library")
+    state.file_overrides[remaining] = {"processing_mode": "strip_only"}
+    state.run_results[remaining] = {"output_path": remaining, "status": "ok"}
+    state.fertig.add(remaining)
+    selected = [files[index] for index in selection]
+    preflight = SimpleNamespace(start_move=Mock(return_value=True))
+
+    def dialog(selected_files, **_kwargs):
+        assert selected_files == selected
+        return SimpleNamespace(
+            setWindowTitle=lambda _title: None,
+            exec=lambda: QDialog.DialogCode.Accepted if accepted else QDialog.DialogCode.Rejected,
+            get_planned_targets=lambda: dict.fromkeys(selected, target),
+            should_save_report=lambda: False,
+        )
+
+    monkeypatch.setattr(preflight_dialog, "PreFlightDialog", dialog)
+    coordinator = ConversionStartCoordinator(
+        state=state, ui=ui, log=owner._log, collect_encoder_options=Mock(), get_target_paths=lambda: {"film": target},
+        refresh_queue=Mock(), set_start_enabled=Mock(), set_queue_edit=Mock(), preflight=preflight,
+        worker_factory=None, lifecycle=SimpleNamespace(active_worker=lambda: None),
+        progress_presenter=SimpleNamespace(reset=state.reset_for_run), qt_parent=owner,
+    )
+    coordinator.start_move_only(tuple(reversed(selected)))
+    assert ui.file_list.get_paths() == files
+    assert state.planned_targets[remaining] == str(tmp_path / "other library")
+    assert state.file_overrides[remaining] == {"processing_mode": "strip_only"}
+    assert state.run_results[remaining]["output_path"] == remaining
+    if accepted:
+        preflight.start_move.assert_called_once_with(
+            selected, None, keep_move_queue=True, move_context={"target_paths": {"film": target}},
+        )
+        assert state.fertig == {*selected, remaining}
+    else:
+        preflight.start_move.assert_not_called()
+        assert state.fertig == {remaining}
+        assert not state.start_reserved
+
+
+def test_selective_move_journal_handoff_keeps_remaining_sources(tmp_path):
+    from dragontools.core.move_journal import MoveJournal, build_move_resume_plan
+    from dragontools.core.move_journal_storage import read_move_journal_path, transfer_selected_move_entries
+
+    files = [str(tmp_path / f"{index}.mkv") for index in range(3)]
+    old = MoveJournal.start(files=files, root=tmp_path)
+    transfer_selected_move_entries(old.path, files[:2])
+    data = read_move_journal_path(old.path)
+    assert build_move_resume_plan(data)["files"] == files[2:]
+    transfer_selected_move_entries(old.path, files[2:])
+    assert read_move_journal_path(old.path) is None

@@ -397,11 +397,15 @@ def test_profile_quality_policy_uses_same_bounds_as_global_settings(qtbot, value
 
 def test_profile_quality_time_limit_reaches_worker_and_reloads(qtbot):
     controller = _encoder(qtbot)
-    controller.apply_profile_to_ui({"codec": "h265", "encoder_options": {"quality_target_time_limit_s": 75}})
-    assert controller.collect_enc_opts()["quality_target_time_limit_s"] == 75
+    options = {"quality_target_time_limit_s": 75, "quality_target_min_sample_vmaf": 91.5,
+               "output_size_target_mib": 700, "video_peak_kbps": 6000, "video_buffer_kbit": 8000, "av1_film_grain": 8}
+    controller.apply_profile_to_ui({"codec": "h265", "encoder_options": options})
+    stored = controller.collect_enc_opts()
+    assert {key: stored[key] for key in options} == options
     reloaded = _encoder(qtbot, settings=controller._settings)
     reloaded.load_encoder_settings()
-    assert reloaded.collect_enc_opts()["quality_target_time_limit_s"] == 75
+    stored = reloaded.collect_enc_opts()
+    assert {key: stored[key] for key in options} == options
 
 
 @pytest.mark.parametrize('kind', ['series', 'movie'])

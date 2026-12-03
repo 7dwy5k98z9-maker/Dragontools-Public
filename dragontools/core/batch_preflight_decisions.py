@@ -4,14 +4,17 @@ from pathlib import Path
 from typing import Any
 
 from .batch_preflight_formatting import _bitrate_label, _channel_label, _stream_list_label, _text, _value
+from .rules_preview_common import preview_uses_strip_only
 
 OLD_CONTAINER_EXTENSIONS = {
     ".avi", ".divx", ".flv", ".m2ts", ".mpeg", ".mpg", ".mts", ".ogm", ".ts", ".vob", ".wmv",
 }
 
 def _pipeline_reason(preview: dict[str, Any]) -> str:
-    pipeline = str(_value(preview.get("pipeline") or "standard")).lower()
     container = _text(preview.get("target_container"), "?")
+    if preview_uses_strip_only(preview):
+        return f"Strip-Only: Video-Stream-Copy nach .{container}. Audio und Untertitel folgen den Regeln."
+    pipeline = str(_value(preview.get("pipeline") or "standard")).lower()
     source_codec = _text(preview.get("source_codec"), "?").upper()
     labels = {
         "dv": f"Pipeline: Dolby Vision wird erhalten; deshalb Sonderpfad DV -> .{container}.",
@@ -41,7 +44,9 @@ def _append_hdr_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
     if preview.get("sdr_hdr_requested"):
         backend = _text(preview.get("sdr_hdr_backend"), "ffmpeg")
         reason = _text(preview.get("sdr_hdr_reason"), "")
-        if preview.get("sdr_hdr_applied"):
+        if preview_uses_strip_only(preview):
+            reasons.append(f"SDR→HDR: {reason}")
+        elif preview.get("sdr_hdr_applied"):
             reasons.append(f"SDR→HDR: {backend} wird angewendet. {reason}".strip())
         elif preview.get("sdr_hdr_capability_known"):
             reasons.append(f"SDR→HDR: angefordert, aber nicht anwendbar. {reason}".strip())
@@ -78,15 +83,16 @@ def _append_audio_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
             bitrate = _bitrate_label(entry.get("source_bitrate"))
             suffix = f", {bitrate}" if bitrate else ""
             reasons.append(f"{prefix}: {source}{suffix} wird kopiert.")
-            continue
-        bitrate = _bitrate_label(entry.get("target_bitrate"))
-        suffix = f" {bitrate}" if bitrate else ""
-        target = (
-            f"{_text(entry.get('target_codec'), '?').upper()} "
-            f"{_channel_label(entry.get('target_channels'))}{suffix}"
-        )
-        extra = " als zusätzlicher Stereo-Downmix" if entry.get("is_extra_stereo") else ""
-        reasons.append(f"{prefix}: {source} wird zu {target} konvertiert{extra}.")
+        else:
+            bitrate = _bitrate_label(entry.get("target_bitrate"))
+            suffix = f" {bitrate}" if bitrate else ""
+            target = (
+                f"{_text(entry.get('target_codec'), '?').upper()} "
+                f"{_channel_label(entry.get('target_channels'))}{suffix}"
+            )
+            extra = " als zusätzlicher Stereo-Downmix" if entry.get("is_extra_stereo") else ""
+            reasons.append(f"{prefix}: {source} wird zu {target} konvertiert{extra}.")
+        reasons.extend(entry.get("reasons") or ())
     remaining_audio = len(selected_audio) - 4
     if remaining_audio > 0:
         reasons.append(f"Audio: +{remaining_audio} weitere ausgewählte Spur(en).")
@@ -137,11 +143,6 @@ def _append_subtitle_reasons(reasons: list[str], preview: dict[str, Any]) -> Non
 
 
 def _append_file_override_reasons(reasons: list[str], overrides: dict[str, Any]) -> None:
-    if overrides.get("processing_mode") == "strip_only":
-        reasons.append(
-            "Override: Diese Datei nutzt Strip-Only; Video wird per Stream-Copy "
-            "übernommen, Audio und Untertitel folgen den Strip-Only-Regeln."
-        )
     profile = overrides.get("encoder_profile")
     if isinstance(profile, dict):
         label = _text(profile.get("label") or profile.get("key"), "")
@@ -170,7 +171,9 @@ def _append_output_reasons(
 def _decision_reasons(preview: dict[str, Any], fs_info: dict[str, Any] | None = None) -> list[str]:
     reasons = [_pipeline_reason(preview)]
     overrides = dict(preview.get("overrides") or {})
-    _append_encoder_override_reason(reasons, overrides)
+    if not preview_uses_strip_only(preview):
+        _append_encoder_override_reason(reasons, overrides)
+    reasons.extend(preview.get("video_rate_details") or ())
     _append_hdr_reasons(reasons, preview)
     _append_audio_reasons(reasons, preview)
     _append_subtitle_reasons(reasons, preview)
@@ -217,6 +220,8 @@ def _warnings_for(path: str, preview: dict[str, Any]) -> tuple[list[str], bool]:
 
     warnings.extend(str(w) for w in preview.get("analysis_warnings") or [] if w)
     warnings.extend(str(w) for w in preview.get("capability_warnings") or [] if w)
+    if error := preview.get("video_rate_error"):
+        warnings.append(str(error))
     overrides = dict(preview.get("overrides") or {})
     warnings.extend(str(w) for w in overrides.get("_warnings") or [] if w)
 
@@ -256,8 +261,7 @@ def _warnings_for(path: str, preview: dict[str, Any]) -> tuple[list[str], bool]:
 
 
 def _strip_only_warnings(preview: dict[str, Any]) -> list[str]:
-    overrides = dict(preview.get("overrides") or {})
-    if overrides.get("processing_mode") != "strip_only":
+    if not preview_uses_strip_only(preview):
         return []
 
     warnings: list[str] = []
@@ -280,10 +284,10 @@ def _strip_only_warnings(preview: dict[str, Any]) -> list[str]:
             "Strip-Only + MP4: interne Untertitel sind je nach Format nicht MP4-kompatibel "
             "(z. B. PGS/ASS/VobSub). Bei Fehlern MKV oder externe Untertitel nutzen."
         )
-    if subs.get("burn_in"):
+    if subs.get("burn_in_skipped") or subs.get("burn_in"):
         warnings.append(
-            "Strip-Only: Burn-In ist nicht möglich; ein gewählter Forced-Untertitel "
-            "wird als Untertitelspur übernommen."
+            "Strip-Only: Burn-In ist nicht möglich. Die ausgewählte Spur wird "
+            "gemäß Ausgabecontainer und Untertitelregeln behandelt."
         )
 
     return warnings

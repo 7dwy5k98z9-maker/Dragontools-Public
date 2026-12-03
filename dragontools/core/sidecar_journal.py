@@ -73,8 +73,12 @@ class SidecarJournal:
         rows = [dict(row) for row in records]
         validate_records(rows)
         for row in rows:
-            row.setdefault('new_receipt', path_receipt(row['source']) if Path(row['source']).exists() else None)
-            row.setdefault('old_receipt', path_receipt(row['destination']) if row.get('backup') and Path(row['destination']).exists() else None)
+            if "new_receipt" not in row:
+                row["new_receipt"] = path_receipt(row["source"]) if Path(row["source"]).exists() else None
+            if "old_receipt" not in row:
+                row["old_receipt"] = path_receipt(row["destination"]) if (
+                    row.get("backup") and Path(row["destination"]).exists()
+                ) else None
         candidate = Path(video_destination) if video_committed else Path(video_staging)
         data = {
             'video_receipt': path_receipt(candidate) if not rename_only and candidate.exists() else None,

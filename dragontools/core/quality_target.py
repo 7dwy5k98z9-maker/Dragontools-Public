@@ -17,6 +17,7 @@ class QualityTargetConfig:
     min_quality: int = 18
     max_quality: int = 30
     time_limit_s: int = DEFAULT_QUALITY_TARGET_TIME_LIMIT_S
+    min_sample_vmaf: float = 0.0
 
     @classmethod
     def from_encoder_options(cls, options: dict | None) -> "QualityTargetConfig":
@@ -34,6 +35,7 @@ class QualityTargetConfig:
             max_quality=maximum,
             time_limit_s=max(0, min(MAX_QUALITY_TARGET_TIME_LIMIT_S, _safe_int(
                 data.get("quality_target_time_limit_s"), DEFAULT_QUALITY_TARGET_TIME_LIMIT_S))),
+            min_sample_vmaf=max(0.0, min(100.0, _finite_option(data.get("quality_target_min_sample_vmaf"), 0.0))),
         )
 
 
@@ -42,6 +44,23 @@ class QualityTargetEvaluation:
     quality: int
     average_vmaf: float
     segment_scores: tuple[float, ...] = ()
+    complete: bool = True
+
+
+def staged_quality_evaluation(quality, config, segments, measure) -> QualityTargetEvaluation | None:
+    """Stop once the floor or even the best possible remaining scores rule a candidate out."""
+    scores = []
+    for index, segment in enumerate(segments, start=1):
+        value = measure(quality, index, segment)
+        if value is None or not math.isfinite(value) or not 0 <= value <= 100:
+            return None
+        scores.append(value)
+        remaining = len(segments) - index
+        upper_bound = math.fsum(scores) / len(segments) + 100.0 * remaining / len(segments)
+        if remaining and (value < config.min_sample_vmaf or upper_bound + 1e-9 < config.target_vmaf):
+            break
+    return QualityTargetEvaluation(quality, math.fsum(scores) / len(scores), tuple(scores),
+                                   complete=len(scores) == len(segments))
 
 
 def _finite_option(value, default):

@@ -1,16 +1,58 @@
-# Dragon Tools – Patchprotokoll bis Version 9.9.6
+# Dragon Tools – Patchprotokoll bis Version 9.9.7
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 9.9.6
+**Zielversion / aktueller Stand:** Dragon Tools 9.9.7
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 01.12.2026
+**Letzte Aktualisierung:** 03.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
 ---
 
+## In Vorbereitung für das nächste Release
+
+- **Paket 9 – Geräteprofile und Release-Review.** Der Regel-/Profil-Simulator unterstützt lokale, bearbeitbare Geräteprofile mit Container-, Codec- und Bildsignal-Auswahl sowie Grenzen für Auflösung, Farbtiefe, Audiokanäle, Bildrate und Video-Durchschnittsbitrate. Fehlende Werte für aktive Grenzwerte werden im Bericht zur Prüfung ausgewiesen.
+- **Release-Review.** Die Wiederaufnahme geplanter Verschiebungen nutzt die öffentliche Schnittstelle des Konverter-Tabs. Die Wiederaufnahme nach einem Neustart wird gemeinsam mit den Geräteprofilen und dem Quellarchiv geprüft.
+- Kurzzeitige Windows-Sperren bei der Übergabe fertig geprüfter Dateien und Ordner werden begrenzt erneut versucht. Ein ausgetauschtes Staging oder ein inzwischen belegtes Ziel bricht die Übergabe ab. Das gilt auch für das Archiv mit HDR10+-Fehlerartefakten. Bei der Wiederherstellung von Einstellungen verwenden die atomaren Schreibvorgänge für Installation und Rücknahme dasselbe Zeitbudget für Wiederholungen.
+- **Paket 10 – Allgemeines Umbenennen.** Der Reiter „Dateien umbenennen“ verarbeitet eine eigene Dateiliste mit Textsuche oder regulären Ausdrücken samt Gruppenverweisen. Die Vorschau zeigt Treffer und Konflikte, die Übernahme läuft im Hintergrund und prüft erneut Quelle und Ziel.
+- **Paket 11 – Qualität, Geschwindigkeit und Speicherplatz.** Die gestufte VMAF-Suche nutzt den optionalen Mindestwert pro Ausschnitt und das bestehende Zeitlimit. Das Dateigrößenziel ermittelt die mittlere Videobitrate aus Laufzeit, geplanten Audiospuren und Containerreserve. CPU und NVENC unterstützen eine einstellbare Video-Spitzenbitrate mit Puffer. Für SVT-AV1 ist Filmkorn-Synthese nach Messung am Kornclip aus Paket 7 zuschaltbar.
+
+## Arbeitsplan nach Paket 11
+
+Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde beginnt bei Paket 1. Jedes Paket hat einen eigenen Prüffall.
+
+### Fehler und Geschwindigkeit
+
+1. **Fällige Verschiebepläne erneut starten (umgesetzt).** Die Wiederaufnahme versucht einen abgelehnten Start oder einen vorübergehend gesperrten Plan frühestens nach 15 Sekunden erneut. Sie liest den gespeicherten Plan dabei neu und prüft Quellen und Ziele erneut. Zielkonflikte und geänderte Dateien bleiben zur manuellen Prüfung stehen. Geprüft sind alle drei Verschiebezeitpunkte und ein abgelehnter erster Start mit genau einem anschließenden Dateitransfer. Die laufwerksübergreifende Prüfung der Hauptdatei verwendet weiterhin den Bytevergleich vor der Quelllöschung.
+2. **Strip-Only im Simulator korrekt abbilden (umgesetzt).** Medieninfo, Regel-/Profil-Simulator und Warteschlange berücksichtigen den globalen Schalter und Strip-Only pro Datei. Die Vorschau zeigt Video-Kopie mit Quellauflösung und passendem Ausgabepfad. Video-Spitzenbitrate, Skalierung, Auto-Crop und Untertitel-Burn-in werden für Video-Kopie übersprungen. Die Untertitelspur bleibt gemäß Ausgabecontainer und Untertitelregeln vorgesehen. Beide Schalter und der normale Encode-Modus sind geprüft.
+3. **Batch-Simulator im Hintergrund ausführen (umgesetzt).** Einzel- und Stapelprüfung verwenden einen Worker mit Fortschrittsanzeige und Abbruch. Die Prüfung verwendet Dateiliste und Regeln vom Startzeitpunkt und zeigt ihre Ergebnisse in Listenreihenfolge. Mit 100 synthetischen Einträgen, einer absichtlich langsamen Analyse und Abbruch während der Analyse geprüft.
+4. **Audioplanung und Paketstichproben wiederverwenden (umgesetzt).** Simulator und Konverter teilen erfolgreiche Paketstichproben anhand von Quelle, Werkzeug und Messintervallen. Die Vorschau nutzt einen Audioplan für Anzeige und Größenziel. Der Encode-Workflow reicht seinen Audioplan an Größenziel, FFmpeg-Argumente und Medienprüfung weiter. Geprüft sind ein gemeinsamer Werkzeugstart, parallele Abfragen, Änderungen an Quelle oder Werkzeug sowie DTS neben einer passenden E-AC-3-Kopierspur.
+5. **Renamer-Latenz messen und den größten Engpass angehen (umgesetzt).** Der Film-/Serien-Renamer verwendet die vorhandenen Sidecar-Nachweise und schreibt das Wiederherstellungsjournal vor der ersten Änderung einmal dauerhaft. Lokaler Benchmark mit simulierten Providern und je zwei Sidecars pro Film. Die Übernahme sank bei 100 Dateien von 9,17 auf 7,34 s, bei 500 von 47,83 auf 39,77 s. Bei 500 Dateien nach der Änderung dauerten der Ordnerscan 0,02 s, die Metadatensuche 9,40 s mit kaltem und 1,95 s mit warmem Cache sowie die Dateiprüfung 0,08 s. Der allgemeine Renamer brauchte für 500 Dateien rund 0,12–0,14 s für die Vorschau und 1,60 s für die Übernahme. Die Provider-Abfragen wurden anhand von Filmtiteln simuliert. Ein Test-Netzlaufwerk war nicht verfügbar.
+
+### Qualität, Geschwindigkeit und Speicherplatz
+
+6. **Größenziel messen und im Speichercheck berücksichtigen (umgesetzt).** Der Qualitätstester vergleicht Ziel- und Ist-Videobitrate, Clipgröße, Encodezeit und VMAF. CPU und NVENC können die Videobitrate aus dem Dateigrößenziel für die vollständige Quelle und den MKV-Audioregeln berechnen. Der Preflight schätzt den Platzbedarf pro Laufwerk anhand des Größenziels und einer Reserve für Sidecars und temporäre Dateien. Die Abweichung hängt vom Bildinhalt ab. Bei zwei synthetischen H.264-SDR-Clips über sechs Sekunden ergaben die Ziele 1 und 2 MiB bei Bewegung 0,91 und 1,57 MiB sowie beim Kornclip 1,14 und 2,53 MiB. Ein optionaler Mehrpassmodus ist für strengere Größenlimits prüfenswert. Für eine Empfehlung wären Messungen mit längeren Dateien nötig.
+
+### Fehlende Funktionen
+
+7. **Regelsätze im allgemeinen Renamer speichern (umgesetzt).** Text und Regex lassen sich mit Ersetzung und Groß-/Kleinschreibung als benannte Regelsätze speichern und wieder auswählen. Das Einstellungsbackup nimmt die Regelsätze mit. Wiederöffnen des Reiters und Wiederherstellen eines Backups sind geprüft.
+8. **Umbenennungen sicher rückgängig machen (umgesetzt).** Der allgemeine Renamer protokolliert tatsächlich erfolgte Umbenennungen pro Stapel. „Rücknahme …“ zeigt vorher aktuelle und ursprüngliche Namen nebeneinander. Dateinachweise und Zielkonflikte werden vor der Rücknahme geprüft. Geänderte Dateien und belegte ursprüngliche Namen bleiben im Verlauf zur Prüfung. Rücknahme, Teilabbruch und erneutes Laden des Verlaufs sind geprüft.
+9. **Geplante Ausgabe gegen ein Geräteprofil prüfen (umgesetzt).** Der Simulator zeigt Quelle und erwartete Ausgabe in getrennten Spalten und im Bericht. Eigene Profile können konkrete Container-/Codec-Paare zulassen. Fehlende Angaben für einen aktiven Grenzwert ergeben „Manuell prüfen“. Mit MKV/AV1 und MP4/H.264 sowie fehlender Ausgabebitrate geprüft.
+
+### Release und Veröffentlichung
+
+10. **„Nur verschieben“ im Kontextmenü und Release vorbereiten (umgesetzt).** In der Konverter-Warteschlange übernimmt das Kontextmenü die markierten Dateien mit Zielvorschau und Konfliktbehandlung. Einzel- und Mehrfachauswahl, Abbruch und Erhalt der übrigen Warteschlange sind geprüft. Word-Handbuch, PDF, Changelog, HTML-Hilfe und „Über“ zeigen Version 9.9.7. Auf Windows liefen der Gesamttest mit 6.033 bestandenen und 16 übersprungenen Tests, die beiden Nachprüfungen für den fertigen Dokumentationsstand und 24 native DV/HDR-Prüfungen einschließlich der Generator-EXE. Konvertieren, Remux, Umbenennen und Wiederaufnahme geplanter Verschiebungen sind mit Testdateien geprüft.
+11. **Main, Public und Releases veröffentlichen (mittel).** Den geprüften Main-Stand als Basis verwenden, den Public-Arbeitsordner anonymisiert abgleichen und die neue Version im Releases-Arbeitsordner unter `artifacts` ergänzen. Die drei Git-Projekte jeweils committen und auf ihre vorgesehenen Remotes pushen. Abnahme mit Versionsabgleich, Datenschutzprüfung für Public und die Release-Artefakte sowie Kontrolle der veröffentlichten Git-Stände.
+
 ## Umgesetzte Patches
+
+### Version 9.9.7 – 03.12.2026
+
+- **Verschieben.** Ein vorübergehend abgelehnter Start eines gespeicherten Plans wird automatisch erneut versucht. Per Rechtsklick lässt sich eine einzelne Datei oder die markierte Auswahl mit Zielvorschau verschieben.
+- **Vorschau und Geräte.** Der Stapel-Simulator läuft im Hintergrund und lässt sich abbrechen. Strip-Only wird mit wirksamer Bildauflösung und Kopierpfad angezeigt. Geräteprofile prüfen auch die geplante Ausgabe und können Container-/Codec-Paare vorgeben.
+- **Audio und Qualitätsmessung.** Simulator und Konverter teilen gültige Audiobitraten-Stichproben. Größe, Bitrate, Encodezeit und VMAF lassen sich im Qualitätstester vergleichen. Die Speicherprüfung berücksichtigt das Größenziel samt Reserve.
+- **Umbenennen.** Der allgemeine Renamer bietet speicherbare Text- und Regex-Regeln mit Backup sowie eine sichere Rücknahme mit Vorschau. Die Übernahme mehrerer Filme und Serien mit Sidecars schreibt das Wiederherstellungsjournal einmal pro Dateigruppe.
 
 ### Version 9.9.6 - 01.12.2026
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 from PyQt6.QtCore import QTimer
 
 from .conversion_move_schedule import ConversionMoveSchedule, MoveTiming, next_move_time
+from .conversion_scheduled_storage import change_scheduled_output, scheduled_run_context
 from .conversion_result_file_events import ConversionResultFileEventsMixin
 from .conversion_result_finish import ConversionResultFinishMixin
 from .conversion_run_finalizer import ConversionRunFinalizerMixin
@@ -40,6 +41,7 @@ class ConversionResultService(
         requeue_files: Callable[[list[str]], None] | None = None,
         notifications=None,
         start_incremental_move: Callable[[list[str]], bool] | None = None,
+        get_target_paths: Callable | None = None,
     ) -> None:
         self._state = state
         self._ui = ui
@@ -54,6 +56,7 @@ class ConversionResultService(
         self._requeue_files = requeue_files
         self._notifications = notifications
         self._start_incremental_move = start_incremental_move
+        self._get_target_paths = get_target_paths
         self._move_schedule: ConversionMoveSchedule | None = None
         self._move_timer = None
         self._finish_waiting_for_move = False
@@ -92,6 +95,10 @@ class ConversionResultService(
                 deadline = next_move_time(datetime.now(), selected_time)
                 self._move_timer.start()
         self._move_schedule = ConversionMoveSchedule(timing, deadline)
+        if self._get_target_paths is not None:
+            self._state.scheduled_move_run = scheduled_run_context(
+                self._state, self._move_schedule, self._get_target_paths,
+            )
 
     def end_move_schedule(self) -> None:
         if self._move_timer is not None:
@@ -139,6 +146,7 @@ class ConversionResultService(
             return False
         self._log("⏹ Geplantes Verschieben abgebrochen. Fertige Dateien bleiben in der Warteschlange.", "warn")
         self._state.watch_intake_blocked = True
+        change_scheduled_output(self._state, self._log, cancel=True)
         self.end_move_schedule()
         self._finalize_without_move(self._state.thread, keep_move_queue=True)
         return True

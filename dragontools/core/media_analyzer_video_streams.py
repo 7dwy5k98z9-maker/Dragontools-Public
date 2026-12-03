@@ -21,7 +21,7 @@ from .media_metadata import (
 )
 from .media_track_pairing import pair_media_tracks
 from .models import VideoStream
-from .media_analyzer_io import _ffmpeg_stream_index, _mi_bitrate, _warn_untrusted_stream_index
+from .media_analyzer_io import _ffmpeg_stream_index, _warn_untrusted_stream_index
 from .type_utils import _safe_int
 
 _log = logging.getLogger(__name__)
@@ -47,11 +47,10 @@ def _first_positive_int(*values: object | None) -> int:
 
 
 def _video_bitrate(mi_track: dict, fp_stream: dict, duration_s: float | None) -> int | None:
-    fp_reported = _safe_int(fp_stream.get("bit_rate"), None)
-    mi_reported = _mi_bitrate(mi_track)
-    reported = next(
-        (value for value in (fp_reported, mi_reported) if value is not None and value > 0),
-        None,
+    raw_tags = fp_stream.get("tags")
+    tags = raw_tags if isinstance(raw_tags, dict) else {}
+    reported = _first_positive_int(
+        fp_stream.get("bit_rate"), mi_track.get("BitRate"), tags.get("BPS"), tags.get("bps"),
     )
     stream_size = _safe_int(mi_track.get("StreamSize"), 0)
     derived = (
@@ -63,7 +62,7 @@ def _video_bitrate(mi_track: dict, fp_stream: dict, duration_s: float | None) ->
     # winzigen Videowert übernimmt. Streamgroesse/Dauer ist hier belastbarer.
     if derived and (not reported or reported < 10_000):
         return derived
-    return reported
+    return reported or None
 
 
 def _hdr_state(

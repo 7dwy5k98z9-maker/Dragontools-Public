@@ -249,6 +249,47 @@ def test_path_swap_no_replace_refuses_late_directory_collision(tmp_path):
     assert not backup.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory rename retry")
+@pytest.mark.parametrize("concurrent_change", ["none", "destination", "staging"])
+def test_directory_publish_retries_a_transient_windows_lock(tmp_path, monkeypatch, concurrent_change):
+    from dragontools.core import move_transaction, windows_file_retry
+
+    staging = tmp_path / "staging"
+    target = tmp_path / "target"
+    staging.mkdir()
+    (staging / "owned.txt").write_text("prepared", encoding="utf-8")
+    rename = os.rename
+    attempts = []
+    monkeypatch.setattr(windows_file_retry.time, "sleep", lambda _delay: None)
+
+    def locked_once(source, destination):
+        attempts.append((source, destination))
+        if len(attempts) > 1:
+            return rename(source, destination)
+        if concurrent_change == "destination":
+            target.mkdir()
+            (target / "other.txt").write_text("keep", encoding="utf-8")
+        elif concurrent_change == "staging":
+            rename(staging, tmp_path / "original")
+            staging.mkdir()
+        raise PermissionError(errno.EACCES, "sharing violation", source, 32)
+
+    monkeypatch.setattr(move_transaction.os, "rename", locked_once)
+    if concurrent_change == "destination":
+        with pytest.raises(FileExistsError):
+            move_transaction.publish_staged_no_replace(staging, target)
+        assert (target / "other.txt").read_text(encoding="utf-8") == "keep"
+    elif concurrent_change == "staging":
+        with pytest.raises(OSError, match="ausgetauscht"):
+            move_transaction.publish_staged_no_replace(staging, target)
+        assert not target.exists()
+        assert (tmp_path / "original" / "owned.txt").is_file()
+    else:
+        move_transaction.publish_staged_no_replace(staging, target)
+        assert len(attempts) == 2
+        assert (target / "owned.txt").read_text(encoding="utf-8") == "prepared"
+
+
 def test_direct_resume_of_hardlink_alias_removes_stale_source_name(tmp_path):
     source = tmp_path / "source.mkv"
     target_dir = tmp_path / "target"

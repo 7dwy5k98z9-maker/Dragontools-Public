@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 from ..core.codec_utils import normalize_target_codec, value_or_default
 from ..core.encoder_profile_override import scoped_encoder_options
 from ..core.type_utils import _safe_bool, _safe_float, _safe_int
+from ..core.video_rate_control import MAX_OUTPUT_SIZE_MIB
 from .ui_helpers import install_persistent_window_geometry
 
 class _QualityRunDialog(QDialog):
@@ -87,6 +88,15 @@ class _QualityRunDialog(QDialog):
         self.extra_edit = QLineEdit()
         self.extra_edit.setPlaceholderText("optional, z. B. -film-grain 8")
         grid.addWidget(self.extra_edit, 4, 1, 1, 3)
+        grid.addWidget(QLabel("Dateigrößenziel"), 5, 0)
+        self.size_target = self._spin(0, MAX_OUTPUT_SIZE_MIB, 0)
+        self.size_target.setSpecialValueText("Aus")
+        self.size_target.setSuffix(" MiB")
+        self.size_target.setToolTip(
+            "Die Zielgröße gilt für die ganze Quelle mit den aktuellen Audioregeln in MKV. "
+            "Der Testclip encodiert nur Video mit der daraus berechneten Bitrate."
+        )
+        grid.addWidget(self.size_target, 5, 1)
         root.addWidget(base)
 
         adv = QGroupBox("Encoder-Optionen")
@@ -148,6 +158,7 @@ class _QualityRunDialog(QDialog):
 
         self.codec_combo.currentIndexChanged.connect(lambda _idx: self._refresh_for_codec_encoder())
         self.encoder_combo.currentIndexChanged.connect(lambda _idx: self._refresh_for_codec_encoder())
+        self.size_target.valueChanged.connect(self._refresh_rate_mode)
 
     @staticmethod
     def _spin(minimum: int, maximum: int, value: int) -> QSpinBox:
@@ -210,6 +221,7 @@ class _QualityRunDialog(QDialog):
         self._set_combo_data(self.scale_combo, str(initial.get("scale") or "original").lower())
 
         opts = dict(initial.get("encoder_options") or {})
+        self.size_target.setValue(_safe_int(opts.get("output_size_target_mib"), 0))
         active_encoder = str(initial.get("encoder") or opts.get("encoder") or "cpu").lower()
         cpu_opts = scoped_encoder_options(
             opts, active_encoder=active_encoder, target_encoder="cpu"
@@ -273,6 +285,12 @@ class _QualityRunDialog(QDialog):
             enabled = key == encoder and not (encoder == "cpu" and codec != "h265")
             for widget in widgets:
                 widget.setEnabled(enabled)
+        self._refresh_rate_mode()
+
+    def _refresh_rate_mode(self) -> None:
+        supported = self.encoder_combo.currentData() in {"cpu", "nvenc"}
+        self.size_target.setEnabled(supported)
+        self.quality_spin.setEnabled(not (supported and self.size_target.value()))
 
     def values(self) -> dict:
         codec = str(self.codec_combo.currentData() or "h265")
@@ -307,6 +325,8 @@ class _QualityRunDialog(QDialog):
             opts.update({"q": quality, "lookahead_depth": self.qsv_lookahead.value()})
         elif encoder == "amf":
             opts.update({"qp": quality, "quality": preset})
+        if self.size_target.isEnabled() and self.size_target.value():
+            opts["output_size_target_mib"] = self.size_target.value()
         return {
             "name": self.name_edit.text().strip() or "Testlauf",
             "codec": codec,

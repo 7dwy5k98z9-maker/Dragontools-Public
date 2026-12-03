@@ -78,6 +78,7 @@ def _track_role(stream: AudioStream) -> tuple[bool, bool, bool]:
 
 def _prefer_equivalent_copies(
     ranked: list[AudioStream], output: Callable[[AudioStream], AudioOutput],
+    limit: int, selection_notes: dict[int, str] | None,
 ) -> list[AudioStream]:
     if len(ranked) < 2:
         return ranked
@@ -93,14 +94,63 @@ def _prefer_equivalent_copies(
             copies.setdefault((layouts[stream.index], codec, channels, bitrate), stream)
 
     ordered = []
+    replacements = {}
     for stream in ranked:
         transcode, codec, channels, bitrate = outputs[stream.index]
         if transcode:
             copy = copies.get((layouts[stream.index], codec, channels, bitrate))
             if copy is not None:
                 ordered.append(copy)
+                if selection_notes is not None:
+                    replacements[stream.index] = copy.index
         ordered.append(stream)
-    return _dedupe_audio_streams(ordered)
+    preferred = _dedupe_audio_streams(ordered)
+    if selection_notes is not None:
+        selected = {stream.index for stream in preferred[:limit]}
+        for stream in ranked[:limit]:
+            index = stream.index
+            copy_index = replacements.get(index)
+            if index not in selected and copy_index in selected:
+                selection_notes.setdefault(copy_index, (
+                    f"Die vorhandene Spur erreicht das gleiche Audioziel wie Stream {index} "
+                    "und spart dessen Konvertierung."
+                ))
+        for stream in preferred[:limit]:
+            if outputs[stream.index][0]:
+                reason = _copy_alternative_note(stream, ranked, selected, outputs, layouts)
+                if reason:
+                    selection_notes[stream.index] = reason
+    return preferred
+
+
+def _copy_alternative_note(stream, ranked, selected, outputs, layouts) -> str:
+    _, codec, channels, bitrate = outputs[stream.index]
+    source_channels, layout, role = layouts[stream.index]
+    for candidate in ranked:
+        if candidate.index in selected:
+            continue
+        transcode, other_codec, other_channels, other_bitrate = outputs[candidate.index]
+        if transcode or (other_codec, other_channels) != (codec, channels):
+            continue
+        other_source_channels, other_layout, other_role = layouts[candidate.index]
+        if (other_source_channels, other_role) != (source_channels, role):
+            continue
+        reason = _copy_mismatch(layout, other_layout, bitrate, other_bitrate)
+        if reason:
+            return f"Stream {candidate.index} kommt als Ersatz nicht infrage. {reason}"
+    return ""
+
+
+def _copy_mismatch(layout: str, other_layout: str, bitrate: int, other_bitrate: int) -> str:
+    if layout != other_layout:
+        if not layout or not other_layout:
+            return "Bei einer der beiden Spuren fehlt die Kanalbelegung."
+        return f"Die Kanalbelegungen unterscheiden sich ({layout} und {other_layout})."
+    if other_bitrate <= 0:
+        return "Die Bitrate der vorhandenen Spur ist unbekannt."
+    if bitrate != other_bitrate:
+        return f"Die vorhandene Spur hat {other_bitrate / 1000:g} statt {bitrate / 1000:g} kbit/s."
+    return ""
 
 
 def _dedupe_audio_streams(streams: list[AudioStream]) -> list[AudioStream]:
@@ -146,6 +196,7 @@ def choose_audio_streams(
     rules: dict | None = None,
     *,
     output: Callable[[AudioStream], AudioOutput] | None = None,
+    selection_notes: dict[int, str] | None = None,
 ) -> list[AudioStream]:
     """
     Wählt Audio-Spuren nach der klickbaren Sprach-Priorität aus.
@@ -192,7 +243,7 @@ def choose_audio_streams(
         limit = None if tracks_per_language == 0 else tracks_per_language
         ranked = _sort_audio_candidates(matches)
         if output is not None and limit is not None and len(ranked) > limit:
-            ranked = _prefer_equivalent_copies(ranked, output)
+            ranked = _prefer_equivalent_copies(ranked, output, limit, selection_notes)
         for stream in ranked[:limit]:
             _add(stream)
 

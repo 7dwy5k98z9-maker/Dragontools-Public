@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("PyQt6")
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QLabel, QTableWidget
 
 from dragontools.core.path_syntax import path_compare_key
@@ -67,6 +68,26 @@ def test_known_path_keys_normalizes_windows_slash_variants(qtbot):
     keys = controller.known_path_keys()
 
     assert path_compare_key("C:/Media/Anime/Folge.mkv") in keys
+    assert controller.find_row_by_path("placeholder.mkv") is None
+
+
+def test_path_index_tracks_sorted_removed_and_readded_rows(tmp_path, qtbot):
+    controller = _controller(qtbot)
+    first, second = tmp_path / "A.mkv", tmp_path / "B.mkv"
+    controller.add_rows([second, first])
+    controller.table.sortItems(controller.columns.SOURCE, Qt.SortOrder.AscendingOrder)
+    assert controller.find_row_by_path(first) == 0
+    assert controller.find_row_by_path(second) == 1
+
+    controller.table.removeRow(0)
+    assert controller.find_row_by_path(second) == 0
+    assert path_compare_key(first) not in controller.known_path_keys()
+    assert controller.add_row(first) == 1
+    assert controller.find_row_by_path(first) == 1
+
+    controller.table.setRowCount(0)
+    assert controller.known_path_keys() == set()
+    assert controller.find_row_by_path(second) is None
 
 
 def test_actions_controller_does_not_add_same_file_twice(tmp_path, qtbot):
@@ -79,6 +100,7 @@ def test_actions_controller_does_not_add_same_file_twice(tmp_path, qtbot):
     actions = MovieRenamerActionController(None, view, controller, resolver)
 
     actions.add_paths([str(source), str(source)])
+    qtbot.waitUntil(lambda: not actions.intake.busy)
 
     assert controller.table.rowCount() == 1
     assert resolver.calls == 1

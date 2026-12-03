@@ -116,6 +116,16 @@ class ConvertWidgetQueueTargetActionsMixin:
                     rejected.append(user_path_name(input_path))
                     continue
 
+            scheduled = getattr(self._state, "scheduled_move_run", None)
+            if scheduled and key in getattr(self._state, "fertig", ()) and key not in move_paths:
+                from ..core.scheduled_moves import update_scheduled_target
+
+                try:
+                    update_scheduled_target(scheduled["run_id"], key, target)
+                except (OSError, ValueError, TypeError) as exc:
+                    self._log(f"⚠️ Neues Ziel konnte für den Neustart nicht gespeichert werden: {exc}", "warn")
+                    rejected.append(user_path_name(input_path))
+                    continue
             self._state.planned_targets[key] = target
             self._log(f"📁 Ziel geändert: {user_path_name(input_path)} -> {target}", "info")
         return rejected

@@ -54,6 +54,9 @@ def _companion_resume_context(files, companion_resume_sources, planned_targets, 
                 planned_targets[resume_path] = {"target": str(row.get("target_dir"))}
             entry = planned_targets.get(resume_path)
             entry = dict(entry) if isinstance(entry, dict) else {"target": str(entry or Path(resume_path).parent)}
+            # The video has already moved. Companion recovery is bound to the
+            # committed destination receipt instead of the former source.
+            entry.pop('scheduled_entry', None)
             entry['resume_video_receipt'] = deepcopy(row.get('commit_proof', {}).get('destination'))
             entry['resume_companion_proofs'] = deepcopy(row.get('companion_proofs') or {})
             planned_targets[resume_path] = entry

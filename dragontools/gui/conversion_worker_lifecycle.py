@@ -177,6 +177,8 @@ class ConversionWorkerLifecycle:
         worker.file_progress.connect(current_run(self._result_service.on_file_progress))
         worker.file_result.connect(current_run(self._progress.on_file_result_cleanup))
         worker.file_result.connect(current_run(self._result_service.on_file_result))
+        if hasattr(worker, "worker_event") and hasattr(self._result_service, "on_worker_report"):
+            worker.worker_event.connect(current_run(self._result_service.on_worker_report))
         if hasattr(worker, "encode_stage_complete"):
             worker.encode_stage_complete.connect(current_run(self._progress.on_encode_stage_complete))
         worker.progress.connect(current_run(total_progress_slot))
@@ -306,6 +308,7 @@ class ConversionWorkerLifecycle:
             return False
         self._state.job_journal_current_path = None
         self._state.job_journal_current_paths.clear()
+        self._state.job_report_run_id = self._state.job_journal.data["run_id"]
         return True
 
     def _set_abort_button_default(self) -> None:

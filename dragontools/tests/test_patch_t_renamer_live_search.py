@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 from dragontools.gui.movie_renamer_job_queue import RenamerResolveJobQueue
@@ -58,6 +59,77 @@ def test_cancel_paths_removes_pending_lookup_without_affecting_other_jobs():
     assert queue.cancel_paths(["C:/Media/A.mkv"]) == 1
     assert queue.take(grace_seconds=0)[3] == "b"
     assert queue.take(grace_seconds=0) is None
+
+
+def test_priority_job_pauses_and_requeues_active_background_lookup():
+    automatic = _job("C:/Media/A.mkv", "automatic")
+    manual = _job("C:/Media/B.mkv", "manual")
+    queue = RenamerResolveJobQueue([automatic])
+    assert queue.take(grace_seconds=0) == automatic
+    queue.prepend([manual])
+
+    assert queue.should_pause()
+    assert not queue.complete(automatic)
+    assert queue.take(grace_seconds=0) == manual
+    assert not queue.should_pause()
+    assert queue.complete(manual)
+    assert queue.take(grace_seconds=0) == automatic
+
+
+def test_priority_for_same_path_does_not_restore_superseded_lookup():
+    automatic = _job("C:/Media/A.mkv", "automatic")
+    manual = _job("C:/Media/A.mkv", "manual", 2)
+    queue = RenamerResolveJobQueue([automatic])
+    assert queue.take(grace_seconds=0) == automatic
+    queue.prepend([manual])
+
+    assert not queue.complete(automatic)
+    assert queue.take(grace_seconds=0) == manual
+    assert queue.complete(manual)
+    assert queue.take(grace_seconds=0) is None
+
+
+def test_manual_lookup_interrupts_pending_network_retry(qtbot, monkeypatch):
+    from dragontools.core import online_metadata_retry
+    from dragontools.core.renamer_lookup_scope import RenamerLookup
+    from dragontools.gui import movie_renamer_resolver
+
+    automatic = _job("C:/Media/A.mkv", "automatic")
+    manual = _job("C:/Media/B.mkv", "manual")
+    waiting = Event()
+    wait = RenamerLookup.retry_wait
+    calls = []
+
+    def observe_wait(lookup, delay):
+        waiting.set()
+        wait(lookup, delay)
+
+    def request(path, **_options):
+        def fetch():
+            calls.append(path)
+            if len(calls) == 1:
+                raise online_metadata_retry.RetryableOnlineMetadataError("temporär")
+            return path
+        return online_metadata_retry.retry_online_metadata_call(fetch, provider="TMDB")
+
+    monkeypatch.setattr(online_metadata_retry, "_retry_delay", lambda *_args, **_kwargs: 3.0)
+    monkeypatch.setattr(RenamerLookup, "retry_wait", observe_wait)
+    monkeypatch.setattr(movie_renamer_resolver, "build_rename_proposal", request)
+    monkeypatch.setattr(movie_renamer_resolver, "client_from_config", lambda *_args: object())
+    worker = movie_renamer_resolver.MovieRenameResolveThread([automatic], None)
+    proposals = []
+    worker.proposal_ready.connect(lambda path, _, result: proposals.append((path, result)))
+
+    worker.start()
+    try:
+        qtbot.waitUntil(waiting.is_set, timeout=1000)
+        assert worker.enqueue_priority([manual]) == 1
+        qtbot.waitUntil(lambda: len(proposals) == 2, timeout=1000)
+    finally:
+        worker.requestInterruption()
+        assert worker.wait(5000)
+    assert proposals == [(manual[1], manual[1]), (automatic[1], automatic[1])]
+    assert calls == [automatic[1], manual[1], automatic[1]]
 
 
 def test_newer_manual_request_makes_older_result_stale():

@@ -14,6 +14,7 @@ from .online_metadata_http import request_json
 from .online_metadata_retry import retry_online_metadata_call
 from .online_metadata_types import OnlineMetadataResponseError
 from .online_metadata_identity import provider_id
+from .renamer_lookup_scope import renamer_request_timeout
 from .version import APP_VERSION
 
 
@@ -80,8 +81,9 @@ class TmdbTransportMixin:
         if query:
             url = f"{url}?{query}"
         data = retry_online_metadata_call(
-            lambda: self._http_get(url, headers, TMDB_TIMEOUT_S),
+            lambda: self._http_get(url, headers, renamer_request_timeout(TMDB_TIMEOUT_S)),
             provider="TMDB",
+            request_key=cache_key,
         )
         self._validate_tmdb_payload(endpoint, data)
         write_metadata_cache(

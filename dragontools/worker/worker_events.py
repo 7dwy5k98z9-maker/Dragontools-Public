@@ -16,6 +16,7 @@ class WorkerEvent:
     eta: float | None = None
     output_path: str | None = None
     status: str | None = None
+    report: dict | None = None
 
 
 def progress_event(path: str, percent: int, eta: float | None = None) -> WorkerEvent:
@@ -46,3 +47,7 @@ def result_event(path: str, output_path: str, status: str) -> WorkerEvent:
 
 def log_event(message: str, severity: str = "info", path: str | None = None) -> WorkerEvent:
     return WorkerEvent(type="log", severity=severity, message=message, path=path)
+
+
+def job_report_event(path: str, report: dict) -> WorkerEvent:
+    return WorkerEvent(type="job_report", path=path, report=report)

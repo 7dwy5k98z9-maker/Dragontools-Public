@@ -70,7 +70,10 @@ class ConvertWidgetQueueRemoveMixin:
         return RemoveFileStatus(state)
 
     def _remove_local_entry(self, path: str) -> None:
+        from .conversion_scheduled_storage import change_scheduled_output
+
         state = self.state
+        change_scheduled_output(state, self.log, remove=(path,))
         self.file_list.remove_path(path)
         state.file_overrides.pop(path, None)
         state.planned_targets.pop(path, None)

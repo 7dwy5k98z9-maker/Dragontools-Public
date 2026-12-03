@@ -55,6 +55,90 @@ def test_workflow_effective_strip_only_uses_per_file_override():
     assert svc._effective_strip_only({"processing_mode": "auto"}) is False
 
 
+@pytest.mark.parametrize(
+    ("global_strip_only", "file_mode", "expected_strip_only"),
+    [(False, "auto", False), (True, "auto", True), (False, "strip_only", True)],
+)
+def test_strip_only_preview_matches_converter_mode_and_output(
+    tmp_path, qtbot, monkeypatch, global_strip_only, file_mode, expected_strip_only,
+):
+    from PyQt6.QtWidgets import QCheckBox, QComboBox, QSpinBox
+
+    from dragontools.core import rules_preview
+    from dragontools.core.batch_preflight import build_batch_preflight_rows
+    from dragontools.core.models import AudioStream, MediaInfo, SubtitleStream, VideoStream
+    from dragontools.gui.convert_widget_queue_context_actions import ConvertWidgetQueueContextActionsMixin
+    from dragontools.gui.media_info_text_builder import build_media_info_text
+    from dragontools.worker.workflow_planning_service import WorkflowPlanningService
+
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"synthetic media")
+    path = str(source)
+    override = {
+        "processing_mode": file_mode,
+        "audio_mode": "custom",
+        "audio_tracks": [{"index": 1, "action": "copy"}],
+        "subtitle_mode": "custom",
+        "subtitle_tracks": [{"index": 2, "burn_in": True}],
+    }
+    media = MediaInfo(
+        path, [AudioStream(1, "deu", False, None, "eac3", 6)],
+        [SubtitleStream(2, "deu", True, None, "subrip")],
+        [VideoStream(0, "hevc", 1920, 1080)], duration_s=60,
+    )
+    owner = ConvertWidgetQueueContextActionsMixin()
+    owner.strip_cb, owner.autocrop_cb = QCheckBox(), QCheckBox()
+    owner.scale_combo, owner.preset_combo, owner.crf_spin = QComboBox(), QComboBox(), QSpinBox()
+    for widget in (owner.strip_cb, owner.autocrop_cb, owner.scale_combo, owner.preset_combo, owner.crf_spin):
+        qtbot.addWidget(widget)
+    owner.strip_cb.setChecked(global_strip_only)
+    owner.autocrop_cb.setChecked(True)
+    owner.scale_combo.addItem("720p")
+    owner.preset_combo.addItem("fast")
+    owner.crf_spin.setValue(23)
+    owner.settings = _FakeSettings()
+    owner._state = SimpleNamespace(file_overrides={path: override})
+    owner._enc_settings = SimpleNamespace(collect_enc_opts=lambda: {"encoder": "qsv", "video_peak_kbps": 2500})
+    options = owner.rule_test_preview_options(probe_generator=False)
+    monkeypatch.setattr(rules_preview, "analyze_media", lambda *_args: media)
+    row, = build_batch_preflight_rows(
+        [path], codec="h264", file_overrides={path: override}, filesystem_checks=True,
+        tools=SimpleNamespace(ffprobe=""), preview_options=options,
+    )
+    preview = row["preview"]
+    workflow = SimpleNamespace(
+        _config=WorkflowConfig("h264", 23, "fast", "720p", {}, global_strip_only),
+    )
+    assert WorkflowPlanningService.effective_strip_only(workflow, override) == expected_strip_only
+    assert preview["strip_only"] == expected_strip_only
+    assert override["processing_mode"] == preview["overrides"]["processing_mode"] == file_mode
+    sub_preview = preview["subtitles"]
+    info = build_media_info_text(
+        path, mi=media, file_override=override, planned_target=None,
+        subtitle_rules={}, codec="h264", preview_options=options,
+    )
+
+    if expected_strip_only:
+        assert row["pipeline"] == "Strip-Only (Video-Copy) -> .mkv"
+        assert row["filesystem"]["final_output_path"] == str(tmp_path / "source_H265.mkv")
+        assert not preview["video_rate_error"] and not preview["video_rate_details"]
+        assert preview["target_video"]["resolution"] == "1920x1080"
+        assert not preview["target_video"]["autocrop_pending"]
+        assert sub_preview["burn_in_skipped"] and not sub_preview["burn_in"]
+        assert [stream["index"] for stream in sub_preview["stream_copy_candidates"]] == [2]
+        assert any("Burn-In ist nicht möglich" in warning for warning in row["warnings"])
+        assert "Verarbeitung:   Strip-Only" in info
+        assert "Endauflösung:   1920x1080" in info
+        assert "Burn-In:        Nein (Strip-Only)" in info
+    else:
+        assert "CPU und NVENC" in preview["video_rate_error"]
+        assert row["severity"] == "error"
+        assert preview["target_video"]["resolution"] == "1280x720"
+        assert preview["target_video"]["autocrop_pending"]
+        assert sub_preview["burn_in"]
+        assert "Verarbeitung:   Auto" in info
+
+
 def test_workflow_pipeline_executor_uses_strip_runner_for_per_file_strip_only():
     calls = []
 

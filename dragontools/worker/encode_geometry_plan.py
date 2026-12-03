@@ -1,6 +1,18 @@
 """Geometry detection and normalization, separate from track/color planning."""
+from dataclasses import dataclass
+
 from .crop_geometry import normalize_crop_filter
 from ..core.type_utils import _safe_bool, _safe_int
+
+
+@dataclass(frozen=True, slots=True)
+class EncodeGeometry:
+    crop: str | None = None
+    scale: str | None = None
+
+    @property
+    def filters(self) -> tuple[str, ...]:
+        return tuple(value for value in (self.crop, self.scale) if value)
 
 
 def detect_encode_imax(input_path, media_info, override, options, *, detect_imax_auto, probe_duration_ms, log):

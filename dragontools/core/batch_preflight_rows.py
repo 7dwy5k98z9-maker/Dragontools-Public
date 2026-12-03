@@ -133,18 +133,20 @@ def _annotate_batch_storage(rows: list[dict[str, Any]]) -> None:
 
         output_key = _storage_group_key(fs.get("output_dir"))
         if output_key:
-            group = groups.setdefault(output_key, {"rows": [], "required": 0, "free": fs.get("free_bytes")})
+            group = groups.setdefault(output_key, {"rows": [], "required": 0, "free": fs.get("free_bytes"), "estimated": False})
             group["rows"].append(row)
-            group["required"] += source_size
+            group["required"] += fs.get("output_required_bytes", source_size)
+            group["estimated"] |= bool(fs.get("estimated_output_bytes"))
             free = fs.get("free_bytes")
             if isinstance(free, int):
                 group["free"] = min(group["free"], free) if isinstance(group.get("free"), int) else free
 
         move_key = _storage_group_key(fs.get("move_target_dir"))
         if move_key:
-            group = move_groups.setdefault(move_key, {"rows": [], "required": 0, "free": fs.get("move_free_bytes")})
+            group = move_groups.setdefault(move_key, {"rows": [], "required": 0, "free": fs.get("move_free_bytes"), "estimated": False})
             group["rows"].append(row)
-            group["required"] += source_size
+            group["required"] += fs.get("move_required_bytes", source_size)
+            group["estimated"] |= bool(fs.get("estimated_output_bytes"))
             free = fs.get("move_free_bytes")
             if isinstance(free, int):
                 group["free"] = min(group["free"], free) if isinstance(group.get("free"), int) else free
@@ -155,8 +157,9 @@ def _annotate_batch_storage(rows: list[dict[str, Any]]) -> None:
         if not isinstance(free, int) or required <= 0:
             continue
         if free < required:
+            basis = "Summe des geschätzten Bedarfs mit Reserve" if group["estimated"] else "Summe der Quelldateien"
             message = (
-                "Batch-Speicherwarnung: Summe der Quelldateien auf diesem Ziel "
+                f"Batch-Speicherwarnung: {basis} auf diesem Ziel "
                 f"ist größer als der freie Speicher ({format_gb(required)} geplant, {format_gb(free)} frei)."
             )
             for row in group.get("rows") or []:
@@ -175,6 +178,8 @@ def build_batch_preflight_rows(
     tools: Any = None,
     preview_builder: PreviewBuilder | None = None,
     preview_options: dict[str, Any] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+    on_progress: Callable[[int], None] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Erstellt die Tabellenzeilen für den Batch-Preflight.
@@ -190,6 +195,8 @@ def build_batch_preflight_rows(
     rows: list[dict[str, Any]] = []
 
     for path in files:
+        if is_cancelled and is_cancelled():
+            return []
         try:
             preview = preview_builder(
                 path,
@@ -211,7 +218,11 @@ def build_batch_preflight_rows(
             )
         except Exception as exc:
             rows.append(_error_row(path, exc))
+        if on_progress:
+            on_progress(len(rows))
 
+    if is_cancelled and is_cancelled():
+        return []
     if filesystem_checks:
         _annotate_batch_storage(rows)
 

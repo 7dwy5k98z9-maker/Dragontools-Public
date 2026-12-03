@@ -7,18 +7,20 @@ from ..rules.audio_plan import compute_audio_track_plan
 from .rules_preview_common import lang
 
 
-def build_audio_preview(mi, ov: dict[str, Any], container: str) -> dict[str, Any]:
+def build_audio_preview(mi, ov: dict[str, Any], container: str, *, audio_plan=None) -> dict[str, Any]:
     """Preview der Audioentscheidung über denselben Kern wie die Worker."""
     audio_mode = ov.get("audio_mode", "auto")
     fa = ((ov.get("_legacy") or {}).get("audio_action") or "auto")
-    plan = compute_audio_track_plan(
-        audio_streams=mi.audio_streams,
-        file_override=ov,
-        container=container,
-    )
+    if audio_plan is None:
+        audio_plan = compute_audio_track_plan(
+            audio_streams=mi.audio_streams,
+            file_override=ov,
+            container=container,
+            explain_selection=True,
+        )
 
     result: list[dict[str, Any]] = []
-    for decision in plan:
+    for decision in audio_plan:
         chosen = decision.stream
         result.append({
             "index": chosen.index,
@@ -32,6 +34,8 @@ def build_audio_preview(mi, ov: dict[str, Any], container: str) -> dict[str, Any
             "target_channels": decision.target_channels,
             "target_bitrate": decision.target_bitrate,
             "is_extra_stereo": decision.is_extra_stereo,
+            "reasons": tuple(filter(None, (decision.decision_reason, decision.selection_note)))
+            + decision.processing_notes,
         })
 
     return {

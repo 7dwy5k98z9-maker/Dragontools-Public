@@ -33,6 +33,14 @@ class MoveRuntimeControlMixin:
         the active transaction and must no longer change.
         """
         with self._planned_targets_lock:
+            previous = self.planned_targets.get(path)
+            if isinstance(previous, dict):
+                if previous.get("scheduled_entry"):
+                    return False
+                metadata = {key: previous[key] for key in ("job_origin", "schedule_run_id") if key in previous}
+                if metadata:
+                    replacement = dict(target) if isinstance(target, dict) else {"target": str(target)}
+                    target = {**replacement, **metadata}
             journal = getattr(self, "_move_journal", None)
             if journal is not None and not journal.update_planned_target_if_queued(path, target):
                 return False

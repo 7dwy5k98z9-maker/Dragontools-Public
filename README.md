@@ -1,4 +1,6 @@
-# DragonTools V9.9.6
+# DragonTools V9.9.7
+
+Aktualisierung 9.9.7 vom 03.12.2026. Über das Rechtsklickmenü lassen sich einzelne oder markierte Dateien ohne Encode verschieben. Der allgemeine Renamer speichert benannte Text- und Regex-Regelsätze und kann protokollierte Umbenennungen nach einer Vorschau rückgängig machen. Der abbrechbare Regel-/Profil-Simulator prüft Quelle und geplante Ausgabe. Der Qualitätstester vergleicht Zielbitrate, Clipgröße, Encodezeit und VMAF.
 
 Aktualisierung 9.9.6 vom 01.12.2026. Fertige Dateien lassen sich nach jeder Datei, nach Abschluss des gesamten Laufs oder zu einer lokalen Uhrzeit verschieben. Bestätigte Transfers verschwinden sofort aus der Warteschlange. Die Medienanalyse nutzt gültige Ergebnisse erneut, und die automatische VMAF-Suche erhält ein Zeitlimit pro Datei. Bei einer einzigen erlaubten Audiospur bevorzugen die automatischen Regeln eine vorhandene gleichwertige Kopierspur. Der Regel-/Profil-Simulator prüft auch Dateien außerhalb der Warteschlange gegen Geräteprofile.
 
@@ -23,6 +25,7 @@ DragonTools ist eine Windows-Anwendung zur Analyse, Konvertierung und Verwaltung
 - Filme und Serien erhalten Namensvorschläge aus TMDB oder TheTVDB. Der Metadaten-Browser unterstützt die manuelle Zuordnung von Titeln und Episoden.
 - **Staffel prüfen** und **Serie prüfen** vergleichen erkannte Einträge mit ihrer gewählten Metadatenquelle. Die Tabelle zeigt vollständige und fehlende Staffeln, Specials und fehlende Folgen; sie lässt sich als CSV exportieren.
 - Das Umbenennen läuft im Hintergrund. Dabei bleiben die Dateiendung und vorhandene Zieldateien geschützt. Der Videoinhalt wird für diese Namensänderung nicht vollständig eingelesen.
+- **Dateien umbenennen** wendet eine Textsuche oder ein reguläres Muster auf eine eigene Liste mit beliebigen Dateitypen an. Die Vorschau zeigt die Zielnamen und Konflikte vor der Bestätigung.
 
 ## Bedienung und Vorschau
 

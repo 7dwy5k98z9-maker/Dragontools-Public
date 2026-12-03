@@ -16,12 +16,15 @@ from ..core.settings_conversion import (
     SET_KEY_QUALITY_TARGET_ENABLED, SET_KEY_QUALITY_TARGET_MAX, SET_KEY_QUALITY_TARGET_MIN,
     SET_KEY_QUALITY_TARGET_SAMPLE_DURATION, SET_KEY_QUALITY_TARGET_SAMPLES, SET_KEY_QUALITY_TARGET_VMAF,
     SET_KEY_QUALITY_TARGET_TIME_LIMIT,
+    SET_KEY_QUALITY_TARGET_MIN_SAMPLE_VMAF, SET_KEY_OUTPUT_SIZE_MIB, SET_KEY_VIDEO_PEAK_KBPS,
+    SET_KEY_VIDEO_BUFFER_KBIT, SET_KEY_AV1_FILM_GRAIN,
     SET_KEY_SDR_HDR_BACKEND, SET_KEY_SDR_HDR_CONTRAST_RECOVERY, SET_KEY_SDR_HDR_ENABLED,
     SET_KEY_HDR10PLUS_GENERATOR_ENABLED,
 )
 from ..core.settings_access import settings_bool, settings_float, settings_int
 from ..core.codec_utils import encoder_quality_range as encoder_quality_range
 from ..core.comfyui_hdr_models import collect_comfyui_hdr_options
+from ..core.video_rate_control import MAX_AV1_FILM_GRAIN, MAX_OUTPUT_SIZE_MIB, MAX_VIDEO_BUFFER_KBIT, MAX_VIDEO_RATE_KBPS
 from .encoder_profile_options import profile_policy_settings
 
 
@@ -143,6 +146,16 @@ class EncoderSettingsOptionsMixin:
                 SET_KEY_QUALITY_TARGET_TIME_LIMIT, DEFAULT_QUALITY_TARGET_TIME_LIMIT_S,
                 minimum=0, maximum=MAX_QUALITY_TARGET_TIME_LIMIT_S,
             )
+            opts["quality_target_min_sample_vmaf"] = settings_float(
+                policy_settings, SET_KEY_QUALITY_TARGET_MIN_SAMPLE_VMAF, 0.0, minimum=0.0, maximum=100.0,
+            )
+            for name, key, upper in (
+                ("output_size_target_mib", SET_KEY_OUTPUT_SIZE_MIB, MAX_OUTPUT_SIZE_MIB),
+                ("video_peak_kbps", SET_KEY_VIDEO_PEAK_KBPS, MAX_VIDEO_RATE_KBPS),
+                ("video_buffer_kbit", SET_KEY_VIDEO_BUFFER_KBIT, MAX_VIDEO_BUFFER_KBIT),
+                ("av1_film_grain", SET_KEY_AV1_FILM_GRAIN, MAX_AV1_FILM_GRAIN),
+            ):
+                opts[name] = settings_int(policy_settings, key, 0, minimum=0, maximum=upper)
             opts["sdr_hdr_enabled"] = settings_bool(
                 policy_settings, SET_KEY_SDR_HDR_ENABLED, DEFAULT_SDR_HDR_ENABLED
             )

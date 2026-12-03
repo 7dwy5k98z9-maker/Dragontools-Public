@@ -133,6 +133,67 @@ def test_audio_plan_prefers_copy_only_for_equivalent_automatic_output(constraint
 
 
 @pytest.mark.parametrize(
+    ("layout", "bitrate", "chosen_index", "message"),
+    [
+        ("5.1(side)", 640_000, 2, "spart dessen Konvertierung"),
+        ("5.1", 640_000, 1, "Kanalbelegungen unterscheiden sich"),
+        (None, 640_000, 1, "fehlt die Kanalbelegung"),
+        ("5.1(side)", 448_000, 1, "448 statt 640 kbit/s"),
+    ],
+)
+def test_audio_preview_explains_the_same_selection_as_the_converter(
+    monkeypatch, layout, bitrate, chosen_index, message,
+):
+    from dragontools.core.batch_preflight import build_batch_preflight_rows
+    from dragontools.core.models import MediaInfo, VideoStream
+    from dragontools.core.rules_preview import build_rules_preview
+    from dragontools.gui.media_info_text_builder import build_media_info_text
+
+    monkeypatch.setattr("dragontools.rules.audio_plan._load_audio_rules", _rules)
+    dts = _audio(1, codec="dts", channels=6, bitrate=1_500_000)
+    dts.channel_layout = "5.1(side)"
+    eac3 = _audio(2, codec="eac3", channels=6, bitrate=bitrate)
+    eac3.channel_layout = layout
+    path = "source.mkv"
+    media = MediaInfo(path, [dts, eac3], [], [VideoStream(0, "h264", 128, 72)])
+
+    preview = build_rules_preview(path, media_info=media)
+    entry, = preview["audio"]["selected_streams"]
+    row, = build_batch_preflight_rows([path], preview_builder=lambda *_a, **_kw: preview)
+    dialog = build_media_info_text(
+        path, mi=media, file_override={}, planned_target=None, subtitle_rules={}, codec="h265",
+    )
+    worker = SimpleNamespace(_logger=SimpleNamespace(audio=lambda *_a, **_kw: None))
+    ffmpeg_args = build_audio_args(worker, media, {}, "mkv")
+    assert entry["index"] == chosen_index
+    assert f"0:{chosen_index}" in ffmpeg_args
+    assert ("copy" in ffmpeg_args) == (chosen_index == 2)
+    assert message in " ".join(entry["reasons"])
+    assert message in " ".join(row["decision_reasons"])
+    assert message in dialog
+
+
+def test_audio_preview_explains_bitrate_limits_manual_selection_and_processing(monkeypatch):
+    from dragontools.core.rules_preview_audio import build_audio_preview
+
+    monkeypatch.setattr("dragontools.rules.audio_plan._load_audio_rules", _rules)
+    source = SimpleNamespace(audio_streams=[_audio(1, codec="eac3", channels=6, bitrate=768_000)])
+    bitrate, = build_audio_preview(source, {}, "mkv")["selected_streams"]
+    assert "Kopierbereichs" in bitrate["reasons"][0]
+
+    source.audio_streams[0].bitrate = 640_000
+    manual = {"audio_mode": "custom", "audio_tracks": [{"index": 1, "mode": "custom", "codec": "copy"}]}
+    forced_copy, = build_audio_preview(source, manual, "mkv")["selected_streams"]
+    assert "Dateieinstellung" in forced_copy["reasons"][0]
+
+    loudness = {"audio_loudnorm": {"mode": "on"}}
+    filtered, = build_audio_preview(source, loudness, "mkv")["selected_streams"]
+    assert filtered["decision"] == "transcode"
+    assert "Audiobearbeitung" in filtered["reasons"][0]
+    assert any("Lautheitsnormalisierung" in note for note in filtered["reasons"])
+
+
+@pytest.mark.parametrize(
     ("channels", "source_codec", "source_bitrate", "expected_codec", "expected_bitrate"),
     [
         (1, "mp3", 192_000, "aac", 128_000),

@@ -171,15 +171,18 @@ class WorkflowContext:
 
     error: str | None = None
     success: bool = False
+    audio_plan: list | None = None
 
 
 class ConversionWorkflowRunner:
     """Führt den gemeinsamen Job-Workflow aus."""
 
-    def __init__(self, services: "WorkflowServices", *, replace_original: bool, report_callback=None) -> None:
+    def __init__(self, services: "WorkflowServices", *, replace_original: bool,
+                 report_callback=None, report_record_callback=None) -> None:
         self.services = services
         self._replace_original = replace_original
         self._report_callback = report_callback
+        self._report_record_callback = report_record_callback
 
     def run(self, input_path: str, override: dict) -> bool:
         ctx = WorkflowContext(
@@ -234,6 +237,18 @@ class ConversionWorkflowRunner:
                     ctx.input_path, outcome=outcome, repair_method=ctx.duration_repair_method,
                     repair_attempted=ctx.duration_repair_attempted,
                 ))
+                best_effort_callback(self._report_record_callback, ctx.input_path, {
+                    **report.snapshot(),
+                    "outcome": outcome,
+                    "pipeline": str(getattr(ctx.pipeline, "value", ctx.pipeline) or ""),
+                    "container": str(getattr(ctx.container, "value", ctx.container) or ""),
+                    "size_before": ctx.size_before,
+                    "encoder_profile": ctx.encoder_profile_label,
+                    "encoder": (ctx.effective_encoder_options or {}).get("encoder") or "",
+                    "preset": ctx.effective_preset,
+                    "quality": ctx.effective_crf,
+                    "repair_method": ctx.duration_repair_method if ctx.duration_repair_attempted else "",
+                })
 
     def analyze(self, ctx: WorkflowContext) -> None:
         self.services.analyze(ctx)

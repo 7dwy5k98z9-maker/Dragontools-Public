@@ -7,6 +7,7 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QMainWindow
 
 from dragontools.gui import main_window_tabs
+from dragontools.gui.tab_manager import TabManagerDialog
 
 
 @pytest.mark.parametrize("all_hidden", [False, True])
@@ -22,8 +23,7 @@ def test_tabs_initialize_before_visibility_guard(qtbot, tmp_path, monkeypatch, a
         def _ensure_tab_loaded(self, _idx):
             pass
 
-    keys = ("h265", "h264", "av1", "iso", "merge", "mp4_remux", "audio_muxer",
-            "audio_video_matcher", "subtitle", "movie_renamer", "quality_tester")
+    keys = tuple(key for key, _label in TabManagerDialog.TABS)
     monkeypatch.setattr(main_window_tabs, "get_visible_tabs", lambda: {key: not all_hidden for key in keys})
     window = Window()
     qtbot.addWidget(window)

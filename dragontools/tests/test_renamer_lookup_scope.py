@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from urllib.request import Request
+
+import pytest
+
+from dragontools.core import online_metadata_http, renamer_lookup_scope
+from dragontools.core.online_metadata import OnlineMetadataConfig, OnlineMetadataError, TheTvdbClient, TmdbClient
+from dragontools.core.online_metadata_retry import RetryableOnlineMetadataError, retry_online_metadata_call
+from dragontools.core.online_metadata_service import CompositeMetadataClient
+from dragontools.core.renamer_lookup_scope import RenamerLookup, RenamerLookupTimeLimit
+from dragontools.core.renamer_candidate_decision import apply_candidate_decision
+
+
+def _lookup(executor, cooldowns=None, *, priority=False):
+    return RenamerLookup(executor, cooldowns if cooldowns is not None else {}, lambda: False,
+                         lambda _delay: False, priority=priority)
+
+
+def test_renamer_queries_both_providers_in_parallel_and_keeps_order(tmp_path):
+    both_started = Barrier(2, timeout=3)
+    config = OnlineMetadataConfig(tmdb_read_token="example-token", tvdb_bearer_token="example-token")
+
+    def tmdb_get(_url, _headers, timeout):
+        assert timeout == 3.0
+        both_started.wait()
+        return {"results": [{"id": 7, "title": "Film"}]}
+
+    def tvdb_get(_url, _headers, timeout):
+        assert timeout == 3.0
+        both_started.wait()
+        return {"data": [{"tvdb_id": "8", "name": "Film"}]}
+
+    client = CompositeMetadataClient((
+        TheTvdbClient(config, cache_dir=tmp_path / "tvdb", http_get=tvdb_get),
+        TmdbClient(config, cache_dir=tmp_path / "tmdb", http_get=tmdb_get),
+    ))
+    with ThreadPoolExecutor(max_workers=2) as executor, _lookup(executor).activate():
+        results = client.search_movies("Film")
+    assert [(item["provider"], item["provider_id"]) for item in results] == [
+        ("thetvdb", 8), ("tmdb", 7),
+    ]
+
+
+def test_identical_forced_requests_share_one_response_per_proposal(tmp_path):
+    timeouts = []
+
+    def get(_url, _headers, timeout):
+        timeouts.append(timeout)
+        return {"results": [{"id": 7, "title": "Film"}]}
+
+    client = TmdbClient(OnlineMetadataConfig(tmdb_read_token="example-token"),
+                        cache_dir=tmp_path, http_get=get)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with _lookup(executor).activate():
+            first = client._request_json("/search/movie", {"query": "Film"}, force_refresh=True)
+            first["results"].clear()
+            second = client._request_json("/search/movie", {"query": "Film"}, force_refresh=True)
+            assert second["results"][0]["id"] == 7
+        with _lookup(executor, priority=True).activate():
+            client._request_json("/search/movie", {"query": "Film"}, force_refresh=True)
+
+    assert timeouts == [3.0, 5.0]
+
+
+def test_rate_limit_defers_only_affected_provider_and_survives_next_proposal(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(renamer_lookup_scope, "monotonic", lambda: clock[0])
+    cooldowns = {}
+    calls = []
+
+    def rate_limited():
+        calls.append("rate-limit")
+        raise RetryableOnlineMetadataError("HTTP 429", http_status=429, retry_after=30)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with _lookup(executor, cooldowns).activate():
+            with pytest.raises(OnlineMetadataError, match="HTTP 429"):
+                retry_online_metadata_call(rate_limited, provider="TheTVDB-Login")
+            assert retry_online_metadata_call(lambda: {}, provider="TMDB") == {}
+        clock[0] += 15
+        with _lookup(executor, cooldowns, priority=True).activate():
+            with pytest.raises(OnlineMetadataError, match="pausiert"):
+                retry_online_metadata_call(rate_limited, provider="TheTVDB")
+        clock[0] += 15
+        with _lookup(executor, cooldowns).activate():
+            assert retry_online_metadata_call(lambda: {}, provider="TheTVDB") == {}
+
+    assert calls == ["rate-limit"]
+
+
+def test_remaining_budget_caps_request_and_rejects_late_result(monkeypatch, tmp_path):
+    clock = [100.0]
+    monkeypatch.setattr(renamer_lookup_scope, "monotonic", lambda: clock[0])
+
+    def get(_url, _headers, timeout):
+        assert timeout == 0.5
+        clock[0] += 1
+        return {"results": [{"id": 7, "title": "Film"}]}
+
+    client = TmdbClient(OnlineMetadataConfig(tmdb_read_token="example-token"),
+                        cache_dir=tmp_path, http_get=get)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        lookup = _lookup(executor)
+        clock[0] += 7.5
+        with lookup.activate(), pytest.raises(RenamerLookupTimeLimit):
+            client.search_movies("Film")
+    assert lookup.limited
+    assert not list(tmp_path.iterdir())
+
+
+def test_streaming_response_stops_when_its_budget_expires(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(renamer_lookup_scope, "monotonic", lambda: clock[0])
+    chunks = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            chunks.append("closed")
+
+        def read1(self, _size):
+            chunks.append("read")
+            clock[0] += 8
+            return b'{"results":'
+
+    monkeypatch.setattr(online_metadata_http, "urlopen", lambda *_args, **_kwargs: Response())
+    with ThreadPoolExecutor(max_workers=2) as executor, _lookup(executor).activate():
+        with pytest.raises(RenamerLookupTimeLimit):
+            online_metadata_http.request_json(Request("https://example.invalid"), 3, label="TMDB")
+    assert chunks == ["read", "closed"]
+
+
+def test_renamer_presents_partial_result_for_review_and_continues(monkeypatch, tmp_path, qtbot):
+    from dragontools.gui import movie_renamer_resolver
+
+    def limited_proposal(path, **_options):
+        from dragontools.core.movie_renamer import build_movie_rename_proposal
+
+        title = Path(path).stem
+        if title == "First":
+            lookup = renamer_lookup_scope.current_renamer_lookup()
+            try:
+                lookup._raise_time_limit()
+            except RenamerLookupTimeLimit:
+                pass
+        return build_movie_rename_proposal(
+            path, resolver=lambda *_args: [{"id": 7, "title": title}],
+        )
+
+    monkeypatch.setattr(movie_renamer_resolver, "build_rename_proposal", limited_proposal)
+    monkeypatch.setattr(movie_renamer_resolver, "client_from_config", lambda *_args: object())
+    paths = [tmp_path / "First.mkv", tmp_path / "Second.mkv"]
+    worker = movie_renamer_resolver.MovieRenameResolveThread(
+        [(index, str(path)) for index, path in enumerate(paths)], None,
+    )
+    proposals = []
+    worker.proposal_ready.connect(lambda _path, _version, result: proposals.append(result))
+    with qtbot.waitSignal(worker.finished):
+        worker.start()
+
+    first, second = proposals
+    assert first.status == "search_partial"
+    assert not apply_candidate_decision(first, 0, paths[0]).proposal.can_auto_accept
+    assert second.status == "ok"

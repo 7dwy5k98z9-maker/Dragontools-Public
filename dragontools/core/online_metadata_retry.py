@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from .online_metadata_types import OnlineMetadataError
+from .renamer_lookup_scope import current_renamer_lookup
 
 _LOG = logging.getLogger(__name__)
 _T = TypeVar("_T")
@@ -23,9 +24,10 @@ JITTER_MAX_S = 0.2
 class RetryableOnlineMetadataError(OnlineMetadataError):
     """Transient provider/network failure that may succeed on a later attempt."""
 
-    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+    def __init__(self, message: str, *, retry_after: float | None = None, http_status: int | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after if retry_after is None else max(0.0, float(retry_after))
+        self.http_status = http_status
 
 
 def retry_online_metadata_call(
@@ -33,20 +35,37 @@ def retry_online_metadata_call(
     *,
     provider: str,
     attempts: int = MAX_METADATA_ATTEMPTS,
+    request_key=None,
 ) -> _T:
     """Execute one provider operation with bounded exponential backoff.
 
     Only explicitly transient failures are retried. Authentication/configuration
     errors and ordinary provider errors fail immediately.
     """
+    lookup = current_renamer_lookup()
     total_attempts = max(1, int(attempts))
+    if lookup is None:
+        return _retry(operation, provider, total_attempts)
+    return lookup.request_once(provider, request_key, lambda: _retry(operation, provider, total_attempts, lookup))
+
+
+def _retry(operation, provider, total_attempts, lookup=None):
     last_error: RetryableOnlineMetadataError | None = None
 
     for attempt in range(1, total_attempts + 1):
+        if lookup is not None:
+            lookup.before_attempt(provider)
         try:
-            return operation()
+            result = operation()
+            if lookup is not None:
+                lookup.check_deadline()
+            return result
         except RetryableOnlineMetadataError as exc:
             last_error = exc
+            if lookup is not None and (exc.http_status == 429 or exc.retry_after is not None):
+                pause = max(1.0, exc.retry_after) if exc.retry_after is not None else 2.0
+                lookup.defer_provider(provider, pause)
+                raise OnlineMetadataError(f"{exc} · {provider} pausiert weitere Abfragen.") from exc
             if attempt >= total_attempts:
                 break
             delay = _retry_delay(exc, retry_number=attempt)
@@ -58,7 +77,10 @@ def retry_online_metadata_call(
                 exc,
                 delay,
             )
-            time.sleep(delay)
+            if lookup is None:
+                time.sleep(delay)
+            else:
+                lookup.retry_wait(delay)
 
     if last_error is None:
         raise OnlineMetadataError(f"{provider}: Metadaten-Abfrage ohne Ergebnis beendet.")

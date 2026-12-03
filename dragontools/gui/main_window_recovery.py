@@ -17,10 +17,13 @@ class MainWindowRecoveryMixin:
 
     def _maybe_show_recovery_journals(self) -> None:
         """Fuehrt Pfad-Recovery aus und zeigt Wiederherstellungsdialoge nacheinander."""
+        from .scheduled_move_recovery import scheduled_move_recovery_for
+
         _recover_replace_transactions(self)
         _recover_sidecar_transactions(self)
         self._show_unfinished_job_journal(show_empty_message=False, quiet_errors=True)
         self._show_unfinished_move_journal(show_empty_message=False, quiet_errors=True)
+        scheduled_move_recovery_for(self, self._ensure_converter_widget).startup()
 
     def _maybe_show_unfinished_job_journal(self) -> None:
         self._show_unfinished_job_journal(show_empty_message=False, quiet_errors=True)

@@ -86,6 +86,37 @@ def test_native_quality_encode_is_verified_then_preserved_on_second_run(tools,tm
     assert not list(output.parent.glob('.__dragontools_quality_*'))
 
 
+def test_native_quality_tester_compares_size_target_and_crf(tools, tmp_path):
+    from dragontools.core.quality_tester import QualityTestRun
+    from dragontools.worker.quality_metrics_service import QualityMetricsService
+    from dragontools.worker.quality_process_runner import QualityProcessRunner
+    from dragontools.worker.quality_test_service import QualityTestService
+
+    source = tmp_path / "SDR.mkv"
+    media(tools, source)
+    worker = NS(abort_requested=False, abort_type=None, _abort=False,
+                _process_lock=threading.Lock(), current_process=None)
+    runner = QualityProcessRunner(worker=worker, log=lambda _: None, prefix="Native Prüfung")
+    metrics = QualityMetricsService(ffmpeg=tools.ffmpeg, process_runner=runner)
+    results = []
+    service = QualityTestService(
+        tools=tools, process_runner=runner, metrics=metrics, log=lambda _: None,
+        progress=lambda _: None, result_ready=results.append, is_aborted=lambda: False,
+    )
+    runs = [
+        QualityTestRun("Ziel 1 MiB", codec="h264", preset="fast",
+                       encoder_options={"output_size_target_mib": 1}),
+        QualityTestRun("CRF 23", codec="h264", preset="fast"),
+    ]
+    service.run(files=[str(source)], output_dir=str(tmp_path / "out"), runs=runs,
+                sample_count=1, sample_duration_s=3, manual_ranges="0+3")
+    assert not service.had_failures
+    target, crf = results
+    assert target.target_video_kbps and crf.target_video_kbps is None
+    assert all(result.encode_seconds > 0 and result.size_bytes > 0 and result.ssim is not None
+               for result in results)
+
+
 @pytest.mark.parametrize('timestamp_shift',[0.0,2.0])
 def test_native_matcher_preserves_audio_delay_relative_to_video(tools,tmp_path,timestamp_shift):
     from dragontools.core.audio_video_match_services import VideoAnalyzer

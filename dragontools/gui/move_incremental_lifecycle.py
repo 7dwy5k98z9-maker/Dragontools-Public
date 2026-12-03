@@ -18,6 +18,7 @@ from ..core.settings_storage import (
     SET_KEY_MOVE_CONFLICT,
 )
 from .jellyfin_refresh_dispatch import dispatch_after_move
+from .conversion_scheduled_storage import conversion_move_targets
 from .move_lifecycle_helpers import (
     remove_moved_queue_row,
     retire_move_thread,
@@ -168,7 +169,7 @@ class IncrementalMoveLifecycle:
             anime_path=paths.get("anime") or None,
             filme_path=paths.get("film") or None,
             shutdown_getter=lambda: False,
-            planned_targets=dict(state.planned_targets),
+            planned_targets=conversion_move_targets(state, files),
             all_video_files=list(getattr(ui.file_list, "get_paths", lambda: [])()),
             conflict_mode=conflict_mode,
             episode_replacement_mode=episode_replacement_mode,

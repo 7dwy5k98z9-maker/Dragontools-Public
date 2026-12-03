@@ -28,7 +28,7 @@ class ConvertWidgetPipelinePreview(QObject):
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.timeout.connect(self._refresh_labels)
 
-        for name in ("preserve_dv_cb", "preserve_hdrplus_cb", "autocrop_cb",
+        for name in ("strip_cb", "preserve_dv_cb", "preserve_hdrplus_cb", "autocrop_cb",
                      "hdr10plus_generator_quick_cb", "sdr_hdr_quick_cb"):
             checkbox = getattr(owner, name, None)
             if checkbox is not None:

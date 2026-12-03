@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1388,
-    total_lines=222261,
-    code_lines=187746,
-    test_package_files=425,
-    test_files=419,
-    static_tests=3687,
+    python_files=1416,
+    total_lines=228935,
+    code_lines=193475,
+    test_package_files=430,
+    test_files=424,
+    static_tests=3766,
     dynamic=False,
 )
 
@@ -153,14 +153,17 @@ def build_about_html(root: str | Path | None = None) -> str:
         "Zehn Schnellschalter in einer Zeile inklusive PGS/Text → SRT, NFO und Trickplay<br>"
         "Worker-Anzahl 1–8 während eines Laufs ändern · einzelne Worker per Rechtsklick pausieren und fortsetzen<br>"
         "Asynchrone, abbrechbare Quellbildprüfung · automatische TheTVDB-Token-Erneuerung<br><br>"
-        "Verschieben nach Datei, nach dem gesamten Lauf oder zur lokalen Uhrzeit<br>"
-        "Wiederverwendete Quellanalysen, VMAF-Suche mit Zeitlimit und Geräteprofile im Regel-/Profil-Simulator<br><br>"
+        "Verschiebezeitpunkt pro Lauf und „Nur verschieben“ im Rechtsklickmenü für die Auswahl<br>"
+        "Abbrechbarer Regel-/Profil-Simulator mit Geräteprüfung für Quelle und geplante Ausgabe<br>"
+        "Dateien aller Typen umbenennen mit Text-/Regex-Regelsätzen, Vorschau und Rücknahme<br>"
+        "VMAF-Untergrenze je Ausschnitt, Dateigrößenziel, Video-Spitzenbitrate und SVT-AV1-Filmkorn<br>"
+        "Qualitätstester mit Clipgröße, Ziel-/Ist-Bitrate, Encodezeit und VMAF<br><br>"
         "<b>Projektumfang (DragonTools + Dragon HDR10+ Generator)</b><br>"
         f"{_fmt_int(stats.python_files)} Python-Dateien/Programme · "
         f"{_fmt_int(stats.total_lines)} Gesamtzeilen · "
         f"{_fmt_int(stats.code_lines)} Codezeilen ({source_note})<br>"
         f"Testbestand: {stats.test_files} Testdateien · {_fmt_int(stats.static_tests)} statisch erkannte Testfunktionen<br>"
-        "Release-Review vom 01.12.2026 mit nativen Windows- und DV/HDR-Roundtrips<br><br>"
+        "Versionsstand 03.12.2026<br><br>"
         "<b>Integrierte Zusatzkomponente</b><br>"
         "Dragon HDR10+ Generator (separate EXE/CLI, im Projektumfang enthalten)<br><br>"
         "<b>Externe Werkzeuge &amp; optionale Komponenten</b><br>"

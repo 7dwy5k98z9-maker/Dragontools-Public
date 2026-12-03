@@ -81,6 +81,8 @@ class AudioTrackDecision:
     audio_filters: tuple[str, ...] = ()
     drc_scale: float | None = None
     processing_notes: tuple[str, ...] = ()
+    decision_reason: str = ""
+    selection_note: str = ""
 
 
 def needs_stereo_downmix_filter(decision: AudioTrackDecision) -> bool:
@@ -217,7 +219,7 @@ def _build_track_decision(
     legacy_action: str,
     custom_entry: dict[str, Any] | None,
 ) -> AudioTrackDecision:
-    needs, target = resolve_track_transcode(
+    needs, target, reason = resolve_track_transcode(
         stream,
         rules,
         container=container,
@@ -229,6 +231,7 @@ def _build_track_decision(
     if (filters or drc_scale is not None) and not needs:
         needs = True
         target = default_target_for_stream(stream, rules)
+        reason = "Die aktive Audiobearbeitung erfordert eine Konvertierung."
 
     if needs:
         target = clamp_audio_target_to_codec_cap(target, safe_int(stream.channels, 2))
@@ -257,6 +260,7 @@ def _build_track_decision(
         audio_filters=tuple(filters),
         drc_scale=drc_scale,
         processing_notes=tuple(processing_notes),
+        decision_reason=reason,
     )
 
 
@@ -291,6 +295,7 @@ def _extra_stereo_decisions(
                 audio_filters=tuple(filters),
                 drc_scale=drc_scale,
                 processing_notes=tuple(processing_notes),
+                decision_reason="Die Audioregel erzeugt eine zusätzliche Stereospur.",
             )
         )
     return decisions
@@ -308,6 +313,7 @@ def compute_audio_track_plan(
     rules: dict[str, Any] | None = None,
     *,
     apply_language_rules: bool = True,
+    explain_selection: bool = False,
 ) -> list[AudioTrackDecision]:
     """Build audio decisions in mux order from rules and per-file overrides."""
     override = normalize_override_dict(file_override)
@@ -346,6 +352,7 @@ def compute_audio_track_plan(
         return (decision.needs_transcode, decision.target_codec,
                 decision.target_channels, decision.target_bitrate)
 
+    selection_notes: dict[int, str] | None = {} if explain_selection else None
     chosen_streams = select_streams_for_plan(
         audio_streams,
         audio_rules,
@@ -354,11 +361,14 @@ def compute_audio_track_plan(
         apply_language_rules=apply_language_rules,
         custom_tracks_declared=custom_tracks_declared,
         output=output_for if audio_mode == "auto" else None,
+        selection_notes=selection_notes,
     )
     plan = []
     for out_idx, stream in enumerate(chosen_streams):
         decision = decision_for(stream)
         decision.out_idx = out_idx
+        if selection_notes is not None:
+            decision.selection_note = selection_notes.get(stream.index, "")
         plan.append(decision)
     plan.extend(_extra_stereo_decisions(plan, rules=audio_rules, processing=processing))
     return plan

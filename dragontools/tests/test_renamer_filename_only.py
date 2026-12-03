@@ -1,5 +1,6 @@
 """Renaming must not open video contents, including its recovery journal."""
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -33,6 +34,24 @@ def test_rename_never_opens_video_contents(tmp_path, monkeypatch, companions):
     if companions:
         assert (tmp_path / "Neu.de.srt").read_text(encoding="utf-8") == "subtitle"
         assert not sub.exists()
+
+
+def test_rename_persists_one_journal_and_reuses_prepared_receipts(tmp_path, monkeypatch):
+    source = tmp_path / "Alt.mkv"
+    source.write_bytes(b"video")
+    source.with_suffix(".de.srt").write_bytes(b"subtitle")
+    save = Mock(wraps=sidecar_journal.atomic_write_json)
+    monkeypatch.setattr(sidecar_journal, "app_documents_dir", lambda root=None: tmp_path / "docs")
+    monkeypatch.setattr(sidecar_journal, "atomic_write_json", save)
+    monkeypatch.setattr(sidecar_journal, "path_receipt", Mock(side_effect=AssertionError("duplicate receipt")))
+
+    rename_movie_file(source, "Neu.mkv")
+
+    save.assert_called_once()
+    _, recorded = save.call_args.args
+    assert recorded["status"] == "prepared"
+    assert recorded["sidecars"][0]["new_receipt"]["content"]
+    assert (tmp_path / "Neu.de.srt").read_bytes() == b"subtitle"
 
 
 @pytest.mark.parametrize("committed", [False, True])

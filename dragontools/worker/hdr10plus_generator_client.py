@@ -52,6 +52,18 @@ def generator_executable_available(executable: str | Path | None) -> bool:
     return bool(shutil.which(value))
 
 
+def probe_generator_version(tools, *, worker=None, log=None) -> bool:
+    path = str(getattr(tools, "hdr10plus_generator", "") or "")
+    if not generator_executable_available(path):
+        return False
+    result = HDR10PlusGeneratorClient(
+        path, worker=worker, log=log,
+        ffmpeg_path=getattr(tools, "ffmpeg", "ffmpeg"),
+        ffprobe_path=getattr(tools, "ffprobe", "ffprobe"),
+    ).probe_version()
+    return bool(result.success and result.version)
+
+
 class HDR10PlusGeneratorClient:
     """Invoke the generator without parsing human-readable log messages.
 

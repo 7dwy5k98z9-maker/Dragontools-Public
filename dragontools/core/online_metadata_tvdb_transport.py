@@ -19,6 +19,7 @@ from .online_metadata_common import (
 from .online_metadata_http import request_json
 from .online_metadata_retry import retry_online_metadata_call
 from .online_metadata_types import OnlineMetadataResponseError
+from .renamer_lookup_scope import renamer_request_timeout
 from .version import APP_VERSION
 
 _LOG = logging.getLogger(__name__)
@@ -82,8 +83,9 @@ class TvdbTransportMixin:
                 "User-Agent": f"DragonTools/{APP_VERSION}",
             }
             return retry_online_metadata_call(
-                lambda: self._http_get(url, headers, TVDB_TIMEOUT_S),
+                lambda: self._http_get(url, headers, renamer_request_timeout(TVDB_TIMEOUT_S)),
                 provider="TheTVDB",
+                request_key=(cache_key, hashlib.sha256(token.encode("utf-8")).digest()),
             )
 
         token = self._auth_token()
@@ -186,7 +188,7 @@ class TvdbTransportMixin:
                     "User-Agent": f"DragonTools/{APP_VERSION}",
                 },
                 payload,
-                TVDB_TIMEOUT_S,
+                renamer_request_timeout(TVDB_TIMEOUT_S),
             ),
             provider="TheTVDB-Login",
         )

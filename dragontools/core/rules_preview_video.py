@@ -55,18 +55,21 @@ def build_target_video_preview(
     autocrop_enabled: bool,
 ) -> dict[str, Any]:
     pv = mi.primary_video
+    strip_only = str(ov.get("processing_mode") or "").strip().lower() == "strip_only"
+    scale_mode = "original" if strip_only else str(encoder_settings.get("scale_mode") or "original")
+    autocrop_pending = bool(autocrop_enabled and not strip_only)
     if pv is None or not pv.width or not pv.height:
         return {
             "width": None,
             "height": None,
             "resolution": "unbekannt",
-            "scale_mode": str(encoder_settings.get("scale_mode") or "original"),
-            "autocrop_pending": bool(autocrop_enabled),
+            "scale_mode": scale_mode,
+            "autocrop_pending": autocrop_pending,
+            "strip_only": strip_only,
         }
     source_width = int(pv.width)
     source_height = int(pv.height)
-    strip_only = str(ov.get("processing_mode") or "").strip().lower() == "strip_only"
-    scale_mode = str(encoder_settings.get("scale_mode") or "original").strip().lower()
+    scale_mode = scale_mode.strip().lower()
     target_height = {"4k": 2160, "1080p": 1080, "720p": 720, "480p": 480}.get(scale_mode)
     if strip_only or target_height is None:
         out_height = source_height
@@ -81,6 +84,6 @@ def build_target_video_preview(
         "scale_mode": scale_mode,
         "source_width": source_width,
         "source_height": source_height,
-        "autocrop_pending": bool(autocrop_enabled and not strip_only),
+        "autocrop_pending": autocrop_pending,
         "strip_only": strip_only,
     }

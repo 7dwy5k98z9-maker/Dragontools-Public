@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from ..core.codec_utils import normalize_target_codec, SUPPORTED_TARGET_CODECS
 from ..core.encoder_profile_override import effective_encoder_settings
+from ..core.file_override_normalization import effective_strip_only
+from ..core.quality_target import QualityTargetConfig
+from ..core.video_rate_control import plan_video_rate, video_rate_description
+from ..rules.audio_plan import compute_audio_track_plan
 from .media_contract import build_expected_media_contract
 from .quality_target_integration import apply_automatic_quality_target
 from .hdr10plus_workflow_policy import should_postprocess_generated_hdr10plus
@@ -25,6 +29,7 @@ class WorkflowPlanningService:
         output_paths,
         quality_target=None,
         audio_language_recovery=None,
+        audio_rate_probe=None,
     ) -> None:
         self._config = config
         self._runtime_state = runtime_state
@@ -35,12 +40,10 @@ class WorkflowPlanningService:
         self._output_paths = output_paths
         self._quality_target = quality_target
         self._audio_language_recovery = audio_language_recovery
+        self._audio_rate_probe = audio_rate_probe
 
     def effective_strip_only(self, override: dict) -> bool:
-        return bool(
-            self._config.strip_only
-            or override.get("processing_mode") == "strip_only"
-        )
+        return effective_strip_only(self._config.strip_only, override)
 
     def build_plan(self, ctx, override: dict) -> None:
         if ctx.analysis is None:
@@ -92,7 +95,11 @@ class WorkflowPlanningService:
         )
         ctx.generate_hdr10plus = bool(selection.get("generate_hdr10plus", False))
         ctx.generate_hdr10plus_postprocess = False
-        apply_automatic_quality_target(ctx, self._quality_target)
+        ctx.audio_plan = None if ctx.strip_only else compute_audio_track_plan(
+            list(getattr(ctx.analysis, "audio_streams", []) or []), override, container,
+        )
+        self._apply_video_rate(ctx, override, container, pipeline)
+        geometry = self._plan_quality_target(ctx, pipeline, override)
         enc_key, q_val, q_label, preset = self._standard_pipeline.logger_start_params(
             encoder_options=ctx.effective_encoder_options,
             crf=ctx.effective_crf,
@@ -148,6 +155,8 @@ class WorkflowPlanningService:
                 encoder_options=ctx.effective_encoder_options,
                 scale_mode=ctx.effective_scale_mode,
                 codec=ctx.effective_codec,
+                geometry=geometry,
+                audio_plan=ctx.audio_plan,
             )
             planned_options = getattr(ctx.plan, "encoder_options", None)
             if planned_options is not None:
@@ -167,6 +176,29 @@ class WorkflowPlanningService:
             override,
             crop_filter=getattr(ctx.plan, "crop", None) if ctx.plan is not None else None,
         )
+
+    def _apply_video_rate(self, ctx, override, container, pipeline):
+        if ctx.strip_only:
+            return
+        options = ctx.effective_encoder_options
+        plan = plan_video_rate(ctx.analysis, override, container, ctx.effective_codec, options, pipeline=pipeline,
+                               estimate_audio=self._audio_rate_probe, audio_plan=ctx.audio_plan)
+        if average := plan.get("average_kbps"):
+            options["_target_video_kbps"] = average
+        for line in video_rate_description(plan):
+            self._logger.info(line)
+
+    def _plan_quality_target(self, ctx, pipeline, override):
+        options = ctx.effective_encoder_options
+        geometry = None
+        if (self._quality_target is not None and not ctx.strip_only and not options.get("_target_video_kbps")
+                and QualityTargetConfig.from_encoder_options(options).enabled):
+            geometry = self._encode_plan.prepare_geometry(
+                ctx.input_path, ctx.analysis, pipeline, override,
+                encoder_options=options, scale_mode=ctx.effective_scale_mode,
+            )
+        apply_automatic_quality_target(ctx, self._quality_target, geometry=geometry)
+        return geometry
 
     def refresh_media_contract(
         self,
@@ -198,4 +230,5 @@ class WorkflowPlanningService:
             effective_scale_mode=ctx.effective_scale_mode,
             crop_filter=crop_filter,
             externalized_subtitle_stream_indices=externalized_subtitle_stream_indices,
+            audio_plan=getattr(ctx, "audio_plan", None),
         )

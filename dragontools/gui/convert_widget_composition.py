@@ -172,6 +172,7 @@ class ConvertWidgetComposition:
             requeue_files=owner._requeue_paths,
             notifications=owner._notifications,
             start_incremental_move=owner._move_preflight.start_incremental_move,
+            get_target_paths=owner._get_target_paths,
         )
         owner._controller = ConversionController(
             state=owner._state,

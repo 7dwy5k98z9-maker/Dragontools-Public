@@ -68,6 +68,7 @@ class MoveThread(
         move_journal_root=None,
         supersedes_journal_path: str | None = None,
         companion_resume_sources: "dict[str, str] | None" = None,
+        supersede_selected_only: bool = False,
     ):
         super().__init__()
         self.dateipfade = list(dateipfade or [])
@@ -112,6 +113,7 @@ class MoveThread(
         self._move_journal_root = move_journal_root
         self._move_journal: MoveJournal | None = None
         self._supersedes_journal_path = str(supersedes_journal_path or "")
+        self._supersede_selected_only = supersede_selected_only
 
     def run(self):
         moved_any = False

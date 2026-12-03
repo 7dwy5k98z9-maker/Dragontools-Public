@@ -5,6 +5,7 @@ import logging
 
 from typing import Any
 
+from ..core.rules_preview_common import preview_uses_strip_only
 
 
 def _build_rules_preview(*args, **kwargs):
@@ -205,15 +206,15 @@ def _audio_preview_lines(preview: dict[str, Any]) -> list[str]:
             f"{_lang_label(entry.get('language'))} | "
             f"{_safe(entry.get('source_codec'))} → {_safe(entry.get('target_codec'))} | "
             f"{_channels_to_label(entry.get('source_channels'))} → {_channels_to_label(entry.get('target_channels'))} | "
-            f"{_safe(entry.get('decision'))} | "
+            f"{'Kopieren' if entry.get('decision') == 'copy' else 'Konvertieren'} | "
             f"{_bitrate_label(entry.get('target_bitrate'))}"
         )
+        lines.extend(f"    {reason}" for reason in entry.get("reasons", ()))
     return lines
 
 
-def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
-    subtitles = preview.get("subtitles", {}) or {}
-    lines = ["Untertitel-Preview:", f"Override:       {_safe(subtitles.get('override_mode'))}"]
+def _burn_preview_lines(subtitles: dict[str, Any]) -> list[str]:
+    lines = []
     burn_candidate = subtitles.get("burn_candidate")
     if burn_candidate:
         lines.append(
@@ -224,7 +225,8 @@ def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
             f"Forced: {_yes_no(bool(burn_candidate.get('forced')))}"
         )
     else:
-        lines.append("Burn-In:        Nein")
+        burn_status = "Nein (Strip-Only)" if subtitles.get("burn_in_skipped") else "Nein"
+        lines.append(f"Burn-In:        {burn_status}")
         blocked_reason = subtitles.get("burn_blocked_reason")
         ambiguous = list(subtitles.get("ambiguous_burn_candidates", []) or [])
         if blocked_reason == "ambiguous" and ambiguous:
@@ -235,6 +237,13 @@ def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
             lines.append("Auto-Burn:      Blockiert - Forced-Spur wirkt wie Full Sub")
     for warning in list(subtitles.get("burn_warnings") or []):
         lines.append(f"Warnung:        {warning}")
+    return lines
+
+
+def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
+    subtitles = preview.get("subtitles", {}) or {}
+    lines = ["Untertitel-Preview:", f"Override:       {_safe(subtitles.get('override_mode'))}"]
+    lines.extend(_burn_preview_lines(subtitles))
     native_sidecars = list(subtitles.get("native_sidecar_candidates", []) or [])
     if native_sidecars:
         reason = (
@@ -301,7 +310,7 @@ def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
 def _override_and_move_lines(preview: dict[str, Any]) -> list[str]:
     overrides = preview.get("overrides", {}) or {}
     legacy = overrides.get("_legacy", {}) if isinstance(overrides, dict) else {}
-    processing_mode = "Strip-Only" if overrides.get("processing_mode") == "strip_only" else "Auto"
+    processing_mode = "Strip-Only" if preview_uses_strip_only(preview) else "Auto"
     lines = [
         "Overrides:",
         f"Verarbeitung:   {processing_mode}",
@@ -325,8 +334,9 @@ def _rules_preview_lines(preview: dict[str, Any]) -> list[str]:
     target_resolution = _safe(target_video.get("resolution"))
     if target_video.get("autocrop_pending") and target_resolution != "-":
         target_resolution += " (vor Auto-Crop)"
+    pipeline = "Strip-Only (Video-Copy)" if preview_uses_strip_only(preview) else _safe(preview.get("pipeline"))
     lines = [
-        f"Pipeline:       {_safe(preview.get('pipeline'))}",
+        f"Pipeline:       {pipeline}",
         f"Zielcontainer:  {_safe(preview.get('target_container'))}",
         f"Endauflösung:   {target_resolution}",
         f"DV erhalten:    {_yes_no(bool(preview.get('dv_preserved')))}",

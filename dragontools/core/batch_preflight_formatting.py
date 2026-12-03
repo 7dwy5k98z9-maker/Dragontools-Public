@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .rules_preview_common import preview_uses_strip_only
+
 def _text(value: Any, fallback: str = "-") -> str:
     if value is None:
         return fallback
@@ -67,7 +69,7 @@ def _hdr_summary(preview: dict[str, Any]) -> str:
     if not parts and video.get("is_hdr"):
         parts.append("HDR")
     if not parts:
-        if preview.get("sdr_hdr_requested"):
+        if preview.get("sdr_hdr_requested") and not preview_uses_strip_only(preview):
             if preview.get("sdr_hdr_applied"):
                 parts.append("SDR → HDR")
             elif preview.get("sdr_hdr_capability_known"):
@@ -183,12 +185,12 @@ def _target_summary(preview: dict[str, Any], fs_info: dict[str, Any] | None = No
 
 
 def _pipeline_summary(preview: dict[str, Any]) -> str:
-    pipeline = str(_value(preview.get("pipeline") or "standard"))
     container = _text(preview.get("target_container"), "?")
+    if preview_uses_strip_only(preview):
+        return f"Strip-Only (Video-Copy) -> .{container}"
+    pipeline = str(_value(preview.get("pipeline") or "standard"))
     summary = f"{pipeline} -> .{container}"
     overrides = dict(preview.get("overrides") or {})
-    if overrides.get("processing_mode") == "strip_only":
-        summary = f"{summary} | Strip-Only"
     manual = overrides.get("encoder_override")
     if isinstance(manual, dict):
         encoder = _text(manual.get("encoder"), "?").upper()

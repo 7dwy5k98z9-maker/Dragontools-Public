@@ -133,12 +133,12 @@ class QualityTesterWidget(
         root.addLayout(action_row)
 
         self.result_table = QTableWidget()
-        self.result_table.setColumnCount(8)
+        self.result_table.setColumnCount(10)
         self.result_table.setHorizontalHeaderLabels(
-            ["Testlauf", "Segment", "Größe", "Bitrate", "Codec", "PixFmt", "SSIM", "VMAF"]
+            ["Testlauf", "Segment", "Clipgröße", "Ist kbit/s", "Ziel kbit/s", "Encodezeit", "Codec", "PixFmt", "SSIM", "VMAF"]
         )
         self.result_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.result_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.result_table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
         self.result_table.setMinimumHeight(120)
         root.addWidget(self.result_table, 1)
 

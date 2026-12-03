@@ -173,6 +173,11 @@ def audio_requires_transcode(
     Rückgabe: (needs_transcode, target)
     target = {"codec": str, "channels": int, "bitrate": int (in bps)}
     """
+    transcode, target, _reason = audio_transcode_decision(audio_stream, rules)
+    return transcode, target
+
+
+def audio_transcode_decision(audio_stream: AudioStream, rules: dict | None = None) -> tuple[bool, dict, str]:
     if rules is None:
         rules = _load_rules()
     else:
@@ -189,12 +194,10 @@ def audio_requires_transcode(
     # 1) Immer transkodieren: Codec in transcode_rules
     trans_rules = rules.get("transcode_rules", _DEFAULT_RULES["transcode_rules"])
     if codec_norm in trans_rules:
-        if channels <= 2:
-            return True, target
-        override_codec = trans_rules[codec_norm].get("target_codec", target["codec"])
-        target["codec"] = override_codec
-        target = clamp_audio_target_to_codec_cap(target, channels)
-        return True, target
+        if channels > 2:
+            target["codec"] = trans_rules[codec_norm].get("target_codec", target["codec"])
+            target = clamp_audio_target_to_codec_cap(target, channels)
+        return True, target, "Die Codec-Regel sieht für diese Quelle eine Konvertierung vor."
 
     # Kanal-Regel erzwingt einen Downmix (z.B. 5.1 -> AAC Stereo).
     # Stream-Copy kann keine Kanalzahl ändern, daher bleibt "copy" unangetastet.
@@ -205,17 +208,18 @@ def audio_requires_transcode(
         safe_int(target.get("channels"), channels) < channels
         and normalize_audio_codec(str(target.get("codec", ""))) != "copy"
     ):
-        return True, target
+        return True, target, "Die Kanalregel verlangt einen Downmix."
 
     # 2) Passthrough möglich: Codec in passthrough_codecs
     passthrough = rules.get("passthrough_codecs", ["aac", "ac3", "eac3"])
     if codec_norm in passthrough:
         if _passthrough_bitrate_allowed(channels, bitrate, cr, max_bps):
-            # Bitrate in Ordnung → kopieren
-            return False, {"codec": "copy", "channels": channels, "bitrate": bitrate}
-        else:
-            # Bitrate zu hoch → auf Ziel-Codec runter
-            return True, target
+            reason = (
+                "Der Codec darf kopiert werden. Die Quellbitrate ist unbekannt."
+                if bitrate == 0 else "Codec und Bitrate erlauben direktes Kopieren."
+            )
+            return False, {"codec": "copy", "channels": channels, "bitrate": bitrate}, reason
+        return True, target, "Die Quellbitrate liegt außerhalb des erlaubten Kopierbereichs."
 
     # 3) Alles andere → transkodieren
-    return True, target
+    return True, target, "Die Audioregel erlaubt direktes Kopieren für diesen Quellcodec nicht."

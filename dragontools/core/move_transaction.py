@@ -20,6 +20,7 @@ from functools import partial
 from .move_copy_verification import verify_move_copy_size, verify_staged_path_copy
 from .transaction_identity import (object_identity, same_object, move_path_receipt, path_receipt,
     receipt_identity_matches, receipt_matches, renamed_receipt_matches, receipts_match_after_rename)
+from .windows_file_retry import retry_windows_file_operation
 
 
 class PathTransactionRollbackError(OSError):
@@ -75,14 +76,24 @@ def publish_staged_no_replace(staging: str | Path, destination: str | Path) -> N
     """
     stage = Path(staging)
     dst = Path(destination)
-    if not (stage.exists() or stage.is_symlink()):
-        raise FileNotFoundError(f"Staging-Pfad fehlt: {stage}")
+    try:
+        stage_stat = stage.lstat()
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Staging-Pfad fehlt: {stage}") from exc
     if dst.exists() or dst.is_symlink():
         raise FileExistsError(f"Move-Ziel wurde zwischenzeitlich belegt: {dst}")
 
     if os.name == "nt":
-        # On Windows os.rename() fails when dst already exists.
-        os.rename(str(stage), str(dst))
+        identity = (stage_stat.st_dev, stage_stat.st_ino)
+
+        def recheck_staging():
+            if not identity[1] or not same_object(stage, identity):
+                raise OSError(f"Staging-Pfad wurde während der Übergabe ausgetauscht: {stage}")
+            if dst.exists() or dst.is_symlink():
+                raise FileExistsError(f"Move-Ziel wurde zwischenzeitlich belegt: {dst}")
+
+        # Windows rename also rejects a target that appears during a retry.
+        retry_windows_file_operation(lambda: os.rename(str(stage), str(dst)), before_retry=recheck_staging)
         return
 
     if os.name == "posix" and hasattr(ctypes, "CDLL"):

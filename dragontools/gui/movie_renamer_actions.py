@@ -7,10 +7,11 @@ from pathlib import Path
 from PyQt6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from ..core.movie_renamer import rename_movie_file
-from ..core.path_syntax import VIDEO_EXTENSIONS, is_video_file, path_compare_key
-from .drop_path_extractor import _iter_video_files_in_folder
+from ..core.move_companion_discovery import RenameCompanionIndex
+from ..core.path_syntax import VIDEO_EXTENSIONS, path_compare_key
 from .jellyfin_refresh_dispatch import dispatch_after_rename
 from .movie_renamer_commit_runtime import MovieRenamerCommitCoordinator
+from .movie_renamer_folder_intake import MovieRenamerFolderIntake
 from .movie_renamer_search_actions import MovieRenamerSearchActionsMixin
 from .movie_renamer_season_prompt import MovieRenamerSeasonPromptMixin
 from .movie_renamer_year_edit import MovieRenamerYearPromptMixin
@@ -23,40 +24,31 @@ class MovieRenamerActionController(MovieRenamerYearPromptMixin, MovieRenamerSeas
         self.table_controller = table_controller
         self.resolver = resolver
         self.commit = MovieRenamerCommitCoordinator(owner, view, table_controller, resolver)
+        self.intake = MovieRenamerFolderIntake(owner, view, self._add_scanned_paths)
 
     def add_paths(self, paths: list[str]) -> None:
-        if self.commit.busy:
-            return
-        expanded: list[str] = []
-        ignored = 0
-        for raw in paths:
-            path = Path(raw)
-            if path.is_dir():
-                folder_files, folder_ignored = _iter_video_files_in_folder(str(path))
-                expanded.extend(folder_files)
-                ignored += folder_ignored
-            elif is_video_file(path):
-                expanded.append(str(path))
-            else:
-                ignored += 1
+        if not self.commit.busy:
+            self.intake.add(paths)
 
-        added = 0
-        added_rows: list[int] = []
+    def _add_scanned_paths(self, expanded: list[str], ignored: int, read_errors: int) -> None:
+        paths = []
         existing = self.table_controller.known_path_keys()
         for raw in expanded:
             path = Path(raw)
             key = path_compare_key(path)
             if key in existing:
                 continue
-            added_rows.append(self.table_controller.add_row(path))
+            paths.append(path)
             existing.add(key)
-            added += 1
 
-        message = f"{added} Datei(en) hinzugefügt."
+        added_rows = self.table_controller.add_rows(paths)
+        message = f"{len(added_rows)} Datei(en) hinzugefügt."
         if ignored:
             message += f" {ignored} Eintrag/Einträge ignoriert."
+        if read_errors:
+            message += f" {read_errors} Pfad(e) konnten nicht gelesen werden."
         self.view.status_lbl.setText(message)
-        if added:
+        if added_rows:
             self.prompt_missing_seasons(added_rows)
             self.resolver.schedule_new()
 
@@ -170,8 +162,12 @@ class MovieRenamerActionController(MovieRenamerYearPromptMixin, MovieRenamerSeas
         self.view.status_lbl.setText(f"{len(rows)} Zeile(n) abgelehnt.")
 
     def execute_rename(self) -> None:
+        if self.intake.busy:
+            return
+        companion_index = RenameCompanionIndex()
+
         def rename(source, target_name):
-            return rename_movie_file(source, target_name)
+            return rename_movie_file(source, target_name, companion_index=companion_index)
 
         self.commit.execute(self._prepare_rename, rename, dispatch_after_rename)
 
@@ -217,6 +213,7 @@ class MovieRenamerActionController(MovieRenamerYearPromptMixin, MovieRenamerSeas
     def clear(self) -> None:
         if self.commit.busy:
             return
+        self.intake.cancel()
         paths = [
             self.table_controller.row_path(row)
             for row in range(self.view.table.rowCount())

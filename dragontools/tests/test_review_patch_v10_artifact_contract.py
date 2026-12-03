@@ -106,6 +106,7 @@ def test_non_success_bundle_does_not_enter_move_map():
 
 
 def test_architecture_uses_canonical_artifact_registry_and_move_bundle_bridge():
+    import ast
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
@@ -118,5 +119,8 @@ def test_architecture_uses_canonical_artifact_registry_and_move_bundle_bridge():
     assert "artifacts: ArtifactRegistry" in converter_state
     assert "self._artifacts = ArtifactRegistry()" in dv_thread
     assert "ConversionArtifactBundle.from_worker" in gui_events
-    assert "sidecar_outputs_by_video=state.sidecars_for_move()" in regular_move
+    regular_bindings = [node.value for node in ast.walk(ast.parse(regular_move))
+                        if isinstance(node, ast.keyword) and node.arg == "sidecar_outputs_by_video"]
+    assert any(isinstance(node, ast.Call) and ast.unparse(node.func) == "state.sidecars_for_move"
+               for value in regular_bindings for node in ast.walk(value))
     assert "sidecar_outputs_by_video=state.sidecars_for_move()" in incremental_move

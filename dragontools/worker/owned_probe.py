@@ -1,8 +1,18 @@
 """Adapt subprocess-shaped analysis calls to the existing owned tool runner."""
 import subprocess
+from functools import partial
 
+from ..core.audio_rate_probe import estimate_audio_bitrates
 from .tool_runner import run_tool
-from .verification_control import require_running
+from .verification_control import require_running, stopped
+
+
+def owned_audio_rate_probe(worker, ffprobe):
+    return partial(
+        estimate_audio_bitrates, ffprobe,
+        run_process=owned_probe_runner(worker, label="Audiobitrate für Dateigrößenziel"),
+        is_cancelled=lambda: stopped(worker=worker),
+    )
 
 
 def owned_probe_runner(worker, *, label='Medienprüfung', retry_on_timeout=False):

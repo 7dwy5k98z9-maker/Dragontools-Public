@@ -9,6 +9,7 @@ from PyQt6.QtCore import QSettings, QThread, QTimer
 from PyQt6.QtWidgets import QMessageBox
 
 from dragontools.gui import movie_renamer_actions as actions_module
+from dragontools.gui import movie_renamer_folder_intake as intake_module
 from dragontools.gui import movie_renamer_widget as widget_module
 from dragontools.gui.application_shutdown import collect_shutdown_workers, shutdown_workers
 from dragontools.gui.movie_renamer_commit_runtime import MovieRenameCommitThread
@@ -46,6 +47,44 @@ def add_file(widget, tmp_path, name="Film.mkv"):
     return source, source.with_name("New " + name)
 
 
+def test_slow_folder_scan_keeps_gui_responsive_and_clear_discards_results(renamer, qtbot, monkeypatch, tmp_path):
+    widget, _refreshed, gates = renamer
+    folder = tmp_path / "NAS"
+    folder.mkdir()
+    stale = folder / "Stale.mkv"
+    fresh = tmp_path / "Fresh.mkv"
+    stale.touch()
+    fresh.touch()
+    entered, release = threading.Event(), threading.Event()
+    gates.append(release)
+    scan_threads = []
+    monkeypatch.setattr(widget._resolver, "schedule_new", lambda: None)
+
+    def slow_scan(_folder, **_kwargs):
+        scan_threads.append(QThread.currentThread())
+        entered.set()
+        assert release.wait(5)
+        return [str(stale)], 0
+
+    monkeypatch.setattr(intake_module, "iter_video_files_in_folder", slow_scan)
+    widget.add_paths([str(folder)])
+    qtbot.waitUntil(entered.is_set)
+    ticked = []
+    QTimer.singleShot(0, lambda: ticked.append(True))
+    qtbot.waitUntil(lambda: bool(ticked))
+    assert widget.table.isEnabled() and not widget.rename_btn.isEnabled()
+    assert widget._actions.intake.thread in collect_shutdown_workers([widget])
+    assert scan_threads[0] is not widget.thread()
+
+    widget.clear()
+    widget.add_paths([str(fresh)])
+    release.set()
+    qtbot.waitUntil(lambda: not widget._actions.intake.busy)
+    assert widget.table.rowCount() == 1
+    assert widget._table_controller.row_path(0) == str(fresh)
+    assert widget.rename_btn.isEnabled()
+
+
 def test_slow_rename_runs_off_gui_thread_and_gui_keeps_ticking(renamer, qtbot, monkeypatch, tmp_path):
     widget, refreshed, gates = renamer
     source, target = add_file(widget, tmp_path)
@@ -54,11 +93,11 @@ def test_slow_rename_runs_off_gui_thread_and_gui_keeps_ticking(renamer, qtbot, m
     original = actions_module.rename_movie_file
     checking_threads = []
 
-    def slow_rename(source, target_name):
+    def slow_rename(source, target_name, **kwargs):
         checking_threads.append(QThread.currentThread())
         entered.set()
         assert release.wait(5)
-        return original(source, target_name)
+        return original(source, target_name, **kwargs)
 
     monkeypatch.setattr(actions_module, "rename_movie_file", slow_rename)
     ticks = []
@@ -97,10 +136,10 @@ def test_failed_file_remains_and_next_file_is_renamed(renamer, qtbot, monkeypatc
     good, good_target = add_file(widget, tmp_path, "Good.mkv")
     original = actions_module.rename_movie_file
 
-    def fail_first(source, target):
+    def fail_first(source, target, **kwargs):
         if Path(source) == bad:
             raise OSError("source changed")
-        return original(source, target)
+        return original(source, target, **kwargs)
 
     monkeypatch.setattr(actions_module, "rename_movie_file", fail_first)
     widget.execute_rename()
@@ -146,10 +185,10 @@ def test_shutdown_finishes_current_file_and_skips_next(renamer, qtbot, monkeypat
     gates.append(release)
     original = actions_module.rename_movie_file
 
-    def hold_commit(source, target):
+    def hold_commit(source, target, **kwargs):
         entered.set()
         assert release.wait(5)
-        return original(source, target)
+        return original(source, target, **kwargs)
 
     monkeypatch.setattr(actions_module, "rename_movie_file", hold_commit)
     widget.execute_rename()
@@ -240,10 +279,10 @@ def test_target_created_after_confirmation_is_preserved(renamer, qtbot, monkeypa
     gates.append(release)
     original = actions_module.rename_movie_file
 
-    def hold_rename(source, target_name):
+    def hold_rename(source, target_name, **kwargs):
         entered.set()
         assert release.wait(5)
-        return original(source, target_name)
+        return original(source, target_name, **kwargs)
 
     monkeypatch.setattr(actions_module, "rename_movie_file", hold_rename)
     widget.execute_rename()

@@ -32,6 +32,16 @@ class ConversionJobReport:
         finally:
             self.phases[phase] = perf_counter() - started
 
+    def snapshot(self):
+        return {
+            "elapsed_s": round(perf_counter() - self.started, 3),
+            "phases_s": {name: round(seconds, 3) for name, seconds in self.phases.items()},
+            "tools": dict(self.tools),
+            "content_reads": self.content_reads,
+            "content_bytes": self.content_bytes,
+            "packet_scans": self.packet_scans,
+        }
+
     def format(self, source, *, outcome, repair_method="", repair_attempted=False):
         phases = " | ".join(f"{name} {seconds:.2f} s" for name, seconds in self.phases.items())
         tools = ", ".join(f"{name} ×{count}" for name, count in sorted(self.tools.items())) or "keine"

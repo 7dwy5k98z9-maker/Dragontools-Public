@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .online_metadata_common import normalize_episode_metadata_title
+from .renamer_lookup_scope import RenamerLookupInterrupted
 
 
 _LOG = logging.getLogger(__name__)
@@ -25,6 +26,8 @@ def refresh_if_episode_title_fallback(
         return resolved
     try:
         fresh = tuple(refresh(lookup, limit=6) or ())
+    except RenamerLookupInterrupted:
+        raise
     except Exception as exc:
         _LOG.warning(
             "Episoden-Metadaten konnten für %s nicht frisch geladen werden; "

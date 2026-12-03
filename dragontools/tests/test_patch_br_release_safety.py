@@ -10,8 +10,9 @@ import pytest
 from dragontools.tests.test_settings_backup import FakeSettings
 
 
-def test_restore_checks_qsettings_status_and_rolls_back_files(tmp_path):
+def test_restore_checks_qsettings_status_and_rolls_back_files(tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
+    from dragontools.core import settings_backup_restore
     from dragontools.core.settings_backup import export_backup, restore_backup
 
     class FailingStatus(FakeSettings):
@@ -26,10 +27,23 @@ def test_restore_checks_qsettings_status_and_rolls_back_files(tmp_path):
     export_backup(archive, settings=FakeSettings({'new': 2}), documents_dir=docs)
     rule.write_bytes(b'{"value":"old"}')
     settings = FailingStatus({'old': 1})
+    replace_file = settings_backup_restore.os.replace
+    attempts = []
+
+    def replace_after_lock(source, target):
+        attempts.append(target)
+        if len(attempts) == 1:
+            error = PermissionError("temporarily locked")
+            error.winerror = 5
+            raise error
+        return replace_file(source, target)
+
+    monkeypatch.setattr(settings_backup_restore.os, "replace", replace_after_lock)
     with pytest.raises(OSError, match='gespeichert'):
         restore_backup(archive, settings=settings, documents_dir=docs)
     assert settings.values == {'old': 1}
     assert rule.read_bytes() == b'{"value":"old"}'
+    assert attempts.count(str(rule)) >= 3
 
 
 def test_real_qsettings_sync_failure_is_detected(tmp_path):

@@ -21,6 +21,7 @@ from .online_metadata_common import (
 )
 from .online_metadata_tmdb import TmdbClient
 from .online_metadata_tvdb import TheTvdbClient
+from .renamer_lookup_scope import current_renamer_lookup
 
 
 class CompositeMetadataClient(ParsedMetadataResolverMixin):
@@ -59,13 +60,12 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
         results: list[dict[str, Any]] = []
         errors: list[tuple[str, OnlineMetadataError]] = []
         successful_providers = 0
-        for client in self.clients:
-            if not hasattr(client, "search_movies"):
-                continue
-            try:
-                provider_results = client.search_movies(query, year=year, language=language)
-            except OnlineMetadataError as exc:
-                errors.append((_client_provider_label(client), exc))
+        clients = tuple(client for client in self.clients if hasattr(client, "search_movies"))
+        for client, provider_results, error in _provider_results(
+            clients, lambda client: client.search_movies(query, year=year, language=language),
+        ):
+            if error is not None:
+                errors.append((_client_provider_label(client), error))
                 continue
             successful_providers += 1
             provider = "thetvdb" if isinstance(client, TheTvdbClient) else "tmdb"
@@ -142,27 +142,19 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
         results: list[EpisodeMetadataSuggestion] = []
         errors: list[tuple[str, OnlineMetadataError]] = []
         successful_providers = 0
-        for client in self.clients:
-            attempted = False
-            try:
-                if hasattr(client, "resolve_renamer_episode_candidates"):
-                    attempted = True
-                    bucket = client.resolve_renamer_episode_candidates(
-                        path, limit=per_provider_cap
-                    )
-                elif hasattr(client, "resolve_episode_candidates"):
-                    attempted = True
-                    bucket = client.resolve_episode_candidates(
-                        path, limit=per_provider_cap
-                    )
-                else:
-                    bucket = ()
-            except OnlineMetadataError as exc:
-                errors.append((_client_provider_label(client), exc))
+        def find(client):
+            resolver = getattr(client, "resolve_renamer_episode_candidates", None)
+            if resolver is None:
+                resolver = getattr(client, "resolve_episode_candidates", None)
+            return (resolver(path, limit=per_provider_cap) or ()) if resolver is not None else None
+
+        for client, bucket, error in _provider_results(self.clients, find):
+            if error is not None:
+                errors.append((_client_provider_label(client), error))
                 continue
-            if attempted:
+            if bucket is not None:
                 successful_providers += 1
-            results.extend(list(bucket or ())[:per_provider_cap])
+                results.extend(list(bucket)[:per_provider_cap])
         _raise_if_all_providers_failed(successful_providers, errors)
         return tuple(results)
 
@@ -219,6 +211,19 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
             results.extend(bucket[:per_provider_cap])
         _raise_if_all_providers_failed(successful_providers, errors)
         return tuple(results)
+
+
+def _provider_results(clients, query):
+    def call(client):
+        try:
+            return client, query(client), None
+        except OnlineMetadataError as exc:
+            return client, None, exc
+
+    lookup = current_renamer_lookup()
+    if lookup is not None and len(clients) > 1:
+        return lookup.query_providers(clients, call)
+    return (call(client) for client in clients)
 
 
 def _client_provider_label(client: Any) -> str:

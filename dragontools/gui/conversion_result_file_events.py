@@ -11,6 +11,7 @@ from ..core.result_status import (
     POSTPROCESS_PENDING_STATUS,
     accepts_result,
 )
+from .conversion_scheduled_storage import change_scheduled_output, store_scheduled_output
 
 
 def _worker_mapping(thread, session_attr: str, legacy_attr: str) -> dict:
@@ -42,6 +43,7 @@ class ConversionResultFileEventsMixin:
             for path in (input_path, output_path, getattr(previous, "output_path", "")):
                 state.fertig.discard(path)
                 state.sidecar_outputs_by_video.pop(path, None)
+            change_scheduled_output(state, self._log, remove=(input_path,))
         if status == POSTPROCESS_PENDING_STATUS:
             # Defensive ordering guard: a terminal result always wins. This
             # also protects the GUI from third-party/legacy workers that emit
@@ -63,6 +65,8 @@ class ConversionResultFileEventsMixin:
         )
         state.artifacts_by_input[input_path] = bundle
         self._record_terminal_result(input_path, output_path, status)
+        if status == "✅" and input_path not in state.pending_remove_paths and self._move_output_allowed(input_path):
+            store_scheduled_output(state, input_path, output_path, list(bundle.sidecars), self._log)
         self._record_journal_result(input_path, output_path, status)
         notify_terminal = getattr(self, "notify_terminal_result", None)
         if callable(notify_terminal):
@@ -105,11 +109,14 @@ class ConversionResultFileEventsMixin:
         self._refresh_queue()
         self._finish_pending_postprocess_run()
 
+    def _move_output_allowed(self, input_path: str) -> bool:
+        replace_service = getattr(self._state.thread, "_replace_service", None)
+        blocked_inputs = getattr(replace_service, "blocked_move_inputs", None) or ()
+        return input_path not in blocked_inputs
+
     def _record_move_output(self, input_path: str, output_path: str, bundle: ConversionArtifactBundle) -> None:
         state = self._state
-        replace_service = getattr(state.thread, "_replace_service", None)
-        blocked_inputs = getattr(replace_service, "blocked_move_inputs", None) or ()
-        if input_path not in blocked_inputs:
+        if self._move_output_allowed(input_path):
             state.fertig.add(output_path)
             sidecars = list(bundle.sidecars)
             state.sidecar_outputs_by_video[output_path] = sidecars
@@ -171,18 +178,42 @@ class ConversionResultFileEventsMixin:
             return
         row = self._state.run_results.get(input_path, {})
         message = str(row.get("message", "") or "")
+        bundle = self._state.artifacts_by_input.get(input_path)
+        history = {}
+        if bundle:
+            history = {
+                "sidecars": list(bundle.sidecars),
+                "postprocess": list(bundle.postprocess),
+                "error_report": row.get("error_report", ""),
+            }
+        if row.get("status") == "ok" and output_path:
+            try:
+                history["output_size"] = Path(output_path).stat().st_size
+            except OSError:
+                pass
         try:
             journal.finish_file(
                 input_path,
                 output_path=output_path if row.get("status") == "ok" else "",
                 status=status,
                 message=message,
+                artifacts=history,
             )
             current_paths = getattr(self._state, "job_journal_current_paths", set())
             current_paths.discard(input_path)
             self._state.job_journal_current_path = next(iter(current_paths), None)
         except Exception as exc:
             self._log(f"⚠️ Job-Journal konnte Ergebnis nicht speichern: {exc}", "warn")
+
+    def on_worker_report(self, event) -> None:
+        if getattr(event, "type", None) != "job_report":
+            return
+        journal = self._state.job_journal
+        if journal is not None and event.path and isinstance(event.report, dict):
+            try:
+                journal.record_job_report(event.path, event.report)
+            except (OSError, ValueError, TypeError) as exc:
+                self._log(f"⚠️ Auftragsmessung konnte nicht gespeichert werden: {exc}", "warn")
 
     def _update_result_sidecars(self, input_path: str, sidecars: list[str]) -> None:
         row = self._state.run_results.get(input_path)

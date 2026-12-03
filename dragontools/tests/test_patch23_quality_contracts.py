@@ -301,6 +301,31 @@ def test_invalid_quality_run_restores_start_controls(qtbot,tmp_path,monkeypatch)
     assert widget.start_btn.isEnabled()
 
 
+@pytest.mark.parametrize("route", ["dialog", "drop"])
+def test_quality_tester_adds_nested_videos_from_folders(qtbot, tmp_path, monkeypatch, route):
+    from PyQt6.QtWidgets import QFileDialog
+    from dragontools.gui.quality_tester_widget import QualityTesterWidget
+
+    folder = tmp_path / "Prüfclips"
+    nested = folder / "Unterordner"
+    nested.mkdir(parents=True)
+    first, second = folder / "A.mkv", nested / "B.mp4"
+    for path in (first, second, nested / "Untertitel.srt"):
+        path.touch()
+    monkeypatch.chdir(tmp_path)
+    widget = QualityTesterWidget()
+    qtbot.addWidget(widget)
+    widget.file_table.paths_dropped.emit([str(first.relative_to(tmp_path))])
+
+    if route == "dialog":
+        monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args: str(folder))
+        widget.add_folder_btn.click()
+    else:
+        widget.file_table.paths_dropped.emit([str(folder), str(second)])
+
+    assert widget._collect_files() == [str(first.resolve()), str(second.resolve())]
+
+
 def test_modal_quality_comparison_is_discoverable_during_shutdown(qtbot):
     from PyQt6.QtCore import QThread
     from dragontools.gui.quality_tester_widget import QualityTesterWidget

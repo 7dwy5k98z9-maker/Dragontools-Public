@@ -21,6 +21,7 @@ def build_workflow_services(
     corrupt_source_rpu_fallback=True,
     abort_check=None,
     audio_language_recovery=None,
+    audio_rate_probe=None,
 ) -> WorkflowServices:
     """Verdrahtet Workflow-Komponenten ohne Zugriff auf private Worker-Felder."""
     config = WorkflowConfig(
@@ -43,6 +44,7 @@ def build_workflow_services(
         output_paths=services.output_paths,
         quality_target=services.quality_target,
         audio_language_recovery=audio_language_recovery,
+        audio_rate_probe=audio_rate_probe,
     )
     pipeline_executor = WorkflowPipelineExecutor(
         standard_pipeline=services.standard_pipeline,

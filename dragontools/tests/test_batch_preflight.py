@@ -66,6 +66,57 @@ def _base_preview(**updates):
     return preview
 
 
+def test_preflight_size_target_can_reduce_or_raise_the_required_storage(tmp_path, monkeypatch):
+    from dragontools.core import batch_preflight_storage as storage
+
+    mib = 1024**2
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"fixture")
+    target = tmp_path / "library"
+    target.mkdir()
+    monkeypatch.setattr(storage, "_disk_free", lambda directory: (700 if directory == target else 850) * mib)
+
+    def preview(size_mib):
+        return _base_preview(video_rate_plan={"size_mib": size_mib}, move={"planned_target": str(target)})
+
+    small, warnings, error = storage.filesystem_preflight(
+        str(source), preview(500), codec="h265", overwrite_original=True,
+    )
+    assert not error and not warnings
+    assert small["output_required_bytes"] == small["move_required_bytes"] == 525 * mib
+    assert small["estimated_output_bytes"] == 500 * mib
+
+    large, warnings, error = storage.filesystem_preflight(
+        str(source), preview(900), codec="h265", overwrite_original=False,
+    )
+    assert not error
+    assert large["output_required_bytes"] == 945 * mib
+    assert any("Ausgabeziel" in warning for warning in warnings)
+    assert any("Verschiebe-Ziel" in warning for warning in warnings)
+
+    hdr = storage._planned_storage(dict(preview(500), pipeline="hdrplus"), 400 * mib)
+    assert hdr["output_required_bytes"] == 1925 * mib
+    assert hdr["move_required_bytes"] == 525 * mib
+
+
+def test_batch_storage_checks_separate_move_volumes_using_estimates(monkeypatch):
+    from dragontools.core import batch_preflight_rows
+
+    mib = 1024**2
+    monkeypatch.setattr(batch_preflight_rows, "_storage_group_key", lambda path: path)
+    rows = []
+    for drive in ("first", "first", "second"):
+        rows.append({
+            "severity": "ok",
+            "filesystem": {"source_size": 1500 * mib, "move_target_dir": drive,
+                           "move_free_bytes": 1000 * mib, "move_required_bytes": 600 * mib,
+                           "estimated_output_bytes": 570 * mib},
+        })
+    batch_preflight_rows._annotate_batch_storage(rows)
+    assert [row["severity"] for row in rows] == ["warn", "warn", "ok"]
+    assert "geschätzten Bedarfs mit Reserve" in rows[0]["warnings"][0]
+
+
 def test_batch_preflight_marks_clean_file_as_ok():
     def fake_preview(path, **kwargs):
         return _base_preview(

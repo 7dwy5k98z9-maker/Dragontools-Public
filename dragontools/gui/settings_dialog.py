@@ -40,6 +40,7 @@ class SettingsDialog(QDialog):
         "autocrop": "Auto-Crop",
         "imax": "IMAX Auto-Erkennung",
         "quality_target": "Automatisches VMAF-Qualitätsziel",
+        "video_rate": "Dateigröße, Videobitrate und Filmkorn",
         "sdr_hdr": "SDR → HDR Enhancement (experimentell)",
         "hdr10plus_generator": "Dragon HDR10+ Generator",
         "save": "Speichereinstellungen",

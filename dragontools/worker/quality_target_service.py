@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-import statistics
 import tempfile
 from pathlib import Path
 from ..core.codec_utils import encoder_quality_range
@@ -10,9 +9,14 @@ from ..core.media_duration import positive_seconds
 from ..core.media_stream_selection import pin_primary_video_selector, primary_ffmpeg_video_index
 from ..core.output_timestamps import build_output_timestamp_args
 
-from ..core.quality_target import QualityTargetConfig, QualityTargetEvaluation, QualityTargetResult, adaptive_quality_search
+from ..core.quality_target import (
+    QualityTargetConfig, QualityTargetEvaluation, QualityTargetResult, adaptive_quality_search,
+    staged_quality_evaluation,
+)
 from ..core.quality_tester import automatic_quality_segments
 from ..core.sdr_hdr_enhancement import decide_sdr_hdr_enhancement
+from .converter_video_filter_args import base_vf_args
+from .encode_geometry_plan import EncodeGeometry
 from .encoder_args import _scale, _vid_args
 from .quality_process_runner import QualityBudgetExceeded
 
@@ -67,11 +71,16 @@ class AutomaticQualityTargetService:
         preset: str,
         encoder_options: dict,
         scale_mode: str,
+        geometry: EncodeGeometry | None = None,
     ) -> QualityTargetResult:
         config = QualityTargetConfig.from_encoder_options(encoder_options)
         result = QualityTargetResult(attempted=config.enabled)
         if not config.enabled:
             result.reason = "deaktiviert"
+            return result
+        if encoder_options.get("_target_video_kbps"):
+            result.reason = "Der Bitratenmodus steuert die mittlere Videobitrate."
+            self._log(f"🎯 Auto-Qualitätsziel übersprungen: {result.reason}", "info")
             return result
         enhancement = decide_sdr_hdr_enhancement(
             media_info, target_codec=codec, encoder_options=encoder_options
@@ -111,12 +120,14 @@ class AutomaticQualityTargetService:
             segment_duration_s=config.sample_duration_s,
         )
         label = self.quality_label(encoder_options)
+        floor = f", je Ausschnitt ≥ {config.min_sample_vmaf:.1f}" if config.min_sample_vmaf else ""
         lower_limit, upper_limit = encoder_quality_range(codec, encoder_options.get("encoder", "cpu"))
         min_quality = max(lower_limit, min(config.min_quality, upper_limit))
         max_quality = max(lower_limit, min(config.max_quality, upper_limit))
         source_video_index = primary_ffmpeg_video_index(media_info)
+        geometry_filters = (geometry if geometry is not None else EncodeGeometry(scale=_scale(scale_mode))).filters
         self._log(
-            f"🎯 Auto-Qualitätsziel: VMAF ≥ {config.target_vmaf:.1f}, "
+            f"🎯 Auto-Qualitätsziel: Ø VMAF ≥ {config.target_vmaf:.1f}{floor}, "
             f"{len(segments)}×{segments[0].duration_s:.1f}s, {label} {min_quality}–{max_quality}.",
             "info",
         )
@@ -127,15 +138,11 @@ class AutomaticQualityTargetService:
         with tempfile.TemporaryDirectory(prefix="dragontools-vmaf-") as tmp, budget:
             temp_root = Path(tmp)
 
-            def evaluate(value: int) -> float | None:
-                nonlocal unavailable
+            def measure(value, idx, segment):
                 if self._is_aborted():
                     raise RuntimeError("Abgebrochen")
-                scores: list[float] = []
-                for idx, segment in enumerate(segments, start=1):
-                    if self._is_aborted():
-                        raise RuntimeError("Abgebrochen")
-                    output = temp_root / f"q{value:02d}_{idx:02d}.mkv"
+                output = temp_root / f"q{value:02d}_{idx:02d}.mkv"
+                try:
                     self._encode_segment(
                         input_path=input_path,
                         output_path=str(output),
@@ -144,28 +151,33 @@ class AutomaticQualityTargetService:
                         quality=value,
                         preset=preset,
                         encoder_options=encoder_options,
-                        scale_mode=scale_mode,
+                        geometry_filters=geometry_filters,
                         source_video_index=source_video_index,
                     )
+                    return self._measure_vmaf(input_path, str(output), segment, source_video_index, geometry_filters)
+                finally:
                     try:
-                        score = self._measure_vmaf(input_path, str(output), segment, source_video_index)
-                    finally:
-                        try:
-                            output.unlink(missing_ok=True)
-                        except OSError:
-                            pass
-                    if score is None:
-                        unavailable = True
-                        return None
-                    scores.append(score)
-                average = statistics.fmean(scores)
-                measured[value] = QualityTargetEvaluation(value, average, tuple(scores))
+                        output.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+            def evaluate(value: int) -> float | None:
+                nonlocal unavailable
+                evaluation = staged_quality_evaluation(value, config, segments, measure)
+                if evaluation is None:
+                    unavailable = True
+                    return None
+                measured[value] = evaluation
+                scores = evaluation.segment_scores
                 score_text = ", ".join(f"{score:.1f}" for score in scores)
+                passes_floor = min(scores) >= config.min_sample_vmaf
+                status = " · Ziel verfehlt" if not evaluation.complete or not passes_floor else ""
                 self._log(
-                    f"🔬 {label} {value}: Ø VMAF {average:.2f}, niedrigster VMAF {min(scores):.2f} ({score_text})",
+                    f"🔬 {label} {value}: {len(scores)}/{len(segments)} Ausschnitte, "
+                    f"Ø VMAF {evaluation.average_vmaf:.2f}, niedrigster VMAF {min(scores):.2f} ({score_text}){status}",
                     "info",
                 )
-                return average
+                return evaluation.average_vmaf if evaluation.complete and passes_floor else 0.0
 
             try:
                 selected, _basic_evaluations, target_met = adaptive_quality_search(
@@ -216,36 +228,31 @@ class AutomaticQualityTargetService:
         quality: int,
         preset: str,
         encoder_options: dict,
-        scale_mode: str,
+        geometry_filters: tuple[str, ...],
         source_video_index: int | None = None,
     ) -> None:
         options = self.options_for_quality(encoder_options, quality)
         args = _vid_args(codec, quality, preset, options)
-        scale_filter = _scale(scale_mode)
-        if scale_filter:
-            args = ["-vf", scale_filter] + args
+        vf_args = base_vf_args(list(geometry_filters))
         cmd = [
             str(self._tools.ffmpeg), "-y", "-hide_banner", "-loglevel", "error",
             "-ss", f"{segment.start_s:.3f}", "-t", f"{segment.duration_s:.3f}", "-i", input_path,
-            "-map", "0:v:0", "-an", "-sn", *args, *build_output_timestamp_args(output_path), output_path,
+            *vf_args, "-an", "-sn", *args, *build_output_timestamp_args(output_path), output_path,
         ]
         self._runner.run(pin_primary_video_selector(cmd, source_video_index), label=f"VMAF-Testencode Q{quality}")
 
-    def _measure_vmaf(self, input_path: str, output_path: str, segment, source_video_index: int | None = None) -> float | None:
+    def _measure_vmaf(
+        self, input_path: str, output_path: str, segment, source_video_index: int | None,
+        geometry_filters: tuple[str, ...],
+    ) -> float | None:
         notes: list[str] = []
-        dimensions = self._probe_dimensions(output_path)
-        if dimensions is None:
-            self._log("⚠️ VMAF-Testprobe fehlgeschlagen; Auto-Qualitätsziel bleibt beim festen Wert.", "warn")
-            return None
-        width, height = dimensions
         value = self._metrics.measure_encoded(
             metric="libvmaf",
             input_path=input_path,
             output_path=output_path,
             start_s=segment.start_s,
             duration_s=segment.duration_s,
-            width=width,
-            height=height,
+            reference_filters=geometry_filters,
             label="VMAF-Zielsuche",
             notes=notes,
             source_video_index=source_video_index,
@@ -253,17 +260,3 @@ class AutomaticQualityTargetService:
         for note in notes:
             self._log(f"⚠️ {note}", "warn")
         return value
-
-    def _probe_dimensions(self, output_path: str) -> tuple[int, int] | None:
-        cmd = [
-            str(self._tools.ffprobe), "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", output_path,
-        ]
-        try:
-            _rc, stdout, _stderr = self._runner.run(cmd, label="VMAF-Testprobe")
-            width_text, height_text = str(stdout or "").strip().split("x", 1)
-            return max(16, int(width_text)), max(16, int(height_text))
-        except QualityBudgetExceeded:
-            raise
-        except (RuntimeError, ValueError, TypeError):
-            return None

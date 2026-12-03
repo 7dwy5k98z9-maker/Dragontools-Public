@@ -211,7 +211,7 @@ def test_resolver_constructor_close_cancels_claim_and_never_starts_worker(qtbot,
     view = SimpleNamespace(table=controller.table, set_busy=Mock(), status_lbl=QLabel())
     coordinator = resolver_module.MovieRenamerResolveCoordinator(None, None, controller, view)
     new = Mock(isRunning=Mock(return_value=False))
-    def construct(*a):
+    def construct(*a, **_kw):
         owners = coordinator.iter_shutdown_workers()
         assert len(owners) == 1 and owners[0].isRunning()
         coordinator.shutdown()

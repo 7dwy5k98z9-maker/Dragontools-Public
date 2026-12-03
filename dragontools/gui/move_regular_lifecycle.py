@@ -16,6 +16,7 @@ from ..core.settings_storage import (
 )
 from .move_lifecycle_helpers import format_move_eta, merge_restored_target_paths, retire_move_thread
 from .jellyfin_refresh_dispatch import dispatch_after_move
+from .conversion_scheduled_storage import conversion_move_targets
 
 
 class RegularMoveLifecycle:
@@ -46,13 +47,16 @@ class RegularMoveLifecycle:
         self._worker_factory = worker_factory
         self._on_move_req = on_move_req
 
-    def start(self, files: list[str], finished_thread) -> bool:
+    def start(self, files: list[str], finished_thread, *, schedule_context=None,
+              keep_move_queue=False, move_context=None) -> bool:
         if self._state.move_thread is not None:
             return False
         move_thread = None
         try:
             self._prepare_ui(files)
-            restored_context = self._restored_context(finished_thread)
+            restored_context = schedule_context or move_context
+            if restored_context is None:
+                restored_context = self._restored_context(finished_thread)
             paths = merge_restored_target_paths(self._get_target_paths(), restored_context)
             conflict_mode = self._conflict_mode(restored_context)
             episode_replacement_mode = self._episode_replacement_mode(restored_context)
@@ -63,8 +67,10 @@ class RegularMoveLifecycle:
                 conflict_mode=conflict_mode,
                 episode_replacement_mode=episode_replacement_mode,
                 restored_context=restored_context,
+                keep_move_queue=keep_move_queue,
             )
-            self._wire_thread(move_thread, files, finished_thread)
+            self._wire_thread(move_thread, files, finished_thread, schedule_context=schedule_context,
+                              keep_move_queue=keep_move_queue)
             move_thread.start()
             return True
         except Exception:
@@ -137,6 +143,7 @@ class RegularMoveLifecycle:
         conflict_mode: str,
         episode_replacement_mode: str,
         restored_context: dict,
+        keep_move_queue=False,
     ):
         state = self._state
         state.incremental_move_active = False
@@ -145,19 +152,21 @@ class RegularMoveLifecycle:
             tv_path=paths.get("tv") or None,
             anime_path=paths.get("anime") or None,
             filme_path=paths.get("film") or None,
-            shutdown_getter=lambda: self._ui.shut_cb.isChecked(),
-            planned_targets=dict(state.planned_targets),
+            shutdown_getter=lambda: not (keep_move_queue or restored_context.get("schedule_run_id")) and self._ui.shut_cb.isChecked(),
+            planned_targets=restored_context.get("planned_targets") or conversion_move_targets(state, files),
             conflict_mode=conflict_mode,
             episode_replacement_mode=episode_replacement_mode,
             log_file_path=getattr(finished_thread, "log_file_path", None),
-            sidecar_outputs_by_video=state.sidecars_for_move(),
+            sidecar_outputs_by_video=restored_context.get("sidecar_outputs_by_video") or state.sidecars_for_move(),
             supersedes_journal_path=str(restored_context.get("journal_path") or ""),
             companion_resume_sources=dict(restored_context.get("companion_resume_sources") or {}),
+            **({"supersede_selected_only": True} if keep_move_queue and restored_context.get("journal_path") else {}),
         )
         state.move_thread = move_thread
         return move_thread
 
-    def _wire_thread(self, move_thread, files: list[str], finished_thread) -> None:
+    def _wire_thread(self, move_thread, files: list[str], finished_thread, *, schedule_context=None,
+                     keep_move_queue=False) -> None:
         ui = self._ui
         move_thread.log_line.connect(lambda message: invoke_callback(self._log, message))
         move_thread.progress.connect(ui.progress_bar.setValue)
@@ -180,6 +189,8 @@ class RegularMoveLifecycle:
                 finished_thread=finished_thread,
                 moved=moved,
                 shutdown=shutdown,
+                schedule_context=schedule_context,
+                keep_move_queue=keep_move_queue,
             )
         )
 
@@ -194,7 +205,8 @@ class RegularMoveLifecycle:
         remove_moved_queue_row(self._state, self._ui.file_list, path)
         self._refresh_queue()
 
-    def _finish(self, move_thread, *, finished_thread, moved: bool, shutdown: bool) -> None:
+    def _finish(self, move_thread, *, finished_thread, moved: bool, shutdown: bool, schedule_context=None,
+                keep_move_queue=False) -> None:
         if not claim_move_finish(move_thread):
             return
         if self._state.move_thread is not move_thread:
@@ -203,7 +215,7 @@ class RegularMoveLifecycle:
         try:
             state = self._state
             ui = self._ui
-            aborted = bool(move_thread and getattr(move_thread, "abort_requested", False))
+            aborted = bool(getattr(move_thread, "abort_requested", False))
             move_log = getattr(move_thread, "_move_report_log", [])
             move_ok = getattr(move_thread, "ok_count", 0)
             move_errors = getattr(move_thread, "error_count", 0)
@@ -230,24 +242,29 @@ class RegularMoveLifecycle:
             if move_ok:
                 dispatch_after_move(list(move_log or []), self._log)
 
-            user_declined = bool(move_thread and getattr(move_thread, "user_declined_shutdown", False))
+            user_declined = bool(getattr(move_thread, "user_declined_shutdown", False))
             shutdown_handled = aborted or user_declined
             if state.move_thread is move_thread:
                 state.move_thread = None
             retire_move_thread(state, move_thread)
-            state.restored_move_context.clear()
+            if schedule_context is not None:
+                return
+            if not keep_move_queue:
+                state.restored_move_context.clear()
             self._finalize_run(
                 finished_thread,
                 move_log=move_log,
-                did_shutdown=shutdown or shutdown_handled,
+                did_shutdown=shutdown or shutdown_handled or keep_move_queue,
                 move_ok=move_ok,
                 move_errors=move_errors,
-                **({"keep_move_queue": True} if aborted and state.fertig else {}),
+                **({"keep_move_queue": True} if keep_move_queue or (aborted and state.fertig) else {}),
             )
         except Exception:
             self._log("❌ Unbehandelte Ausnahme in _move_done()", "error")
             self._log(traceback.format_exc(), "error")
         finally:
+            if schedule_context is not None:
+                self._release_scheduled_move(schedule_context["schedule_run_id"])
             # The synchronous start reservation deliberately spans conversion ->
             # move hand-off. Only the terminal move callback may release it.
             if self._state.move_thread is move_thread:
@@ -260,3 +277,11 @@ class RegularMoveLifecycle:
             self._ui.pause_btn.setEnabled(False)
             self._ui.pause_btn.setText("⏸ Pause")
             self._refresh_queue()
+
+    def _release_scheduled_move(self, run_id):
+        from ..core.scheduled_moves import release_scheduled_run
+
+        try:
+            release_scheduled_run(run_id)
+        except (OSError, ValueError) as exc:
+            self._log(f"⚠️ Verschiebeplan konnte nicht freigegeben werden: {exc}", "warn")

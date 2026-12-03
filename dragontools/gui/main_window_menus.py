@@ -7,6 +7,26 @@ from ..core.settings_app import APP_ORG, APP_NAME
 from ..core.version import APP_VERSION
 
 
+def _show_scheduled_moves(window, ensure_converter):
+    from .scheduled_move_recovery import scheduled_move_recovery_for
+
+    scheduled_move_recovery_for(window, ensure_converter).show()
+
+
+def _show_job_history(window):
+    from PyQt6.QtWidgets import QMessageBox
+
+    from .dialog_ownership import exec_owned_dialog
+    from .job_history_dialog import JobHistoryDialog
+
+    try:
+        dialog = JobHistoryDialog(window)
+    except (OSError, ValueError) as exc:
+        QMessageBox.warning(window, "Auftragsverlauf nicht verfügbar", str(exc))
+        return
+    exec_owned_dialog(dialog)
+
+
 class MainWindowMenuMixin:
     def _init_menu(self):
         mb = self.menuBar()
@@ -31,6 +51,10 @@ class MainWindowMenuMixin:
                              triggered=self._open_unfinished_job_journal))
         fm.addAction(QAction("🚚 Offene Verschiebequeue importieren", self,
                              triggered=self._open_unfinished_move_journal))
+        fm.addAction(QAction("🕒 Geplante Verschiebeaufträge", self,
+                             triggered=lambda: _show_scheduled_moves(self, self._ensure_converter_widget)))
+        fm.addAction(QAction("📋 Auftragsverlauf", self,
+                             triggered=lambda: _show_job_history(self)))
         fm.addSeparator()
         fm.addAction(QAction("❌ Beenden", self,
                              triggered=self.close,
@@ -66,6 +90,8 @@ class MainWindowMenuMixin:
                              triggered=self._open_settings_save))
         sm.addAction(QAction("📦 Ausgabecontainer", self,
                              triggered=self._open_settings_containers))
+        sm.addAction(QAction("Qualität, Dateigröße und Filmkorn", self,
+                             triggered=lambda: self._exec_settings_dialog(visible_sections=("quality_target", "video_rate"))))
         sm.addAction(QAction("✂️ Auto-Crop", self,
                              triggered=self._open_settings_autocrop))
         sm.addAction(QAction("✅ Output-Validierung / Reparatur", self,
@@ -178,6 +204,7 @@ class MainWindowMenuMixin:
             ("audio_video_matcher", "🎧 Audio-Video-Matcher"),
             ("subtitle", "💬 Untertitel"),
             ("movie_renamer", "🎞 Renamer"),
+            ("general_rename", "Dateien umbenennen"),
             ("quality_tester", "🧪 Qualitätstester"),
         ]:
             act = QAction(label, self, checkable=True)

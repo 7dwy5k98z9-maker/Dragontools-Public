@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from dragontools.core.codec_profile_assistant import (
     assistant_profiles_for_codec,
     profile_for_assistant_key,
@@ -56,3 +58,25 @@ def test_anime_series_cpu_profile_uses_animation_and_more_lookahead():
     assert profile["encoder_options"]["tune"] == "animation"
     assert profile["encoder_options"]["bf"] == 10
     assert profile["encoder_options"]["rc_lookahead"] == 60
+
+
+@pytest.mark.parametrize(("key", "arguments"), [
+    ("h265_measured_fast", {"-c:v": "hevc_nvenc", "-preset": "p6", "-cq": "26", "-multipass": "qres"}),
+    ("h265_measured_balanced", {"-c:v": "libx265", "-preset": "medium", "-crf": "22"}),
+    ("h265_measured_small", {"-c:v": "libx265", "-preset": "medium", "-crf": "25"}),
+])
+def test_measured_h265_profiles_reach_the_encoder_as_selected(tmp_path, key, arguments):
+    from dragontools.core.encoder_profile_override import effective_encoder_settings, profile_to_override
+    from dragontools.core.profile_manager import ProfileManager
+    from dragontools.worker.encoder_args import _vid_args
+
+    profile = ProfileManager(tmp_path / "profiles.json").get(key)
+    assert profile == profile_for_assistant_key("h265", key)
+    settings = effective_encoder_settings(
+        default_codec="h265", default_crf=18, default_preset="slow", default_scale_mode="720p",
+        default_encoder_options={"encoder": "qsv", "lookahead_depth": 100},
+        file_override={"encoder_profile": profile_to_override(key, profile, default_codec="h265")},
+    )
+    args = _vid_args(settings["codec"], settings["crf"], settings["preset"], settings["encoder_options"])
+    assert settings["scale_mode"] == "original"
+    assert {flag: args[args.index(flag) + 1] for flag in arguments} == arguments

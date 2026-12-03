@@ -62,6 +62,7 @@ def _nvenc(
     preset: str = "p6",
     bframes: int = 4,
     lookahead: int = 32,
+    multipass: str = "auto",
 ) -> CodecProfileSuggestion:
     return CodecProfileSuggestion(
         key=key,
@@ -81,7 +82,7 @@ def _nvenc(
                 "bref_mode": "middle",
                 "rc_lookahead": lookahead,
                 "lookahead_level": "auto",
-                "multipass": "auto",
+                "multipass": multipass,
                 "aq_strength": 8,
                 "spatial_aq": True,
                 "temporal_aq": True,
@@ -252,8 +253,7 @@ def assistant_profiles_for_codec(codec: str) -> list[CodecProfileSuggestion]:
                 cq=28,
             ),
         ]
-    suggestions: list[CodecProfileSuggestion] = []
-    suggestions.extend(_h265_start_profile_set(
+    suggestions = _h265_start_profile_set(
         key_base="anime_series",
         label_base="Anime Serie",
         tune="animation",
@@ -264,7 +264,31 @@ def assistant_profiles_for_codec(codec: str) -> list[CodecProfileSuggestion]:
         lookahead=60,
         bframes=10,
         nvenc_lookahead=40,
-    ))
+    )
+    suggestions.extend([
+        _nvenc(
+            codec="h265",
+            key="h265_measured_fast",
+            label="Schnell (NVENC)",
+            description="GPU, p6, CQ 26, Viertelauflösung im ersten Pass",
+            cq=26,
+            multipass="qres",
+        ),
+        _cpu_h265(
+            key="h265_measured_balanced",
+            label="Ausgewogen (CPU)",
+            description="x265, medium, CRF 22 für mehr Detailerhalt",
+            crf=22,
+            preset="medium",
+        ),
+        _cpu_h265(
+            key="h265_measured_small",
+            label="Platz sparen (CPU)",
+            description="x265, medium, CRF 25 für weniger Speicherbedarf",
+            crf=25,
+            preset="medium",
+        ),
+    ])
     suggestions.extend(_h265_start_profile_set(
         key_base="tv_series",
         label_base="TV Serie",

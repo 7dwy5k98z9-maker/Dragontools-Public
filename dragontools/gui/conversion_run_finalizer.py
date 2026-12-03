@@ -47,7 +47,8 @@ class ConversionRunFinalizerMixin:
             aborted = bool(getattr(finished_thread, "abort_requested", False))
             if report.shutdown_requested or aborted:
                 self._state.watch_intake_blocked = True
-            self._archive_restored_journal()
+            if not (keep_move_queue and finished_thread is None):
+                self._archive_restored_journal()
             report.move_log = list(getattr(self._state, "move_report_log", []) or []) + list(move_log or [])
             report.move_ok = int(getattr(self._state, "move_ok_count", 0) or 0) + int(move_ok or 0)
             report.move_errors = int(getattr(self._state, "move_error_count", 0) or 0) + int(move_errors or 0)

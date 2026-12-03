@@ -6,8 +6,8 @@ from typing import Any
 from ..core.lang_codes import canonical_lang
 from ..core.models import AudioStream
 from .audio_selection import AudioOutput
+from .audio_transcode_policy import audio_transcode_decision
 from .audio_rules import (
-    audio_requires_transcode,
     choose_audio_streams,
     default_transcode_target,
     normalize_audio_codec,
@@ -91,6 +91,7 @@ def select_streams_for_plan(
     apply_language_rules: bool,
     custom_tracks_declared: bool = False,
     output: Callable[[AudioStream], AudioOutput] | None = None,
+    selection_notes: dict[int, str] | None = None,
 ) -> list[AudioStream]:
     """Select streams while preserving the precedence of custom track mapping."""
     if audio_mode == "custom" and (custom_track_map or custom_tracks_declared):
@@ -101,7 +102,7 @@ def select_streams_for_plan(
             if index in stream_map and custom_track_map[index].get("mode") != "drop"
         ]
     if apply_language_rules:
-        return choose_audio_streams(audio_streams, rules, output=output)
+        return choose_audio_streams(audio_streams, rules, output=output, selection_notes=selection_notes)
     return list(audio_streams)
 
 
@@ -113,30 +114,41 @@ def resolve_track_transcode(
     audio_mode: str,
     legacy_action: str,
     custom_entry: dict[str, Any] | None,
-) -> tuple[bool, dict[str, Any]]:
+) -> tuple[bool, dict[str, Any], str]:
     """Resolve copy/transcode and raw target before processing filters are applied."""
-    needs_transcode, target = audio_requires_transcode(stream, rules)
+    needs_transcode, target, reason = audio_transcode_decision(stream, rules)
     source_codec = normalize_audio_codec(stream.codec)
+    container_forces_transcode = container == "mp4" and source_codec not in MP4_COMPATIBLE_AUDIO_CODECS
+    container_reason = "Der MP4-Container unterstützt diesen Quellcodec für direktes Kopieren nicht."
 
-    if container == "mp4" and source_codec not in MP4_COMPATIBLE_AUDIO_CODECS:
+    if container_forces_transcode:
         needs_transcode, target = _default_transcode(stream, rules)
+        reason = container_reason
 
     if custom_entry and custom_entry.get("mode") == "custom":
         needs_transcode, target = _apply_custom_track_override(stream, custom_entry)
-    elif audio_mode == "custom":
+        reason = _manual_audio_reason(needs_transcode)
+    elif audio_mode == "custom" and legacy_action in {"copy", "eac3", "aac"}:
         needs_transcode, target = _apply_legacy_action(
             stream,
             rules,
             legacy_action=legacy_action,
-            current_needs=needs_transcode,
-            current_target=target,
         )
+        reason = _manual_audio_reason(needs_transcode)
 
     # Final, non-overridable MP4 guard. A custom "copy" cannot bypass it.
-    if container == "mp4" and not needs_transcode and source_codec not in MP4_COMPATIBLE_AUDIO_CODECS:
+    if container_forces_transcode and not needs_transcode:
         needs_transcode, target = _default_transcode(stream, rules)
+        reason = container_reason
 
-    return needs_transcode, target
+    return needs_transcode, target, reason
+
+
+def _manual_audio_reason(needs_transcode: bool) -> str:
+    return (
+        "Die Dateieinstellung verlangt eine Konvertierung."
+        if needs_transcode else "Die Dateieinstellung verlangt direktes Kopieren."
+    )
 
 
 def _apply_custom_track_override(
@@ -163,8 +175,6 @@ def _apply_legacy_action(
     rules: dict[str, Any],
     *,
     legacy_action: str,
-    current_needs: bool,
-    current_target: dict[str, Any],
 ) -> tuple[bool, dict[str, Any]]:
     if legacy_action == "copy":
         return False, {
@@ -176,13 +186,11 @@ def _apply_legacy_action(
         _, target = _default_transcode(stream, rules)
         target["codec"] = "eac3"
         return True, target
-    if legacy_action == "aac":
-        return True, (
-            {"codec": "aac", "channels": 2, "bitrate": 256000}
-            if safe_int(stream.channels, 0) >= 2
-            else {"codec": "aac", "channels": 1, "bitrate": 128000}
-        )
-    return current_needs, current_target
+    return True, (
+        {"codec": "aac", "channels": 2, "bitrate": 256000}
+        if safe_int(stream.channels, 0) >= 2
+        else {"codec": "aac", "channels": 1, "bitrate": 128000}
+    )
 
 
 def default_target_for_stream(stream: AudioStream, rules: dict[str, Any]) -> dict[str, Any]:

@@ -2,7 +2,7 @@
 """Öffentliche Fassade für den erwarteten finalen Medienvertrag."""
 from __future__ import annotations
 
-from ..rules.audio_plan import compute_audio_track_plan
+from ..rules.audio_plan import AudioTrackDecision, compute_audio_track_plan
 from ..rules.audio_rules import normalize_audio_codec
 from ..rules.subtitle_rules import build_mp4_subtitle_storage_plan, compute_subtitle_plan
 from .media_contract_builder import build_media_contract
@@ -45,6 +45,7 @@ def build_expected_media_contract(
     effective_scale_mode: str | None = None,
     crop_filter: str | None = None,
     externalized_subtitle_stream_indices=(),
+    audio_plan: list[AudioTrackDecision] | None = None,
 ) -> ExpectedMediaContract:
     return build_media_contract(
         media_info=media_info,
@@ -61,6 +62,7 @@ def build_expected_media_contract(
         crop_filter=crop_filter,
         externalized_subtitle_stream_indices=externalized_subtitle_stream_indices,
         audio_planner=compute_audio_track_plan,
+        audio_plan=audio_plan,
         subtitle_planner=compute_subtitle_plan,
         mp4_storage_planner=build_mp4_subtitle_storage_plan,
         audio_codec_family=_audio_codec_family,

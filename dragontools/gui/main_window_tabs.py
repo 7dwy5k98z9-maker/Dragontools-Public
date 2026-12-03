@@ -103,6 +103,7 @@ class MainWindowTabsMixin:
             ("audio_video_matcher", "Audio-Video-Matcher"),
             ("subtitle", "Untertitel"),
             ("movie_renamer", "Renamer"),
+            ("general_rename", "Dateien umbenennen"),
             ("quality_tester", "Qualitätstester"),
         ]
 
@@ -205,6 +206,7 @@ class MainWindowTabsMixin:
             "audio_video_matcher": "Audio-Video-Matcher",
             "subtitle": "Untertitel",
             "movie_renamer": "Renamer",
+            "general_rename": "Dateien umbenennen",
             "quality_tester": "Qualitätstester",
         }.get(key, key)
 
@@ -236,6 +238,9 @@ class MainWindowTabsMixin:
         elif key == "movie_renamer":
             from .movie_renamer_widget import MovieRenamerWidget
             return MovieRenamerWidget()
+        elif key == "general_rename":
+            from .general_rename_widget import GeneralRenameWidget
+            return GeneralRenameWidget()
         elif key == "quality_tester":
             from .quality_tester_widget import QualityTesterWidget
             return QualityTesterWidget()

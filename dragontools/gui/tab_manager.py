@@ -83,6 +83,7 @@ class TabManagerDialog(QDialog):
         ("audio_video_matcher", "Audio-Video-Matcher"),
         ("subtitle", "Untertitel"),
         ("movie_renamer", "Renamer"),
+        ("general_rename", "Dateien umbenennen"),
         ("quality_tester", "Qualitätstester"),
     ]
 

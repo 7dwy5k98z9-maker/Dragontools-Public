@@ -81,6 +81,8 @@ class TimestampCandidateValidator:
         all_messages = list(messages)
         if not guard.ok:
             all_messages.extend(message for message in guard.messages if message not in all_messages)
+        if not (ok and guard.ok):
+            return CandidateValidation(False, repaired_info, verify_result, all_messages)
 
         # Die Reparatur ist lossless. Daher müssen Paketanzahl und Paketnutzdaten
         # pro Stream bitidentisch bleiben; nur Container-/Paketzeitstempel dürfen
@@ -108,7 +110,7 @@ class TimestampCandidateValidator:
             )
 
         return CandidateValidation(
-            ok=bool(ok and guard.ok and packet_result.ok and packet_result.available),
+            ok=bool(packet_result.ok and packet_result.available),
             repaired_info=repaired_info,
             verify_result=verify_result,
             messages=all_messages,

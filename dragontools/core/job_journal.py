@@ -127,14 +127,22 @@ class JobJournal:
             self._add_current_file(input_path)
             self._touch()
 
-    def finish_file(self, input_path: str, *, output_path: str = "", status: str = "", message: str = "") -> None:
+    def finish_file(self, input_path: str, *, output_path: str = "", status: str = "", message: str = "",
+                    artifacts: dict | None = None) -> None:
         with self._lock:
             row = self._row(input_path)
             row["status"] = normalize_status(status)
             row["output_path"] = str(output_path or "")
             row["message"] = str(message or "")
+            if artifacts is not None:
+                row["artifacts"] = deepcopy(artifacts)
             row["finished_at"] = now_iso()
             self._remove_current_file(input_path)
+            self._touch()
+
+    def record_job_report(self, input_path: str, report: dict) -> None:
+        with self._lock:
+            self._row(input_path)["report"] = deepcopy(report)
             self._touch()
 
     def update_queue_order(

@@ -6,7 +6,7 @@ import sys
 import os
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QMenu, QWidget
+from PyQt6.QtWidgets import QMenu, QPushButton, QWidget
 import pytest
 
 from dragontools.worker import parallel_converter_thread as parallel
@@ -212,7 +212,7 @@ def test_converter_list_context_menu_contains_real_pause_action(qtbot, monkeypat
     rows.add_path(a)
     rows.resize(600, 200)
     rows.show()
-    owner._ui = SimpleNamespace(file_list=rows)
+    owner._ui = SimpleNamespace(file_list=rows, move_only_btn=QPushButton(owner))
     owner._state = SimpleNamespace(thread=parent, file_overrides={})
     owner._controller = SimpleNamespace(is_file_active=lambda _: True, active_worker=lambda: parent)
     owner._context_selected_paths = lambda path: [path]

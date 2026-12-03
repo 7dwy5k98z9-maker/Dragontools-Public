@@ -7,10 +7,31 @@ from pathlib import Path
 from typing import Any
 
 from .move_conflicts import find_target_conflicts, format_conflict_names
+from .rules_preview_common import preview_uses_strip_only
 
 
 VERY_LOW_FREE_BYTES = 512 * 1024 * 1024
 LONG_PATH_WARNING_LENGTH = 240
+_MIB = 1024**2
+
+
+def _planned_storage(preview, source_size):
+    size_mib = (preview.get("video_rate_plan") or {}).get("size_mib")
+    if not isinstance(size_mib, int) or size_mib <= 0 or preview_uses_strip_only(preview):
+        return {"output_required_bytes": source_size, "move_required_bytes": source_size}
+
+    estimated = size_mib * _MIB
+    sidecar_allowance = max(16 * _MIB, estimated // 20)
+    workspace_allowance = 0
+    if preview.get("pipeline") in {"dv", "hdrplus"}:
+        # Source extraction and intermediate elementary streams may coexist
+        # with the final container in these pipelines.
+        workspace_allowance = source_size + 2 * estimated
+    return {
+        "estimated_output_bytes": estimated,
+        "output_required_bytes": estimated + sidecar_allowance + workspace_allowance,
+        "move_required_bytes": estimated + sidecar_allowance,
+    }
 
 
 def _text(value: Any, fallback: str = "-") -> str:
@@ -116,9 +137,10 @@ def filesystem_preflight(
 
     src = Path(path)
     container = _text(preview.get("target_container"), "mkv").lstrip(".").lower()
+    output_codec = (preview.get("target_codec") or codec) if preview_uses_strip_only(preview) else codec
     paths = _planned_output_paths(
         path,
-        codec=codec,
+        codec=output_codec,
         container=container,
         overwrite_original=overwrite_original,
     )
@@ -136,6 +158,7 @@ def filesystem_preflight(
     except Exception:
         source_size = 0
     info["source_size"] = source_size
+    info.update(_planned_storage(preview, source_size))
 
     output_dir = Path(paths["output_dir"])
     if output_dir.exists() and not output_dir.is_dir():
@@ -178,20 +201,23 @@ def filesystem_preflight(
         if free < VERY_LOW_FREE_BYTES:
             warnings.append(f"Sehr wenig freier Speicher am Ausgabeziel: {format_gb(free)}")
             error = True
-        elif source_size and free < source_size:
+        elif free < info["output_required_bytes"]:
+            basis = "Größenziel mit Reserve" if info.get("estimated_output_bytes") else "Quelldatei"
             warnings.append(
-                "Freier Speicher am Ausgabeziel ist kleiner als die Quelldatei "
-                f"({format_gb(free)} frei, Quelle {format_gb(source_size)})."
+                f"Freier Speicher am Ausgabeziel ist kleiner als der geplante Bedarf ({basis}, "
+                f"{format_gb(info['output_required_bytes'])} geplant, {format_gb(free)} frei)."
             )
 
     move_info, move_warnings, move_error = _move_destination_preflight(
-        dict(preview.get("move") or {}), final_path)
+        dict(preview.get("move") or {}), final_path,
+        required_bytes=info["move_required_bytes"] if info.get("estimated_output_bytes") else None,
+    )
     info.update(move_info)
     warnings.extend(move_warnings)
     return info, warnings, error or move_error
 
 
-def _move_destination_preflight(move: dict[str, Any], final_path: Path):
+def _move_destination_preflight(move: dict[str, Any], final_path: Path, *, required_bytes: int | None):
     info: dict[str, Any] = {}
     warnings: list[str] = []
     error = False
@@ -211,6 +237,11 @@ def _move_destination_preflight(move: dict[str, Any], final_path: Path):
         if move_free is not None and move_free < VERY_LOW_FREE_BYTES:
             warnings.append(f"Sehr wenig freier Speicher am Verschiebe-Ziel: {format_gb(move_free)}")
             error = True
+        elif move_free is not None and required_bytes is not None and move_free < required_bytes:
+            warnings.append(
+                "Freier Speicher am Verschiebe-Ziel ist kleiner als das Größenziel mit Reserve "
+                f"({format_gb(required_bytes)} geplant, {format_gb(move_free)} frei)."
+            )
 
         destination = move_dir / final_path.name
         info["move_destination"] = str(destination)

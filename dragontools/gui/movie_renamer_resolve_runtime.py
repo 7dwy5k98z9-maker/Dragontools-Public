@@ -31,7 +31,7 @@ class RenamerResolveRuntimeMixin:
         self._utility_start_owner = UtilityStartOwner(self)
         try:
             config = self._resolve_config()
-            self._launch_resolve_thread(versioned, config, automatic)
+            self._launch_resolve_thread(versioned, config, automatic, priority=priority)
         except OnlineMetadataAuthError as exc:
             self._start_failed(jobs, str(exc), automatic, missing_auth=True)
         except Exception as exc:
@@ -39,12 +39,14 @@ class RenamerResolveRuntimeMixin:
         finally:
             self._utility_start_owner = None
 
-    def _launch_resolve_thread(self, jobs, config, automatic):
+    def _launch_resolve_thread(self, jobs, config, automatic, *, priority=False):
         self.is_automatic = automatic
         self.view.set_busy(True)
         self.view.status_lbl.setText(f'Metadaten-Vorschläge werden geladen: {len(jobs)} Datei(en).')
         thread = self._create_resolve_thread(jobs, config)
         self.thread = thread
+        if priority:
+            thread.enqueue_priority(jobs)
         def proposal(path, request_id, result):
             if self.thread is thread and receiver_is_alive(self.owner) and not self._shutdown_requested:
                 self.on_proposal_ready(path, request_id, result)

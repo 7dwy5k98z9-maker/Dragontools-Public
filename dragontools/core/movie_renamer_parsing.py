@@ -7,7 +7,7 @@ from pathlib import Path
 from .movie_renamer_models import ParsedMovieReleaseName, ParsedSeriesReleaseName
 from .online_metadata_common import default_episode_title, normalize_episode_metadata_title, parse_series_query
 from .path_syntax import path_compare_key
-from .move_companion_discovery import discover_move_companions
+from .move_companion_discovery import RenameCompanionIndex, discover_move_companions
 from .move_transaction import publish_staged_no_replace
 from .sidecar_journal import SidecarJournal
 from .sidecar_transaction import SidecarCommitTransaction
@@ -356,7 +356,9 @@ def _cleanup_episode_title(value: str) -> str:
     return text
 
 
-def rename_movie_file(source_path: str | Path, target_name: str) -> Path:
+def rename_movie_file(
+    source_path: str | Path, target_name: str, *, companion_index: RenameCompanionIndex | None = None,
+) -> Path:
     """Rename one media file and its stem-bound companions transactionally.
 
     The Renamer is not a remuxer: changing ``.mkv`` to ``.mp4`` by filename
@@ -386,9 +388,15 @@ def rename_movie_file(source_path: str | Path, target_name: str) -> Path:
     if (target.exists() or target.is_symlink()) and target_key != source_key:
         raise FileExistsError(f"Zieldatei existiert bereits: {target}")
 
-    return rename_prepared_file(source, target,
-        discover_companions=discover_move_companions, publish=publish_staged_no_replace,
-        transaction_cls=SidecarCommitTransaction, journal_cls=SidecarJournal)
+    expected = companion_index.for_video(source) if companion_index is not None else None
+    companions = list(expected) if expected is not None else [Path(path) for path in discover_move_companions(source)]
+    result = rename_prepared_file(
+        source, target, companions=companions, expected_companions=expected,
+        publish=publish_staged_no_replace, transaction_cls=SidecarCommitTransaction, journal_cls=SidecarJournal,
+    )
+    if companion_index is not None:
+        companion_index.consume(companions)
+    return result
 
 
 def _movie_release_group(stem, match):

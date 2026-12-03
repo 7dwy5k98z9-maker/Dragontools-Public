@@ -22,9 +22,8 @@ class QualityTesterFilesMixin:
 
     def _add_folder_dialog(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Ordner auswählen")
-        if not folder:
-            return
-        self._add_paths([str(p) for p in _iter_video_files_in_folder(folder)])
+        if folder:
+            self._add_paths([folder])
 
     def _add_paths(self, paths: list[str]) -> None:
         existing = {
@@ -33,21 +32,28 @@ class QualityTesterFilesMixin:
             if self.file_table.item(row, 1)
         }
         for raw in paths or []:
-            path = Path(raw)
-            if path.is_dir():
-                for child in _iter_video_files_in_folder(str(path)):
-                    self._add_paths([str(child)])
+            if not raw or not str(raw).strip():
                 continue
-            if not path.exists() or not is_video_file(path):
-                continue
-            key = path_compare_key(path)
-            if key in existing:
-                continue
-            existing.add(key)
-            row = self.file_table.rowCount()
-            self.file_table.insertRow(row)
-            self.file_table.setItem(row, 0, QTableWidgetItem(path.name))
-            self.file_table.setItem(row, 1, QTableWidgetItem(str(path.resolve())))
+            if Path(raw).is_dir():
+                candidates, _ignored = _iter_video_files_in_folder(raw)
+            else:
+                candidates = [raw]
+            for candidate in candidates:
+                path = Path(candidate)
+                if not is_video_file(path) or not path.is_file():
+                    continue
+                try:
+                    resolved = path.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    continue
+                key = path_compare_key(resolved)
+                if key in existing:
+                    continue
+                existing.add(key)
+                row = self.file_table.rowCount()
+                self.file_table.insertRow(row)
+                self.file_table.setItem(row, 0, QTableWidgetItem(path.name))
+                self.file_table.setItem(row, 1, QTableWidgetItem(str(resolved)))
 
     def _remove_selected_files(self) -> None:
         rows = sorted({idx.row() for idx in self.file_table.selectedIndexes()}, reverse=True)

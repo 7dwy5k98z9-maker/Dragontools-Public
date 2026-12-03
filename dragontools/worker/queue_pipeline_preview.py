@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from .base_worker import BaseWorker
+from .owned_probe import owned_audio_rate_probe
 from .utility_media_analysis import analyze_owned_media
-from .hdr10plus_generator_client import HDR10PlusGeneratorClient, generator_executable_available
+from .hdr10plus_generator_client import probe_generator_version
 from ..core.media_analyzer import analyze_source_media as analyze_media
 from ..core.rules_preview import build_rules_preview
 
@@ -21,6 +22,7 @@ class QueuePipelinePreviewWorker(BaseWorker):
 
     def run(self):
         generator_available = None
+        audio_rate_probe = owned_audio_rate_probe(self, getattr(self.tools, "ffprobe", ""))
         for job in self.jobs:
             if self.abort_requested:
                 break
@@ -42,7 +44,8 @@ class QueuePipelinePreviewWorker(BaseWorker):
                     options["default_encoder_options"] = dict(options["default_encoder_options"])
                     options["default_encoder_options"]["_hdr10plus_generator_available"] = generator_available
                 preview = build_rules_preview(
-                    job["path"], tools=self.tools, media_info=media_info, **options,
+                    job["path"], tools=self.tools, media_info=media_info,
+                    audio_rate_probe=audio_rate_probe, **options,
                 )
                 error = ""
             except Exception as exc:
@@ -51,12 +54,4 @@ class QueuePipelinePreviewWorker(BaseWorker):
                 self.finished_with_result.emit((job, media_info, preview, error))
 
     def _generator_available(self):
-        path = str(getattr(self.tools, "hdr10plus_generator", "") or "")
-        if not generator_executable_available(path):
-            return False
-        result = HDR10PlusGeneratorClient(
-            path, worker=self, log=self._log,
-            ffmpeg_path=getattr(self.tools, "ffmpeg", "ffmpeg"),
-            ffprobe_path=getattr(self.tools, "ffprobe", "ffprobe"),
-        ).probe_version()
-        return bool(result.success and result.version)
+        return probe_generator_version(self.tools, worker=self, log=self._log)

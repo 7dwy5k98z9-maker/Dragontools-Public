@@ -6,6 +6,9 @@ from ..core.codec_utils import (
     value_or_default,
 )
 from ..core.type_utils import _safe_bool, _safe_int
+from ..core.video_rate_control import (
+    MAX_AV1_FILM_GRAIN, VideoRateControl, bounded_video_option, rate_uses_average_for_peak,
+)
 from .hdr10_optimization import hdr10_optimization_enabled
 
 
@@ -57,7 +60,9 @@ def _cpu_args(codec, crf, preset, encoder_options):
     raw_crf = 23 if raw_crf is None else raw_crf
     crf_max = 63 if codec == "av1" else 51
     crf_value = max(0, min(crf_max, raw_crf))
-    args = ["-c:v", em[codec], "-crf", str(crf_value), "-preset", str(preset)]
+    average = encoder_options.get("_target_video_kbps")
+    rate_args = ["-b:v", f"{average}k"] if average else ["-crf", str(crf_value)]
+    args = ["-c:v", em[codec], *rate_args, "-preset", str(preset)]
     if codec == "h265":
         o = encoder_options
         p: list[str] = []
@@ -89,8 +94,19 @@ def _cpu_args(codec, crf, preset, encoder_options):
         if p:
             args += ["-x265-params", ":".join(p)]
         args += _h265_10bit_args("cpu")
-    elif codec == "av1" and encoder_options.get("_force_10bit"):
-        args += _av1_10bit_args("cpu")
+    elif codec == "av1":
+        if encoder_options.get("_force_10bit"):
+            args += _av1_10bit_args("cpu")
+        params = []
+        if average and VideoRateControl.from_options(encoder_options).peak_kbps:
+            # SVT CBR needs a low-delay prediction structure. FFmpeg uses equal
+            # average/max rates to select CBR, but still forwards the max as CRF-only mbr.
+            params.extend(("pred-struct=1", "mbr=0", "overshoot-pct=0"))
+        film_grain = bounded_video_option(encoder_options, "av1_film_grain", MAX_AV1_FILM_GRAIN)
+        if film_grain:
+            params.extend((f"film-grain={film_grain}", "film-grain-denoise=1"))
+        if params:
+            args += ["-svtav1-params", ":".join(params)]
     return args
 
 
@@ -106,9 +122,9 @@ def _nvenc_args(codec, crf, encoder_options):
         "-c:v", enc,
         "-preset", str(value_or_default(o.get("preset"), "p6")),
         "-rc", "vbr",
-        "-cq", str(cq),
-        "-b:v", "0",
     ]
+    average = o.get("_target_video_kbps")
+    args += ["-b:v", f"{average}k"] if average else ["-cq", str(cq), "-b:v", "0"]
     # Use the canonical FFmpeg/NVENC spellings.  Older FFmpeg releases
     # accepted underscore aliases as well, but current builds expose only the
     # hyphenated names for Spatial/Temporal AQ.  Keeping the canonical form
@@ -220,9 +236,20 @@ def _vid_args(codec, crf, preset, encoder_options):
         raise ValueError(
             f"Nicht unterstützter Encoder: {e!r}. Erlaubt: amf, cpu, nvenc, qsv."
         )
-    if e == "cpu":
-        return _cpu_args(codec, crf, preset, encoder_options)
-    return builders[e](codec, crf, encoder_options)  # type: ignore[index]
+    rate = VideoRateControl.from_options(encoder_options)
+    rate.validate(e)
+    if rate.size_mib and not encoder_options.get("_target_video_kbps"):
+        raise ValueError("Die Videobitrate für das Dateigrößenziel wurde noch nicht berechnet.")
+    peak, buffer = rate.peak_arguments(codec, e, encoder_options.get("_target_video_kbps", 0))
+    average = encoder_options.get("_target_video_kbps") or peak
+    if peak and rate_uses_average_for_peak(codec, e):
+        # FFmpeg's NVENC CQ mode discards VBV. SVT-AV1 applies its client buffer in CBR.
+        encoder_options = {**encoder_options, "_target_video_kbps": min(average, peak)}
+    args = (_cpu_args(codec, crf, preset, encoder_options) if e == "cpu"
+            else builders[e](codec, crf, encoder_options))  # type: ignore[index]
+    if peak:
+        args += ["-maxrate:v", f"{peak}k", "-bufsize:v", f"{buffer}k"]
+    return args
 
 
 def _scale(scale_mode):

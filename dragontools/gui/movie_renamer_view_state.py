@@ -137,6 +137,10 @@ class MovieRenamerViewStateMixin:
         self._rename_busy = busy
         self._apply_busy_state()
 
+    def set_intake_busy(self, busy: bool) -> None:
+        self._intake_busy = busy
+        self._apply_busy_state()
+
     def _apply_busy_state(self) -> None:
         rename_busy = getattr(self, "_rename_busy", False)
         search_busy = getattr(self, "_search_busy", False)
@@ -145,3 +149,5 @@ class MovieRenamerViewStateMixin:
             button.setEnabled(not rename_busy)
         for button in self.blocked_during_search:
             button.setEnabled(not (search_busy or rename_busy))
+        if getattr(self, "_intake_busy", False):
+            self.rename_btn.setEnabled(False)

@@ -13,12 +13,13 @@ from ..rules.audio_plan import output_default_for_decision
 from .audio_metadata_args import audio_output_title, audio_output_forced
 
 
-def _build_audio_tracks(media_info, file_override, container, *, audio_planner, audio_codec_family):
-    plan = audio_planner(
-        audio_streams=list(getattr(media_info, "audio_streams", []) or []),
-        file_override=file_override,
-        container=container,
-    )
+def _build_audio_tracks(media_info, file_override, container, *, audio_planner, audio_codec_family, audio_plan):
+    if audio_plan is None:
+        audio_plan = audio_planner(
+            audio_streams=list(getattr(media_info, "audio_streams", []) or []),
+            file_override=file_override,
+            container=container,
+        )
     return tuple(
         ExpectedAudioTrack(
             codec=audio_codec_family(decision.target_codec),
@@ -31,7 +32,7 @@ def _build_audio_tracks(media_info, file_override, container, *, audio_planner, 
             forced=(audio_output_forced(decision) if str(container).lower() == "mkv" else None),
             duration_s=getattr(decision.stream, "duration_s", None),
         )
-        for decision in plan
+        for decision in audio_plan
     )
 
 
@@ -226,6 +227,7 @@ def build_media_contract(
     crop_filter: str | None,
     externalized_subtitle_stream_indices=(),
     audio_planner: Callable[..., Any],
+    audio_plan: list | None = None,
     subtitle_planner: Callable[..., Any],
     mp4_storage_planner: Callable[..., Any],
     audio_codec_family: Callable[[str | None], str],
@@ -237,6 +239,7 @@ def build_media_contract(
         container,
         audio_planner=audio_planner,
         audio_codec_family=audio_codec_family,
+        audio_plan=audio_plan,
     )
     subtitle_tracks = _build_subtitle_tracks(
         media_info,

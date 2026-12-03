@@ -1,10 +1,10 @@
 """Persist HDR recovery artifacts before permitting intermediate cleanup."""
 import json
-import os
 import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from ..core.move_transaction import publish_staged_no_replace
 from .hdrplus_runtime_models import HDRPlusPipelineOutcome
 
 
@@ -105,7 +105,7 @@ def preserve_hdrplus_failure(context, paths, stage, *, extra_paths=(), force_pre
         )
         copied.append(staging / "recovery.json")
 
-        os.replace(staging, final_dir)
+        publish_staged_no_replace(staging, final_dir)
         if paths.workspace is not None:
             paths.workspace.mark_persisted()
         archived_paths = tuple(str(final_dir / p.name) for p in copied)

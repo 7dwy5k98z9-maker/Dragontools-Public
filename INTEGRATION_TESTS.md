@@ -13,6 +13,158 @@ python -m pytest -m "not dv_hdr_integration"
 
 `DRAGONTOOLS_REQUIRE_QT_TESTS=1` sorgt dafür, dass fehlendes PyQt6/pytest-qt nicht still als Skip behandelt wird. Der GitHub-Workflow führt diese Suite bei Push/Pull-Request auf Windows und Linux aus. Zusätzlich prüft Ruff Syntax- und Undefined-Name-Fehler (`E9,F821,F822,F823`).
 
+## Eigene Geräteprofile im Simulator
+
+```powershell
+python -m pytest -q dragontools/tests/test_device_playback.py
+```
+
+Die Prüfung legt ein Profil aus einer Vorlage im Qt-Simulator an, bearbeitet es und öffnet den Dialog mit den gespeicherten Werten erneut. Dabei werden Status, Bericht und Löschung geprüft. Weitere Fälle decken die fünf Bildsignale, rationale Bildraten, variable Bildraten, fehlende Videobitraten und den Schutz vor konkurrierenden Änderungen ab.
+
+## Renamer-Laufzeit messen
+
+Im Git-Arbeitsordner mit installierter PyQt6-Laufzeit ausführen.
+
+```powershell
+python -m scripts.benchmark_renamer --sizes 10 100 --repeats 3 --latency-ms 20 --slow-first-ms 800
+```
+
+Der Benchmark verwendet temporäre lokale Dateien mit je einer SRT- und NFO-Begleitdatei. Er misst die Ordneraufnahme einschließlich Tabellenaufbau, die Vorschlagssuche und das Umbenennen über die Qt-Oberfläche. Nach jedem Lauf prüft er die Namen von Videos und Begleitdateien.
+
+TMDB und TheTVDB liefern simulierte Filmtreffer über die normalen Client- und Cachepfade. Der warme Lauf verwendet mit neu erzeugten Clients den zuvor gefüllten Festplattencache. Beim dritten Lauf beginnt die Suche wieder mit leerem Cache und die erste TheTVDB-Antwort wartet länger.
+
+Die JSON-Ausgabe enthält Mediane in Sekunden und Aufrufzahlen pro Provider. `first_s` misst bis zum ersten angezeigten Vorschlag, `last_s` bis zum letzten und `finished_s` bis zum Ende des Workers. Für Vorher-nachher-Vergleiche dieselben Parameter auf demselben Rechner und Laufwerk verwenden.
+
+Lokale Windows-Baseline für 9.9.6, Stand `b959f89`. Alle Zeiten in Sekunden.
+
+| Dateien | Ordneraufnahme | Letzter Vorschlag, kalt | Letzter Vorschlag, warm | Erster Vorschlag, langsamer Provider | Umbenennen |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0,005 | 0,519 | 0,064 | 0,839 | 0,511 |
+| 100 | 0,023 | 5,164 | 0,651 | 0,842 | 7,945 |
+
+Die kalte Suche mit 100 Filmen löste je 100 simulierte Aufrufe bei TMDB und TheTVDB aus. Die warme Suche kam mit null Aufrufen aus. Diese Werte wurden mit synthetischen Filmnamen und lokalen Testdateien gemessen. Serienbestände, NAS-Zugriffe und echte Providerlatenzen können davon abweichen.
+
+Nach der gebündelten Ordnersuche und dem Pfadindex ergab derselbe Windows-Lauf folgende Mediane in Sekunden.
+
+| Dateien | Ordneraufnahme | Letzter Vorschlag, kalt | Letzter Vorschlag, warm | Erster Vorschlag, langsamer Provider | Umbenennen |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0,018 | 0,531 | 0,080 | 0,863 | 0,661 |
+| 100 | 0,031 | 5,556 | 0,646 | 0,843 | 5,305 |
+
+Beim Umbenennen zählt die Begleitdateiliste, die für jeden beteiligten Quellordner beim ersten Zugriff erfasst wird. Vor der Übernahme prüft die Transaktion die erfassten Begleitdateien und ihre Zielnamen erneut.
+
+Mit parallel abgefragten Providern ergab derselbe Windows-Lauf für die Vorschlagssuche folgende Mediane in Sekunden.
+
+| Dateien | Erster Vorschlag, kalt | Letzter Vorschlag, kalt | Letzter Vorschlag, warm | Erster Vorschlag, langsamer Provider | Letzter Vorschlag, langsamer Provider |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0,050 | 0,314 | 0,073 | 0,812 | 1,091 |
+| 100 | 0,053 | 2,981 | 0,483 | 0,837 | 3,665 |
+
+Der Renamer verarbeitet jeweils einen Dateiauftrag. Bei zwei Providern kann pro Anbieter ein Aufruf gleichzeitig laufen. Identische erzwungene Abfragen innerhalb einer Suche verwenden die bereits erhaltene Antwort. Für Stapelaufträge gelten 8 Sekunden Suchbudget und bis zu 3 Sekunden HTTP-Timeout je Versuch. Priorisierte Einzel- und Auswahlsuchen verwenden 12 Sekunden Suchbudget und bis zu 5 Sekunden HTTP-Timeout. Wiederholungen und das Lesen der Antwort berücksichtigen die verbleibende Zeit. Teilergebnisse bei ausgeschöpftem Budget sind in der Liste zur Prüfung sichtbar.
+
+Manuelle Suchänderungen unterbrechen einen automatischen Auftrag am nächsten Prüfpunkt. Eine laufende Wiederholungswartezeit wird aufgeweckt. Antwortet ein Provider mit HTTP 429 oder einem Wartehinweis, gilt die Provider-Pause auch für die nächsten Renamer-Aufträge. Die vorhandenen Caches und der andere Provider bleiben verfügbar.
+
+## Qualitätstester und automatische VMAF-Geometrie
+
+```powershell
+python -m pytest -q dragontools/tests/test_patch23_quality_contracts.py dragontools/tests/test_patch_k_quality_target.py
+```
+
+Die Qt-Prüfung lädt dieselben Testordner über den Dateidialog und über den Drag-and-drop-Einstieg. Sie prüft verschachtelte Videodateien, das Überspringen anderer Dateitypen und das Zusammenführen relativer und absoluter Pfadangaben.
+
+Die Workflow-Prüfung vergleicht die Filter in den FFmpeg-Aufrufen für Testencode, VMAF-Referenz und finalen Encode. Sie deckt Auto-Crop, Crop-Normalisierung, Downscale und IMAX ab und prüft, dass die Crop-Erkennung höchstens einmal je Datei läuft. Im nativen Windows-Lauf mit FFmpeg/libvmaf wurden bei einer synthetischen SDR-Quelle mit 1280×960 Pixeln für Testencode und finale Ausgabe jeweils dieselben Abmessungen bestätigt.
+
+| Geometrie | Ausgabe |
+| --- | ---: |
+| Original | 1280×960 |
+| Crop | 1280×800 |
+| Downscale auf 480p | 640×480 |
+| Crop mit Downscale auf 480p | 768×480 |
+
+## Gemessene H.265-Profile
+
+Im H.265-Tab stehen unter **Profil-Assistent** die Profile **Schnell (NVENC)**, **Ausgewogen (CPU)** und **Platz sparen (CPU)**. Der Vergleich nutzt den Encoder-Argumentbau des Converters. Die drei H.265-Profile können einzeln auf Dateien der Warteschlange angewendet werden.
+
+```powershell
+python -m scripts.benchmark_quality_profiles --repeats 3
+```
+
+Der Lauf verwendet vier verlustfrei gespeicherte synthetische Szenen mit 1920×1080 Pixeln, 24 Bildern pro Sekunde und vier Sekunden Länge. Die Clips enthalten bewegte Flächen mit leichter Textur, kontrastreiche Animationsflächen, stärkeres simuliertes Korn und einen synthetischen BT.2020/PQ-Farbverlauf. Der Test kodiert jeweils ausschließlich das Video als HEVC Main 10 ohne Skalierung. Er prüft die Bildanzahl und bei HDR die PQ-Signalisierung. SDR misst er mit VMAF und SSIM, den HDR-Clip separat mit 10-Bit-SSIM auf den PQ-Signalwerten.
+
+Lokaler Lauf auf AMD Ryzen 9 9950X3D und NVIDIA GeForce RTX 4080 SUPER mit FFmpeg `2026-09-02-git-9fc8c785e2`. Die Zeit ist je Clip der Median aus drei Encodes. Dateigröße und Qualität stammen jeweils aus dem letzten Encode. Die Zeit in der Übersicht summiert die Mediane der vier Clips. Der VMAF-Mittelwert und der niedrigste VMAF beziehen sich auf die drei SDR-Clips.
+
+| Profil | Einstellung | Encode-Zeit | Ausgabedateien | VMAF Ø | VMAF min. |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Schnell | NVENC `p6`, CQ 26, Multipass `qres` | 8,89 s | 8,08 MiB | 95,52 | 90,00 |
+| Ausgewogen | x265 `medium`, CRF 22 | 39,93 s | 17,66 MiB | 96,56 | 94,21 |
+| Platz sparen | x265 `medium`, CRF 25 | 32,28 s | 5,38 MiB | 94,92 | 91,01 |
+
+| Clip | Profil | Encode-Zeit (s) | Größe (MiB) | VMAF | SSIM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bewegung | Schnell | 2,44 | 2,248 | 98,06 | 0,97794 |
+| Bewegung | Ausgewogen | 9,01 | 1,077 | 97,24 | 0,97696 |
+| Bewegung | Platz sparen | 8,73 | 0,699 | 95,74 | 0,97604 |
+| Animation | Schnell | 1,83 | 0,023 | 98,49 | 0,99994 |
+| Animation | Ausgewogen | 5,70 | 0,028 | 98,24 | 0,99989 |
+| Animation | Platz sparen | 5,46 | 0,025 | 98,00 | 0,99988 |
+| Korn | Schnell | 2,82 | 5,548 | 90,00 | 0,74693 |
+| Korn | Ausgewogen | 17,67 | 16,419 | 94,21 | 0,79855 |
+| Korn | Platz sparen | 10,75 | 4,547 | 91,01 | 0,72915 |
+| HDR-PQ | Schnell | 1,80 | 0,263 | – | 0,99976 |
+| HDR-PQ | Ausgewogen | 7,55 | 0,133 | – | 0,99969 |
+| HDR-PQ | Platz sparen | 7,34 | 0,114 | – | 0,99961 |
+
+Bei Bewegung lieferte NVENC `p6/qres` mit CQ 26 im Vorvergleich 2,25 MiB bei VMAF 98,06. CQ 23 lag bei 4,35 MiB und VMAF 98,50. `p4` war bei CQ 23 nur geringfügig schneller als `p6`. Für Korn erzielte x265 CRF 22 den besten VMAF und SSIM im Profilvergleich. CRF 25 ergab für denselben Korn-Clip rund 72 Prozent weniger Speicherbedarf bei einem niedrigeren SSIM. Für die eigenen Filme sind die drei Profile Startwerte.
+
+## VMAF-Untergrenze, Dateigrößenziel und AV1-Filmkorn
+
+```powershell
+python -m pytest -q dragontools/tests/test_patch_k_quality_target.py dragontools/tests/test_video_rate_control.py
+```
+
+Die VMAF-Tests prüfen die Untergrenze je Ausschnitt, das vorzeitige Verwerfen anhand des bestmöglichen Mittelwerts und den Rückfall auf die vorgegebene Qualität am Zeitlimit. Der Workflow-Test vergleicht den aus den ausgewählten Audiospuren berechneten Wert im Simulator mit den tatsächlichen FFmpeg-Argumenten der Standardpipeline. Im nativen Windows-Lauf wurden Dateigrößenziel, Spitzenbitrate und deren Kombination für H.264, H.265 und AV1 jeweils auf CPU und NVENC geprüft. Bei SVT-AV1 wird der Puffer intern auf Millisekunden gerundet.
+
+Eine kurze ffprobe-Paketstichprobe ergänzt fehlende Bitraten ausgewählter kopierter Audiospuren. Bei einer zwölf Sekunden langen FFmpeg-MKV-Quelle mit AAC-Audio ohne Bitratenangabe im Spurheader ergab ein Ziel von 2 MiB eine Ausgabe von 1,997 MiB. Die Planung ergab 1.244 kbit/s für das Video. Der FFmpeg-Prüflauf kopierte die ausgewählte Audiospur.
+
+Der Kornclip aus dem H.265-Vergleich wurde zusätzlich bei SVT-AV1, Preset 6, CRF 28 und 10 Bit codiert. Die Zeit ist je Option der Median aus zwei lokalen Encodes. Die Vergleiche beziehen sich auf das synthetische Korn dieses Clips.
+
+| Filmkorn-Stärke | Encode-Zeit | Ausgabedatei | VMAF | SSIM |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 5,50 s | 45,24 MiB | 94,05 | 0,88140 |
+| 8 | 5,59 s | 43,77 MiB | 93,67 | 0,87321 |
+| 16 | 5,51 s | 39,31 MiB | 92,34 | 0,84084 |
+
+## Dateiübernahme und SHA-Durchsatz
+
+```powershell
+python -m pytest -q dragontools/tests/test_move_transaction_core.py dragontools/tests/test_patch17_second_review.py dragontools/tests/test_timestamp_commit_safety.py
+```
+
+Der Replace-Test vergleicht die Zahl und Bytezahl der tatsächlichen SHA-Lesungen mit dem Auftragsbericht. Er verändert Quelle oder Staging zwischen Journal und Commit bei gleicher Dateigröße und wiederhergestellter Änderungszeit. Ein zusätzlicher Windows-Test hält einen Schreibgriff offen und prüft dann den Rückfall auf eine vollständige SHA-Lesung. Ein Journal enthält weiterhin vollständige SHA-256-Nachweise für die Wiederherstellung.
+
+Lokaler Windows-NTFS-Lauf mit einer synthetischen 128-MiB-Quelle und einer 96-MiB-Ausgabe. Gemessen wurde nur die Dateiübernahme einschließlich Journal und Cleanup. Die Läufe mit und ohne Wiederverwendung wechselten sich ab. Die Zeiten sind Mediane aus jeweils fünf Durchläufen.
+
+| Dateiübernahme | SHA-Lesungen vorher → nachher | Gelesene Daten vorher → nachher | Laufzeit vorher → nachher |
+| --- | ---: | ---: | ---: |
+| Gleicher Dateiname | 7 → 4 | 800 → 448 MiB | 1,143 → 0,661 s |
+| Containerwechsel | 5 → 3 | 544 → 320 MiB | 0,777 → 0,481 s |
+
+Die Wiederverwendung gilt während einer einzelnen Übernahme und setzt unter Windows einen NTFS-Dateigriff voraus, der beim Prüfen parallele Datenzugriffe zum Schreiben ausschließt. Ist der Griff oder der zusätzliche NTFS-Änderungszeitpunkt nicht verfügbar, wird die Datei vollständig gehasht. Gemessene Zeiten können je nach Laufwerk, Cache und Dateigröße abweichen.
+
+Reparaturkandidaten mit abgelehntem Zeit- oder Spurvertrag werden vor dem Paket-SHA-Scan verworfen. Ein akzeptierter Kandidat muss weiterhin die Paketanzahl und die Nutzdaten seiner Streams nachweisen.
+
+## Verschiebeplanung und Auftragsverlauf nach Neustart
+
+```powershell
+python -m pytest -q dragontools/tests/test_scheduled_move_recovery_and_history.py dragontools/tests/test_conversion_job_report.py dragontools/tests/test_conversion_move_schedule.py
+```
+
+Der Neustarttest speichert eine fertige Videodatei samt Untertitel und geplantem Ziel. Ein neuer Controller wartet bis zum gespeicherten Datum und zur lokalen Rechnerzeit. Danach übernimmt der reguläre Move-Worker. Er legt sein Transferjournal an, bevor die Vormerkung entfernt wird. Der Test prüft die tatsächliche Zieldatei, den Untertitel und den gemeinsamen Verlaufsdatensatz. Geänderte Quelle, fehlender Untertitel, ausgetauschter Zielordner und verspätet belegter Dateiname bleiben zur Prüfung vorgemerkt. Auf NTFS deckt ein Test auch eine inhaltlich geänderte Datei mit gleicher Bytezahl und zurückgesetzter Änderungszeit ab. Der reguläre Move verwendet weiterhin die Bytezahl und Dateiidentität. Die Neustartprüfung ergänzt Dateisystem-Metadaten und liest keine Videodaten für SHA-256.
+
+Unter **Datei → Geplante Verschiebeaufträge** stehen die gespeicherten Pläne. Bereits fällige Pläne laufen nach erfolgreicher Prüfung weiter. Bei der Option **Sobald alle Dateien fertig sind** erfordert ein unterbrochener Konvertierungslauf die Auswahl des Plans, bevor die bereits fertigen Dateien verschoben werden.
+
+Unter **Datei → Auftragsverlauf** zeigt DragonTools Konvertierung, Nachbearbeitung und Verschiebeversuche anhand der vorhandenen Journale. Beim regulären Converter enthalten neue Einträge die gemessenen Phasen, Werkzeugstarts und SHA-Zähler. Der Export bietet CSV für die tabellarische Ansicht und JSON für die vollständigen erfassten Einträge. Der Test prüft auch den sicheren CSV-Export von Hinweisen, die wie eine Tabellenformel beginnen.
+
 ## Reale Dolby-Vision-/HDR10+-Roundtrips
 
 Die Tests in `dragontools/tests/test_real_dv_hdr_integration.py` erzeugen kleine synthetische HEVC-Teststreams. Es werden keine urheberrechtlich geschützten Testvideos benötigt. Geprüft werden:

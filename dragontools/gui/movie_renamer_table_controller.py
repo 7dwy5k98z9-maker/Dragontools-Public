@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPersistentModelIndex, Qt
 from PyQt6.QtWidgets import QComboBox, QTableWidgetItem
 
 from ..core.movie_renamer import (
@@ -43,12 +43,40 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
     def __init__(self, table) -> None:
         self.table = table
         self.columns = RenamerColumns
+        self._path_rows: dict[str, list[QPersistentModelIndex]] = {}
+        self.table.model().rowsAboutToBeRemoved.connect(self._forget_removed_rows)
+        self.table.model().modelReset.connect(self._path_rows.clear)
 
     def add_row(self, path: Path) -> int:
+        return self.add_rows([path])[0]
+
+    def add_rows(self, paths: list[Path]) -> list[int]:
+        if not paths:
+            return []
+        first = self.table.rowCount()
+        updates = self.table.updatesEnabled()
+        sorting = self.table.isSortingEnabled()
+        added = []
+        self.table.setUpdatesEnabled(False)
+        if sorting:
+            self.table.setSortingEnabled(False)
+        try:
+            self.table.setRowCount(first + len(paths))
+            for row, path in enumerate(paths, first):
+                self._populate_row(row, path)
+                added.append(self._remember_path(row, path))
+        except Exception:
+            self.table.setRowCount(first + len(added))
+            raise
+        finally:
+            if sorting:
+                self.table.setSortingEnabled(True)
+            self.table.setUpdatesEnabled(updates)
+        return [index.row() for index in added]
+
+    def _populate_row(self, row: int, path: Path) -> None:
         movie_parsed = parse_movie_release_name(path)
         series_parsed = parse_series_release_name(path) if movie_parsed.is_probable_series else None
-        row = self.table.rowCount()
-        self.table.insertRow(row)
 
         accept = QTableWidgetItem("")
         accept.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
@@ -90,7 +118,6 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
         self.set_item(row, self.columns.TARGET, "", editable=True)
         warnings = series_parsed.warnings if series_parsed is not None else movie_parsed.warnings
         self.set_item(row, self.columns.HINTS, "; ".join(warnings), editable=False)
-        return row
 
     def on_proposal_ready(self, row: int, proposal: RenameProposal) -> None:
         if row < 0 or row >= self.table.rowCount():
@@ -127,15 +154,14 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
             label = getattr(candidate, "choice_label", getattr(candidate, "display_title", f"Treffer {idx + 1}"))
             combo.addItem(label, idx)
         combo.setCurrentIndex(self.selected_candidate_index(proposal))
-        combo.currentIndexChanged.connect(lambda _idx, c=combo: self.on_candidate_combo_changed(c))
+        index = QPersistentModelIndex(self.table.model().index(row, self.columns.MATCH))
+        combo.currentIndexChanged.connect(lambda _idx: self.on_candidate_combo_changed(combo, index))
         self.table.setCellWidget(row, self.columns.MATCH, combo)
 
-    def on_candidate_combo_changed(self, combo: QComboBox) -> None:
-        for row in range(self.table.rowCount()):
-            if self.table.cellWidget(row, self.columns.MATCH) is combo:
-                idx = combo.currentData()
-                self.apply_candidate(row, int(idx if idx is not None else combo.currentIndex()), update_combo=False)
-                return
+    def on_candidate_combo_changed(self, combo: QComboBox, index: QPersistentModelIndex) -> None:
+        if index.isValid() and self.table.cellWidget(index.row(), self.columns.MATCH) is combo:
+            idx = combo.currentData()
+            self.apply_candidate(index.row(), int(idx if idx is not None else combo.currentIndex()), update_combo=False)
 
     def apply_candidate(self, row: int, candidate_index: int, *, update_combo: bool = True) -> None:
         proposal = self.row_proposal(row)
@@ -195,6 +221,8 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
             "below_threshold": "🟡 Treffer unter Grenze",
             "conflict": "⚠️ Konflikt",
             "no_match": "❌ kein Treffer",
+            "search_timeout": "⚠️ Zeitbudget erreicht",
+            "search_partial": "⚠️ Teilergebnis prüfen",
             "not_movie": "🚫 Serie?",
             "not_series": "🚫 keine Serie",
             "needs_season": "⚠️ Staffel fehlt",
@@ -230,19 +258,33 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
         return problems
 
     def known_path_keys(self) -> set[str]:
-        return {
-            path_compare_key(self.row_path(row))
-            for row in range(self.table.rowCount())
-            if self.row_path(row)
-        }
+        return set(self._path_rows)
 
     def find_row_by_path(self, path: str | Path) -> int | None:
+        indexes = self._path_rows.get(path_compare_key(path), ())
+        return min((index.row() for index in indexes if index.isValid()), default=None)
+
+    def _remember_path(self, row: int, path: str | Path) -> QPersistentModelIndex:
+        index = QPersistentModelIndex(self.table.model().index(row, self.columns.ACCEPT))
         key = path_compare_key(path)
-        for row in range(self.table.rowCount()):
-            current = self.row_path(row)
-            if current and path_compare_key(current) == key:
-                return row
-        return None
+        if key:
+            self._path_rows.setdefault(key, []).append(index)
+        return index
+
+    def _forget_path(self, row: int, path: str) -> None:
+        key = path_compare_key(path)
+        remaining = [index for index in self._path_rows.get(key, ()) if index.row() != row]
+        if remaining:
+            self._path_rows[key] = remaining
+        else:
+            self._path_rows.pop(key, None)
+
+    def _forget_removed_rows(self, _parent, first: int, last: int) -> None:
+        for row in range(first, last + 1):
+            item = self.table.item(row, self.columns.ACCEPT)
+            meta = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+            if isinstance(meta, dict):
+                self._forget_path(row, str(meta.get("path") or ""))
 
     def selected_rows(self) -> list[int]:
         return sorted({index.row() for index in self.table.selectedIndexes()})
@@ -280,8 +322,10 @@ class MovieRenamerTableController(MovieRenamerYearStateMixin, MovieRenamerSeries
 
     def set_row_path(self, row: int, path: str | Path) -> None:
         meta = self.row_meta(row)
+        self._forget_path(row, str(meta.get("path") or ""))
         meta["path"] = str(path)
         self.row_item(row, self.columns.ACCEPT).setData(Qt.ItemDataRole.UserRole, meta)
+        self._remember_path(row, path)
         self.set_item(row, self.columns.SOURCE, Path(path).name, editable=False, tooltip=str(path))
 
     def row_proposal(self, row: int) -> RenameProposal | None:

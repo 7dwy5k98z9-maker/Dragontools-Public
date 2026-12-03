@@ -22,7 +22,9 @@ def build_sdr_hdr_preview(mi, options: dict, codec: str, *, strip_only: bool) ->
     sdr_hdr_capability_known = bool(capability_keys) and capability_keys.issubset(options)
     sdr_hdr_applied = False
     sdr_hdr_reason = "deaktiviert"
-    if sdr_hdr_requested:
+    if strip_only:
+        sdr_hdr_reason = "Strip-Only übernimmt das Bildsignal der Quelle."
+    elif sdr_hdr_requested:
         if sdr_hdr_capability_known:
             sdr_hdr_decision = decide_sdr_hdr_enhancement(
                 mi,
@@ -35,9 +37,6 @@ def build_sdr_hdr_preview(mi, options: dict, codec: str, *, strip_only: bool) ->
             sdr_hdr_reason = (
                 "SDR→HDR ist angefordert; die Backend-Verfügbarkeit wird erst beim Worker-Start geprüft."
             )
-    if strip_only:
-        sdr_hdr_applied = False
-        sdr_hdr_reason = "Strip-Only führt keine SDR→HDR-Konvertierung aus."
     return {
         "sdr_hdr_requested": sdr_hdr_requested,
         "sdr_hdr_backend": sdr_hdr_backend,

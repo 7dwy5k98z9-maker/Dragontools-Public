@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from pathlib import Path
+
+from ..core.video_rate_control import VideoRateControl
 from .output_verification_archive import preserve_failed_verification_output
 from .workflow_duration_repair import try_duration_repair
 from .workflow_geometry_validation import apply_geometry_policy
@@ -38,14 +41,14 @@ class WorkflowVerificationService:
             if confirm_disputed_duration(ctx, result, self._duration_repair_service):
                 ctx.keep_failed_output = True
                 self._log_warnings(result)
-                self._log_success(result)
+                self._log_success(result, ctx)
                 return
             result = try_duration_repair(ctx, result, required_audio, self._duration_repair_service)
             ctx.verify_result = result
             if result.ok:
                 ctx.keep_failed_output = True
                 self._log_warnings(result)
-                self._log_success(result)
+                self._log_success(result, ctx)
                 return
             preserve_failed_verification_output(ctx, result, logger=self._logger)
             self._log_failure(result)
@@ -53,7 +56,7 @@ class WorkflowVerificationService:
 
         ctx.keep_failed_output = True
         self._log_warnings(result)
-        self._log_success(result)
+        self._log_success(result, ctx)
 
     @staticmethod
     def _detail(result) -> str:
@@ -68,7 +71,7 @@ class WorkflowVerificationService:
         for message in [str(msg) for msg in (getattr(result, "warnings", None) or []) if msg]:
             self._logger.warn(f"Output-Validierung: {message}")
 
-    def _log_success(self, result) -> None:
+    def _log_success(self, result, ctx) -> None:
         if result.duration_s is not None:
             self._logger.info(
                 "Output-Validierung OK: "
@@ -77,3 +80,19 @@ class WorkflowVerificationService:
             )
         else:
             self._logger.info("Output-Validierung OK")
+        options = getattr(ctx, "effective_encoder_options", None) or {}
+        if options.get("_target_video_kbps"):
+            target = VideoRateControl.from_options(options).size_mib
+            if target:
+                self._log_output_size(ctx.output_path, target)
+
+    def _log_output_size(self, path, target_mib):
+        try:
+            size = Path(path).stat().st_size / 1024**2
+        except OSError:
+            return
+        message = f"Ausgabegröße {size:.2f} MiB bei einem Dateigrößenziel von {target_mib} MiB."
+        if size > target_mib:
+            self._logger.warn(message)
+        else:
+            self._logger.info(message)

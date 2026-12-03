@@ -48,6 +48,9 @@ class ConvertWidgetQueueContextActionsMixin:
             menu.exec(self._ui.file_list.mapToGlobal(pos))
             return
         menu.addSeparator()
+        move_label = f"Nur Auswahl verschieben ({len(selected_paths)}) …" if len(selected_paths) > 1 else "Nur verschieben …"
+        move_action = menu.addAction(move_label, lambda paths=tuple(selected_paths): self._start_move_only(paths))
+        move_action.setEnabled(self._ui.move_only_btn.isEnabled())
         strip_selected = all(
             normalize_override_dict(self._state.file_overrides.get(selected, {})).get("processing_mode") == "strip_only"
             for selected in selected_paths
@@ -167,6 +170,7 @@ class ConvertWidgetQueueContextActionsMixin:
                 )
         encoder_options["_hdr10plus_generator_available"] = generator_available
         return {
+            "global_strip_only": self.strip_cb.isChecked(),
             "default_crf": int(self.crf_spin.value()),
             "default_preset": str(self.preset_combo.currentText() or "medium"),
             "default_scale_mode": scale_mode,
@@ -187,39 +191,14 @@ class ConvertWidgetQueueContextActionsMixin:
         }
 
     def _show_rule_test(self, path: str) -> None:
-        from PyQt6.QtWidgets import QApplication
-
-        from ..core.batch_preflight import build_batch_preflight_rows
-        from .batch_preflight_dialog import BatchPreflightDialog
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            rows = build_batch_preflight_rows(
-                [path],
-                codec=self.default_codec,
-                file_overrides={path: dict(self._state.file_overrides.get(path) or {})},
-                planned_targets={path: self._state.planned_targets.get(path)},
-                subtitle_rules=self._get_subtitle_rules(),
-                overwrite_original=self.over_cb.isChecked(),
-                filesystem_checks=True,
-                preview_options=self._rule_test_preview_options(),
-            )
-        finally:
-            QApplication.restoreOverrideCursor()
-
-        dlg = BatchPreflightDialog(
-            rows,
-            parent=self,
+        self._rule_test.start(
+            [path],
             title=f"Regel-/Profil-Simulator - {Path(path).name}",
-            read_only=True,
+            filesystem_checks=True,
         )
-        dlg.exec()
 
     def show_batch_rule_test(self, *, files_from_disk: bool = False) -> None:
-        from PyQt6.QtWidgets import QApplication, QFileDialog
-
-        from ..core.batch_preflight import build_batch_preflight_rows
-        from .batch_preflight_dialog import BatchPreflightDialog
+        from PyQt6.QtWidgets import QFileDialog
 
         if files_from_disk:
             from ..core.path_syntax import is_video_file, normalize_user_path
@@ -237,27 +216,10 @@ class ConvertWidgetQueueContextActionsMixin:
             QMessageBox.information(self, "Regel-/Profil-Simulator", "Die Warteschlange ist leer.")
             return
 
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            rows = build_batch_preflight_rows(
-                files,
-                codec=self.default_codec,
-                file_overrides=dict(self._state.file_overrides),
-                planned_targets=dict(self._state.planned_targets),
-                subtitle_rules=self._get_subtitle_rules(),
-                overwrite_original=self.over_cb.isChecked(),
-                filesystem_checks=not files_from_disk,
-                preview_options=self._rule_test_preview_options(),
-            )
-        finally:
-            QApplication.restoreOverrideCursor()
-
-        dlg = BatchPreflightDialog(
-            rows,
-            parent=self,
+        self._rule_test.start(
+            files,
             title=(f"Mediendateien prüfen ({len(files)})" if files_from_disk
                    else f"Regel-/Profil-Simulator - aktuelle Queue ({len(files)} Datei(en))"),
-            read_only=True,
+            filesystem_checks=not files_from_disk,
             enqueue_paths=self._file_queue.add_files if files_from_disk else None,
         )
-        dlg.exec()

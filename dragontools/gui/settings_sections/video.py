@@ -5,11 +5,12 @@ from ...core import settings as cfg
 from ...core.settings_conversion import MAX_QUALITY_TARGET_TIME_LIMIT_S
 from ..info_button import InfoButton
 from .comfyui_fields import build_comfyui_fields
+from .video_rate_fields import build_video_rate_fields
 from .base import SettingsSection
 
 
 class VideoAnalysisSection(SettingsSection):
-    section_keys = ("containers", "autocrop", "imax", "quality_target", "sdr_hdr", "hdr10plus_generator")
+    section_keys = ("containers", "autocrop", "imax", "quality_target", "video_rate", "sdr_hdr", "hdr10plus_generator")
 
     def build(self, vl) -> None:
         d = self.dialog
@@ -202,7 +203,20 @@ class VideoAnalysisSection(SettingsSection):
             "Begrenzt Testencodes und VMAF-Messungen zusammen. Bei Ablauf "
             "bleibt für die Konvertierung der eingestellte CQ/CRF/QP-Wert aktiv."
         ), 5, 2)
+        qg.addWidget(QLabel("Mindest-VMAF je Ausschnitt"), 6, 0)
+        d.quality_target_min_sample_spin = QDoubleSpinBox()
+        d.quality_target_min_sample_spin.setRange(0.0, 100.0)
+        d.quality_target_min_sample_spin.setDecimals(1)
+        d.quality_target_min_sample_spin.setSpecialValueText("Aus")
+        qg.addWidget(d.quality_target_min_sample_spin, 6, 1)
+        qg.addWidget(InfoButton(
+            "Jeder Ausschnitt muss diesen Wert erreichen. Ein Kandidat wird vorzeitig verworfen, "
+            "sobald er eines der VMAF-Ziele rechnerisch nicht mehr erreichen kann."
+        ), 6, 2)
         vl.addWidget(quality_grp)
+        rate_group = build_video_rate_fields(d)
+        d._section_widgets["video_rate"] = rate_group
+        vl.addWidget(rate_group)
 
         # ── Experimentelles SDR → HDR Enhancement ─────────────────────────
         sdr_hdr_grp = QGroupBox("SDR → HDR Enhancement (experimentell)")
@@ -309,6 +323,9 @@ class VideoAnalysisSection(SettingsSection):
         d.quality_target_max_spin.setValue(int(s.value(cfg.SET_KEY_QUALITY_TARGET_MAX, cfg.DEFAULT_QUALITY_TARGET_MAX, type=int)))
         d.quality_target_time_limit_spin.setValue(s.value(
             cfg.SET_KEY_QUALITY_TARGET_TIME_LIMIT, cfg.DEFAULT_QUALITY_TARGET_TIME_LIMIT_S, type=int))
+        d.quality_target_min_sample_spin.setValue(s.value(cfg.SET_KEY_QUALITY_TARGET_MIN_SAMPLE_VMAF, 0.0, type=float))
+        for key, spin in d.video_rate_spins.items():
+            spin.setValue(s.value(key, 0, type=int))
         d.sdr_hdr_enabled_cb.setChecked(bool(s.value(cfg.SET_KEY_SDR_HDR_ENABLED, cfg.DEFAULT_SDR_HDR_ENABLED, type=bool)))
         d.sdr_hdr_contrast_spin.setValue(float(s.value(cfg.SET_KEY_SDR_HDR_CONTRAST_RECOVERY, cfg.DEFAULT_SDR_HDR_CONTRAST_RECOVERY)))
         backend = cfg.settings_text(
@@ -376,6 +393,10 @@ class VideoAnalysisSection(SettingsSection):
             s.setValue(cfg.SET_KEY_QUALITY_TARGET_MIN, low)
             s.setValue(cfg.SET_KEY_QUALITY_TARGET_MAX, high)
             s.setValue(cfg.SET_KEY_QUALITY_TARGET_TIME_LIMIT, d.quality_target_time_limit_spin.value())
+            s.setValue(cfg.SET_KEY_QUALITY_TARGET_MIN_SAMPLE_VMAF, d.quality_target_min_sample_spin.value())
+        if self.is_visible("video_rate"):
+            for key, spin in d.video_rate_spins.items():
+                s.setValue(key, spin.value())
         if self.is_visible("sdr_hdr"):
             s.setValue(cfg.SET_KEY_SDR_HDR_ENABLED, d.sdr_hdr_enabled_cb.isChecked())
             s.setValue(cfg.SET_KEY_SDR_HDR_CONTRAST_RECOVERY, d.sdr_hdr_contrast_spin.value())

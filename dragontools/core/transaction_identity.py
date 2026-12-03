@@ -5,8 +5,26 @@ import hashlib
 import json
 import os
 import stat
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from .conversion_job_report import record_content_read
+
+if os.name == 'nt':
+    from .windows_file_receipt import ntfs_change_time, open_ntfs_receipt_reader
+
+_verified_digests = ContextVar('verified_transaction_digests', default=None)
+_MAX_DIGESTS_PER_COMMIT = 16
+
+
+@contextmanager
+def reuse_content_digests():
+    """Keep live digest evidence for one commit only. Journal recovery hashes anew."""
+    token = _verified_digests.set({})
+    try:
+        yield
+    finally:
+        _verified_digests.reset(token)
 
 
 def stat_identity(path, *, include_size=True):
@@ -43,7 +61,8 @@ def _content_digest(path, checkpoint=None):
     if checkpoint is not None:
         checkpoint()
     path = Path(path)
-    before = stat_identity(path)
+    info = path.lstat()
+    before = _stat_identity(info)
     digest = hashlib.sha256()
     if path.is_symlink():
         digest.update(b'link\0' + os.fsencode(os.readlink(path)))
@@ -53,18 +72,72 @@ def _content_digest(path, checkpoint=None):
             digest.update(json.dumps(child.name, ensure_ascii=True).encode('ascii'))
             digest.update(_content_digest(child, checkpoint).encode('ascii'))
     else:
-        digest.update(b'file\0')
-        bytes_read = 0
-        with path.open('rb') as handle:
-            while chunk := handle.read(8 * 1024 * 1024):
-                digest.update(chunk)
-                bytes_read += len(chunk)
-                if checkpoint is not None:
-                    checkpoint()
-        record_content_read(bytes_read)
+        digest = _regular_file_digest(path, info, before, checkpoint)
     if stat_identity(path) != before:
         raise OSError(f'Pfad wurde während der Prüfung verändert: {path}')
     return digest.hexdigest()
+
+
+def _read_file_digest(reader, checkpoint):
+    digest = hashlib.sha256(b'file\0')
+    bytes_read = 0
+    while chunk := reader.read(8 * 1024 * 1024):
+        digest.update(chunk)
+        bytes_read += len(chunk)
+        if checkpoint is not None:
+            checkpoint()
+    record_content_read(bytes_read)
+    return digest
+
+
+def _receipt_reader(path, info):
+    if os.name != 'nt' or not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        return None
+    if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    return open_ntfs_receipt_reader(path)
+
+
+def _digest_key(reader, expected):
+    info = os.fstat(reader.fileno())
+    # Path-based stat and handle-based fstat can expose different ctime
+    # values after a rename. Read NTFS ChangeTime from the open handle.
+    if _stat_identity(info)[:4] != expected[:4]:
+        raise OSError('Datei wurde während der SHA-Prüfung verändert.')
+    change_time = ntfs_change_time(reader)
+    return (*expected, change_time) if change_time else None
+
+
+def local_change_stamp(path, receipt):
+    """Optional NTFS change timestamp without reading the file's contents."""
+    path = Path(path)
+    if os.name != 'nt' or receipt.get('kind') != 'file':
+        return None
+    reader = _receipt_reader(path, path.lstat())
+    if reader is None:
+        return None
+    with reader:
+        key = _digest_key(reader, receipt["identity"])
+        return key[-1] if key else None
+
+
+def _regular_file_digest(path, info, expected, checkpoint):
+    verified = _verified_digests.get()
+    protected = _receipt_reader(path, info) if verified is not None else None
+    if protected is None:
+        with path.open('rb') as reader:
+            return _read_file_digest(reader, checkpoint)
+
+    with protected as reader:
+        key = _digest_key(reader, expected)
+        if key is not None and key in verified:
+            return verified[key]
+        digest = _read_file_digest(reader, checkpoint)
+        if _digest_key(reader, expected) != key:
+            raise OSError(f'Datei wurde während der SHA-Prüfung verändert: {path}')
+        if key is not None and len(verified) < _MAX_DIGESTS_PER_COMMIT:
+            verified[key] = digest
+        return digest
 
 
 def path_receipt(path, *, checkpoint=None):

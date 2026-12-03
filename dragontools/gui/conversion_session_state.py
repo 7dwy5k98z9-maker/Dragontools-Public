@@ -93,6 +93,8 @@ class ConversionSessionState:
         """Pfad zur aktiven Log-Datei des laufenden Workers."""
 
         self.job_journal = None
+        self.job_report_run_id = ""
+        self.scheduled_move_run: dict | None = None
         """Aktives Job-Journal des aktuellen Laufs (oder None)."""
 
         self.restored_job_journal_path: str = ""
@@ -220,6 +222,8 @@ class ConversionSessionState:
         self.pending_remove_paths.clear()
         self.current_log_path = None
         self.job_journal = None
+        self.job_report_run_id = ""
+        self.scheduled_move_run = None
         self.job_journal_current_path = None
         self.job_journal_current_paths.clear()
         self.total_files = file_count
@@ -257,6 +261,8 @@ class ConversionSessionState:
         self.progress_focus_path = None
         self.current_log_path = None
         self.job_journal = None
+        self.job_report_run_id = ""
+        self.scheduled_move_run = None
         self.job_journal_current_path = None
         self.job_journal_current_paths.clear()
         self.restored_job_journal_path = ""

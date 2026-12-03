@@ -27,11 +27,17 @@ class QualityMetricsService:
         )
 
     @staticmethod
-    def encoded_filter(metric: str, width: int, height: int) -> str:
-        width = max(16, int(width or 1920))
-        height = max(16, int(height or 1080))
+    def encoded_filter(
+        metric: str, width: int | None = None, height: int | None = None, *,
+        reference_filters: tuple[str, ...] | None = None,
+    ) -> str:
+        if reference_filters is None:
+            width = max(16, int(width or 1920))
+            height = max(16, int(height or 1080))
+            reference_filters = (f"scale={width}:{height}:flags=bicubic",)
+        reference = ",".join(("setpts=PTS-STARTPTS", *reference_filters, "format=yuv420p"))
         return (
-            f"[0:v]setpts=PTS-STARTPTS,scale={width}:{height}:flags=bicubic,format=yuv420p[ref];"
+            f"[0:v]{reference}[ref];"
             f"[1:v]setpts=PTS-STARTPTS,format=yuv420p[dist];"
             f"[dist][ref]{metric}"
         )
@@ -49,13 +55,14 @@ class QualityMetricsService:
         return self._measure(cmd, metric=metric, label=label, notes=notes, max_error=180)
 
     def measure_encoded(self, *, metric: str, input_path: str, output_path: str, start_s: float, duration_s: float,
-                        width: int, height: int, label: str, notes: list[str],
-                        source_video_index: int | None = None) -> float | None:
+                        width: int | None = None, height: int | None = None, label: str, notes: list[str],
+                        source_video_index: int | None = None,
+                        reference_filters: tuple[str, ...] | None = None) -> float | None:
         cmd = [
             self._ffmpeg, "-hide_banner", "-nostats", "-v", "info",
             "-ss", f"{start_s:.3f}", "-t", f"{duration_s:.3f}", "-i", input_path,
             "-i", output_path,
-            "-filter_complex", self.encoded_filter(metric, width, height),
+            "-filter_complex", self.encoded_filter(metric, width, height, reference_filters=reference_filters),
             "-f", "null", "-",
         ]
         command = pin_primary_video_selector(cmd, source_video_index)

@@ -94,6 +94,8 @@ class StandardPipelineRunner:
             q_val = options.get("crf", active_crf)
             q_label = "CRF"
             preset = options.get("preset", active_preset)
+        if average := options.get("_target_video_kbps"):
+            q_val, q_label = average, "Video-kbit/s"
         return enc_key, q_val, q_label, preset
 
     def execute(self, request: PipelineExecutionRequest) -> PipelineExecutionResult:

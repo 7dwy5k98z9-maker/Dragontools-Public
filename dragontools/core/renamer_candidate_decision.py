@@ -92,6 +92,8 @@ def _status_for(proposal, score: float, target_exists: bool, warnings: list[str]
     if target_exists:
         warnings.append("Zieldatei existiert bereits.")
         return "conflict"
+    if proposal.status == "search_partial":
+        return "search_partial"
     threshold = float(getattr(proposal, "minimum_score_used", 0.0) or 0.0)
     search_mode = getattr(proposal, "search_mode", "auto")
     if proposal.status == "fallback_ambiguous":

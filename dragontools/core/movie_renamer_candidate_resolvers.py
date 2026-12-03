@@ -7,6 +7,8 @@ from typing import Any, Iterable
 from .apostrophe_title_variants import title_search_variants
 from .movie_renamer_episode_refresh import refresh_if_episode_title_fallback
 from .movie_renamer_models import MovieSearchResolver, ParsedSeriesReleaseName, SeriesSearchResolver
+from .online_metadata_types import OnlineMetadataError
+from .renamer_lookup_scope import current_renamer_lookup
 
 
 def _resolve_raw_results(
@@ -35,10 +37,16 @@ def _resolve_raw_results(
     fallback_language = getattr(config, "fallback_language", "")
     language = getattr(config, "language", "")
     for query in queries:
-        found = client.search_movies(query, year=year)
-        collect(found)
-        if not found and fallback_language and fallback_language != language:
-            collect(client.search_movies(query, year=year, language=fallback_language))
+        try:
+            found = client.search_movies(query, year=year)
+            collect(found)
+            if not found and fallback_language and fallback_language != language:
+                collect(client.search_movies(query, year=year, language=fallback_language))
+        except OnlineMetadataError:
+            lookup = current_renamer_lookup()
+            if results and lookup is not None and lookup.limited:
+                break
+            raise
     return results
 
 

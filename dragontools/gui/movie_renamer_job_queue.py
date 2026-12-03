@@ -14,8 +14,13 @@ class RenamerResolveJobQueue:
 
     def __init__(self, jobs: Iterable[tuple] = ()) -> None:
         self._jobs = deque(jobs)
+        self._priority_jobs = deque()
         self._condition = Condition()
         self._closed = False
+        self._active_key = ""
+        self._active_priority = False
+        self._active_cancelled = False
+        self._active_paused = False
 
     @staticmethod
     def _job_key(job: tuple) -> str:
@@ -26,26 +31,58 @@ class RenamerResolveJobQueue:
         with self._condition:
             if self._closed:
                 return None
-            if not self._jobs:
-                self._condition.wait(timeout=max(0.0, float(grace_seconds)))
-            if self._jobs:
-                return self._jobs.popleft()
-            self._closed = True
-            return None
+            ready = self._condition.wait_for(
+                lambda: self._closed or self._priority_jobs or self._jobs,
+                timeout=max(0.0, float(grace_seconds)),
+            )
+            if self._closed or not ready:
+                self._closed = True
+                return None
+            self._active_priority = bool(self._priority_jobs)
+            job = (self._priority_jobs if self._active_priority else self._jobs).popleft()
+            self._active_key = self._job_key(job)
+            self._active_cancelled = False
+            self._active_paused = False
+            return job
+
+    @property
+    def active_priority(self) -> bool:
+        with self._condition:
+            return self._active_priority
+
+    def should_pause(self) -> bool:
+        with self._condition:
+            if not self._active_priority and self._priority_jobs:
+                self._active_paused = True
+            return self._closed or self._active_cancelled or self._active_paused
+
+    def wait_for_pause(self, delay: float) -> bool:
+        with self._condition:
+            return self._condition.wait_for(self.should_pause, timeout=delay)
+
+    def complete(self, job: tuple) -> bool:
+        """Publish the active job or put interrupted background work back in the queue."""
+        with self._condition:
+            if self.should_pause():
+                if self._active_paused and not (self._active_cancelled or self._closed):
+                    self._jobs.appendleft(job)
+                self._active_key = ""
+                return False
+            self._active_key = ""
+            return True
 
     def prepend(self, jobs: Iterable[tuple]) -> int:
         """Put jobs in front and drop older still-pending jobs for the same paths."""
         incoming = list(jobs)
         if not incoming:
             return 0
-        keys = {self._job_key(job) for job in incoming if self._job_key(job)}
+        keys = {self._job_key(job) for job in incoming}
+        keys.discard("")
         with self._condition:
             if self._closed:
                 return 0
-            if keys:
-                self._jobs = deque(job for job in self._jobs if self._job_key(job) not in keys)
-            for job in reversed(incoming):
-                self._jobs.appendleft(job)
+            self._drop_pending(keys)
+            self._priority_jobs.extendleft(reversed(incoming))
             self._condition.notify_all()
         return len(incoming)
 
@@ -55,13 +92,22 @@ class RenamerResolveJobQueue:
         if not keys:
             return 0
         with self._condition:
-            before = len(self._jobs)
-            self._jobs = deque(job for job in self._jobs if self._job_key(job) not in keys)
-            return before - len(self._jobs)
+            removed = self._drop_pending(keys)
+            self._condition.notify_all()
+            return removed
+
+    def _drop_pending(self, keys: set[str]) -> int:
+        if self._active_key in keys:
+            self._active_cancelled = True
+        before = len(self._jobs) + len(self._priority_jobs)
+        self._jobs = deque(job for job in self._jobs if self._job_key(job) not in keys)
+        self._priority_jobs = deque(job for job in self._priority_jobs if self._job_key(job) not in keys)
+        return before - len(self._jobs) - len(self._priority_jobs)
 
     def close(self) -> None:
         """Reject further work and release jobs on every terminal worker path."""
         with self._condition:
             self._closed = True
             self._jobs.clear()
+            self._priority_jobs.clear()
             self._condition.notify_all()

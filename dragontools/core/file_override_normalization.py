@@ -67,6 +67,10 @@ def _normalize_processing_mode(override: dict[str, Any]) -> str:
     return "strip_only" if strip_only else "auto"
 
 
+def effective_strip_only(global_strip_only: bool, override: dict[str, Any]) -> bool:
+    return bool(global_strip_only or _normalize_processing_mode(override) == "strip_only")
+
+
 def _normalize_audio_tracks(override: dict[str, Any]) -> list[dict[str, Any]]:
     tracks: list[dict[str, Any]] = []
     for entry in list(override.get("audio_tracks", []) or []):

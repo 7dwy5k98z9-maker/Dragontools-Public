@@ -147,7 +147,7 @@ def test_rename_dialog_enter_confirms_escape_cancels(qtbot, monkeypatch, table_c
     from dragontools.gui import movie_renamer_actions as actions_module
     c = table_controller
     calls = []
-    monkeypatch.setattr(actions_module, 'rename_movie_file', lambda *a: calls.append(a) or Path('New.mkv'))
+    monkeypatch.setattr(actions_module, 'rename_movie_file', lambda *a, **_kw: calls.append(a) or Path('New.mkv'))
     monkeypatch.setattr(actions_module, 'dispatch_after_rename', lambda *a, **kw: None)
     seen_defaults = []
     timer = QTimer()

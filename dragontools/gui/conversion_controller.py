@@ -133,8 +133,8 @@ class ConversionController:
     def start_convert(self) -> None:
         self._start_coordinator.start_convert()
 
-    def start_move_only(self) -> None:
-        self._start_coordinator.start_move_only()
+    def start_move_only(self, selected_paths=None) -> None:
+        self._start_coordinator.start_move_only(selected_paths)
 
     def start_dv_remux(self) -> None:
         self._start_coordinator.start_dv_remux()

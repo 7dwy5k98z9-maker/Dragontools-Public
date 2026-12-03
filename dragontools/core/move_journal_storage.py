@@ -6,8 +6,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from .path_defaults import app_documents_dir
+from .path_syntax import path_compare_key
+from .file_update_lock import file_update_lock
 from .json_io import atomic_write_json as _atomic_write_json
-from .move_journal_contracts import ACTIVE_MOVE_JOURNAL_NAME, JOURNAL_FILE_PREFIX, ARCHIVE_DIR_NAME, CLOSED_MOVE_STATUSES
+from .move_journal_contracts import ACTIVE_MOVE_JOURNAL_NAME, JOURNAL_FILE_PREFIX, ARCHIVE_DIR_NAME, CLOSED_MOVE_STATUSES, TERMINAL_OK
 from .move_journal_utils import _read_json_dict, _unique_archive_path, _now
 from .journal_runtime import recovery_may_run
 
@@ -72,6 +74,35 @@ def archive_move_journal_path(journal_path: str | Path, *, status: str = "ignore
     if data and data.get('active') and not recovery_may_run(data, path):
         raise OSError('Ein laufendes Move-Journal darf nicht archiviert werden.')
     return archive_journal(path, status=status, write=_atomic_write_json)
+
+
+def transfer_selected_move_entries(journal_path, sources):
+    """Keep the original recovery plan for entries outside the new batch."""
+    path = Path(journal_path)
+    if not path.exists():
+        return
+    selected = {path_compare_key(source) for source in sources}
+    with file_update_lock(path, timeout_s=0.25):
+        data = read_move_journal_path(path)
+        if data is None:
+            return
+        if not recovery_may_run(data, path):
+            raise OSError("Ein laufendes Move-Journal darf nicht geändert werden.")
+        files = data.get("files") or {}
+        changed = False
+        for source, row in files.items():
+            if path_compare_key(source) in selected and row.get("status") not in TERMINAL_OK:
+                row["status"] = "skipped"
+                row["message"] = "In einen neuen Verschiebelauf übernommen."
+                changed = True
+        if not changed:
+            return
+        data.pop("_journal_path", None)
+        data["updated_at"] = _now()
+        _atomic_write_json(path, data)
+        if all(row.get("status") in TERMINAL_OK and not (row.get("backup_pairs") or row.get("cleanup_pending"))
+               for row in files.values()):
+            archive_move_journal_path(path, status="restored_to_retry")
 
 
 def archive_active_move_journal(

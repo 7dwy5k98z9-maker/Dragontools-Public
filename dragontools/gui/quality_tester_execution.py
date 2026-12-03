@@ -76,11 +76,15 @@ class QualityTesterExecutionMixin:
         row = self.result_table.rowCount()
         self.result_table.insertRow(row)
         size_mb = float(getattr(result, "size_bytes", 0) or 0) / 1024 / 1024
+        target = getattr(result, "target_video_kbps", None)
+        seconds = getattr(result, "encode_seconds", None)
         values = [
             getattr(result, "run_name", ""),
             getattr(result, "segment_label", ""),
-            f"{size_mb:.2f} MB",
-            f"{float(getattr(result, 'video_bitrate_kbps', 0.0) or 0.0):.0f} kbps",
+            f"{size_mb:.2f} MiB",
+            f"{float(getattr(result, 'video_bitrate_kbps', 0.0) or 0.0):.0f}",
+            str(target) if target is not None else "—",
+            f"{seconds:.2f} s" if seconds is not None else "—",
             f"{getattr(result, 'codec', '')} {getattr(result, 'profile', '')}".strip(),
             getattr(result, "pix_fmt", ""),
             f"{result.ssim:.5f}" if getattr(result, "ssim", None) is not None else "n/v",

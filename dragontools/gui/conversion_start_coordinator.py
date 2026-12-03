@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QMessageBox
 
 from ..core.disk_space import check_conversion_disk_space, format_disk_space_issues
 from ..core.parallel_settings import parallel_jobs_for_encoder
+from ..core.path_syntax import path_compare_key
 from ..core.settings_app import APP_NAME, APP_ORG
 
 
@@ -106,15 +107,16 @@ class ConversionStartCoordinator:
                 self._state.thread = None
                 self._release_start_claim()
 
-    def start_move_only(self) -> None:
+    def start_move_only(self, selected_paths=None) -> None:
         if not self._claim_start():
             return
         launched = False
         try:
-            from PyQt6.QtWidgets import QDialog
-            from .preflight_dialog import PreFlightDialog
-
+            selective = selected_paths is not None
             files = self.get_start_files()
+            if selective:
+                selected = {path_compare_key(path) for path in selected_paths}
+                files = [path for path in files if path_compare_key(path) in selected]
             if not files:
                 return
 
@@ -127,17 +129,10 @@ class ConversionStartCoordinator:
             files = list(dict.fromkeys(ready_results.get(path, {}).get("output_path", path) for path in files))
 
             paths = self._get_target_paths()
-            restore_context = dict(getattr(self._state, "restored_move_context", {}) or {})
-            restore_target_paths = (
-                restore_context.get("target_paths")
-                if isinstance(restore_context.get("target_paths"), dict)
-                else {}
-            )
-            use_restored_move_context = bool(restore_context) and all(
-                str(path) in self._state.planned_targets for path in files
-            )
-            preserved_planned_targets = dict(self._state.planned_targets)
             preserved_sidecars = dict(self._state.sidecar_outputs_by_video)
+            retained_results = dict(run_results) if selective else ready_results
+            retained_finished = set(self._state.fertig) if selective else set()
+            retained_artifacts = dict(self._state.artifacts_by_input) if selective else {}
 
             # Move-Only starts with arbitrary existing media, not conversion
             # artifacts. Discover already-present subtitle/NFO/trickplay
@@ -145,51 +140,23 @@ class ConversionStartCoordinator:
             from ..core.move_companion_discovery import merge_discovered_move_companions
             preserved_sidecars = merge_discovered_move_companions(files, preserved_sidecars)
 
-            if use_restored_move_context:
-                for key in ("tv", "anime", "film"):
-                    value = str((restore_target_paths or {}).get(key) or "")
-                    if value:
-                        paths[key] = value
-                self._log(
-                    "🚚 Move-Only: gespeicherte Ziele aus Move-Journal werden verwendet.",
-                    "info",
-                )
-            else:
-                dlg = PreFlightDialog(
-                    files,
-                    tv_path=paths.get("tv") or None,
-                    anime_path=paths.get("anime") or None,
-                    filme_path=paths.get("film") or None,
-                    parent=self._qt_parent,
-                )
-                dlg.setWindowTitle("Zielordner festlegen – Move-Only")
-                if dlg.exec() != QDialog.DialogCode.Accepted:
-                    return
-                self._state.planned_targets = dlg.get_planned_targets()
-                preserved_planned_targets = dict(self._state.planned_targets)
-                preserved_sidecars = merge_discovered_move_companions(
-                    files, self._state.sidecar_outputs_by_video
-                )
-                self._state.restored_move_context.clear()
-                restore_context = {}
-                if dlg.should_save_report():
-                    self._preflight.save_report(
-                        files,
-                        self._state.planned_targets,
-                        paths,
-                        title="Preflight-Bericht - Move-Only",
-                    )
+            target_plan = self._prepare_move_only_targets(files, paths, selective=selective)
+            if target_plan is None:
+                return
+            preserved_planned_targets, restore_context = target_plan
 
             self._progress.reset(len(files))
             # reset_for_run intentionally preserves start_reserved; restore the
             # move-specific state gathered before the reset.
             self._state.planned_targets.update(preserved_planned_targets)
             self._state.sidecar_outputs_by_video.update(preserved_sidecars)
-            self._state.restored_move_context.update(restore_context)
-            if ready_results:
-                self._state.run_results.update(ready_results)
-            for path in files:
-                self._state.fertig.add(path)
+            if not selective:
+                self._state.restored_move_context.update(restore_context)
+            if retained_results:
+                self._state.run_results.update(retained_results)
+            if retained_artifacts:
+                self._state.artifacts_by_input.update(retained_artifacts)
+            self._state.fertig.update(retained_finished, files)
 
             self._log(f"🚚 Move-Only: Verschiebe {len(files)} Datei(en) …")
             self._set_start_enabled(False)
@@ -198,12 +165,14 @@ class ConversionStartCoordinator:
             self._ui.pause_btn.setEnabled(False)
             self._ui.pause_btn.setText("⏸ Pause")
             self._refresh_queue()
-            launch_result = self._preflight.start_move(files, None)
+            if selective:
+                launch_result = self._preflight.start_move(
+                    files, None, keep_move_queue=True,
+                    move_context=dict(restore_context, target_paths=paths),
+                )
+            else:
+                launch_result = self._preflight.start_move(files, None)
             launched = launch_result is not False
-            if not launched:
-                self._set_start_enabled(True)
-                self._set_queue_edit(True)
-                self._ui.abort_btn.setEnabled(False)
         except Exception:
             self._log("❌ Unbehandelte Ausnahme in start_move_only()", "error")
             self._log(traceback.format_exc(), "error")
@@ -216,6 +185,43 @@ class ConversionStartCoordinator:
                 self._ui.pause_btn.setText("⏸ Pause")
                 self._release_start_claim()
                 self._refresh_queue()
+
+    def _prepare_move_only_targets(self, files, paths, *, selective):
+        from PyQt6.QtWidgets import QDialog
+        from .preflight_dialog import PreFlightDialog
+
+        planned_targets = dict(self._state.planned_targets)
+        restore_context = dict(getattr(self._state, "restored_move_context", {}) or {})
+        if restore_context and all(str(path) in planned_targets for path in files):
+            restored_paths = restore_context.get("target_paths")
+            if isinstance(restored_paths, dict):
+                for key in ("tv", "anime", "film"):
+                    value = str(restored_paths.get(key) or "")
+                    if value:
+                        paths[key] = value
+            self._log("🚚 Move-Only: gespeicherte Ziele aus Move-Journal werden verwendet.", "info")
+            return planned_targets, restore_context
+
+        dialog = PreFlightDialog(
+            files,
+            tv_path=paths.get("tv") or None,
+            anime_path=paths.get("anime") or None,
+            filme_path=paths.get("film") or None,
+            parent=self._qt_parent,
+        )
+        dialog.setWindowTitle("Zielordner festlegen – Move-Only")
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+
+        planned = dialog.get_planned_targets()
+        if selective:
+            planned_targets.update(planned)
+        else:
+            self._state.planned_targets = planned_targets = dict(planned)
+            self._state.restored_move_context.clear()
+        if dialog.should_save_report():
+            self._preflight.save_report(files, planned_targets, paths, title="Preflight-Bericht - Move-Only")
+        return planned_targets, {}
 
     def start_dv_remux(self) -> None:
         if not self._claim_start():

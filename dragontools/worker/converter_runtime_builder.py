@@ -25,6 +25,7 @@ from .hdrplus_conversion import HDRPlusConversionHelper
 from .converter_optional_runtime import configure_optional_runtime_features
 from .media_analysis_service import MediaAnalysisService
 from .output_verifier import OutputVerifier
+from .owned_probe import owned_audio_rate_probe
 from .postprocess_service import AsyncPostProcessCoordinator, PostProcessService
 from .quality_metrics_service import QualityMetricsService
 from .quality_process_runner import QualityProcessRunner
@@ -274,9 +275,17 @@ class ConverterRuntimeBuilder:
                 settings=worker.settings, tools=services.tools, log=worker.log,
                 worker=worker, abort_check=lambda: bool(worker.abort_requested),
             ),
+            audio_rate_probe=owned_audio_rate_probe(worker, services.tools.ffprobe),
         )
         services.workflow_runner = ConversionWorkflowRunner(
             services.workflow_services,
             replace_original=worker._job_state.overwrite_original,
             report_callback=worker.log,
+            report_record_callback=lambda path, report: self._emit_job_report(worker, path, report),
         )
+
+    @staticmethod
+    def _emit_job_report(worker, path, report):
+        from .worker_events import job_report_event
+
+        worker.worker_event.emit(job_report_event(path, report))

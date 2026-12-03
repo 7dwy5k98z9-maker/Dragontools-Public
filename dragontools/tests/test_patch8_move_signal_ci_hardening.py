@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from dragontools.core.callback_dispatch import invoke_callback
-from dragontools.core import json_io
+from dragontools.core import json_io, windows_file_retry
 from dragontools.core.release_validation import _check_build_environment, _check_ci_workflow
 from dragontools.worker.move_batch_executor import MoveProgressTracker
 from dragontools.worker.parallel_converter_state import ParallelResultState
@@ -165,7 +165,7 @@ def test_atomic_json_replace_retries_transient_windows_lock(tmp_path, monkeypatc
         return real_replace(source, target)
 
     monkeypatch.setattr(json_io.os, "replace", flaky_replace)
-    monkeypatch.setattr(json_io.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(windows_file_retry.time, "sleep", lambda _seconds: None)
 
     json_io.atomic_write_json(path, {"active": True})
 

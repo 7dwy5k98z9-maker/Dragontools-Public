@@ -24,4 +24,6 @@ def application_worker_sources(window):
     controller = getattr(window, "_watch_folder_controller", None)
     if controller is not None:
         sources.append(controller)
+    if scheduled := getattr(window, "_scheduled_move_controller", None):
+        sources.append(scheduled)
     return sources

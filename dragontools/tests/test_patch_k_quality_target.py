@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
 
 from dragontools.core.quality_target import QualityTargetConfig, adaptive_quality_search
 from dragontools.worker.quality_target_integration import apply_automatic_quality_target
@@ -151,7 +154,7 @@ def test_service_binary_search_applies_measured_quality(monkeypatch):
 
     monkeypatch.setattr(service, "_encode_segment", lambda **_kwargs: None)
 
-    def fake_measure(_input, output_path, _segment, _source_video_index):
+    def fake_measure(_input, output_path, _segment, _source_video_index, _geometry_filters):
         q = int(output_path.split("q")[-1].split("_")[0])
         return 100.0 - (q - 18) * 0.7
 
@@ -180,6 +183,41 @@ def test_service_binary_search_applies_measured_quality(monkeypatch):
     assert any("CQ 25" in message for _level, message in logs)
 
 
+def test_staged_search_rejects_high_average_with_one_weak_sample(monkeypatch):
+    service = _service()
+    measured = []
+
+    def encode(*, quality, segment, **_kwargs):
+        measured.append((quality, segment.start_s))
+
+    def score(*_args):
+        quality = measured[-1][0]
+        return 88.0 if quality == 30 else 97.0
+
+    monkeypatch.setattr(service, "_encode_segment", encode)
+    monkeypatch.setattr(service, "_measure_vmaf", score)
+    result = service.resolve(
+        input_path="source.mkv", media_info=SimpleNamespace(duration_s=120), codec="h265",
+        fixed_quality=23, preset="fast", scale_mode="original",
+        encoder_options={"quality_target_enabled": True, "quality_target_samples": 3,
+                         "quality_target_min": 29, "quality_target_max": 30, "quality_target_min_sample_vmaf": 90},
+    )
+    assert result.applied and result.selected_quality == 29
+    assert [quality for quality, _ in measured] == [30, 29, 29, 29]
+    rejected = next(item for item in result.evaluations if item.quality == 30)
+    assert not rejected.complete and rejected.segment_scores == (88.0,)
+
+
+def test_staged_search_bounds_the_mean_without_a_sample_floor():
+    from dragontools.core.quality_target import staged_quality_evaluation
+
+    visited = []
+    evaluation = staged_quality_evaluation(25, QualityTargetConfig(), [1, 2, 3],
+                                           lambda _, index, segment: visited.append(index) or 80.0)
+    assert visited == [1]
+    assert not evaluation.complete
+
+
 def test_auto_search_measures_the_primary_video_at_an_encodable_value():
     from dragontools.worker.quality_metrics_service import QualityMetricsService
 
@@ -187,7 +225,7 @@ def test_auto_search_measures_the_primary_video_at_an_encodable_value():
 
     def run(command, *, label):
         calls.append(command)
-        return 0, "640x360", "VMAF score: 98.000"
+        return 0, "", "VMAF score: 98.000"
 
     runner = SimpleNamespace(run=run)
     service = AutomaticQualityTargetService(
@@ -201,7 +239,7 @@ def test_auto_search_measures_the_primary_video_at_an_encodable_value():
         encoder_options={"encoder": "cpu", "quality_target_enabled": True, "quality_target_max": 63},
         scale_mode="original",
     )
-    encode, _, measure = calls
+    encode, measure = calls
     assert encode[encode.index("-map") + 1] == "0:3"
     assert measure[measure.index("-filter_complex") + 1].startswith("[0:3]")
     assert result.applied and result.selected_quality == 51
@@ -217,10 +255,10 @@ def test_budget_expires_during_measurement_and_keeps_fixed_quality(monkeypatch):
 
     def run_tool(command, *, absolute_deadline, **_kwargs):
         limits.append(absolute_deadline)
-        elapsed[0] += 4
+        elapsed[0] += 6
         return SimpleNamespace(
             aborted=False, timed_out=elapsed[0] >= absolute_deadline if absolute_deadline is not None else False,
-            ok=True, returncode=0, stdout="640x360", stderr="VMAF score: 98.000",
+            ok=True, returncode=0, stdout="", stderr="VMAF score: 98.000",
         )
 
     monkeypatch.setattr(process, "run_tool", run_tool)
@@ -236,7 +274,7 @@ def test_budget_expires_during_measurement_and_keeps_fixed_quality(monkeypatch):
         encoder_options={"quality_target_enabled": True, "quality_target_time_limit_s": 10},
         scale_mode="original",
     )
-    assert limits == [10, 10, 10]
+    assert limits == [10, 10]
     assert result.attempted and not result.applied
     assert result.selected_quality is None and not result.evaluations
     assert "Zeitlimit von 10s" in result.reason
@@ -293,3 +331,85 @@ def test_workflow_integration_keeps_fixed_value_when_target_not_applied():
     assert ctx.effective_encoder_options == {"encoder": "cpu"}
     assert ctx.quality_target_applied is False
     assert ctx.quality_target_reason == "nicht erreichbar"
+
+
+@pytest.mark.parametrize(
+    ("crop", "scale_mode", "imax", "expected_filters"),
+    [
+        (None, "original", False, ()),
+        ("crop=1280:801:0:79", "original", False, ("crop=1280:802:0:78",)),
+        ("crop=1280:800:0:80", "480p", False, ("crop=1280:800:0:80", r"scale=-2:min(480\,ih)")),
+        (None, "480p", False, (r"scale=-2:min(480\,ih)",)),
+        ("crop=1280:800:0:80", "480p", True, (r"scale=-2:min(480\,ih)",)),
+    ],
+)
+def test_workflow_uses_one_geometry_for_vmaf_reference_test_encode_and_final_encode(
+    tmp_path, crop, scale_mode, imax, expected_filters,
+):
+    from dragontools.core.models import MediaInfo, VideoStream
+    from dragontools.worker.converter_video_filter_args import base_vf_args
+    from dragontools.worker.encode_plan_service import EncodePlanService
+    from dragontools.worker.quality_metrics_service import QualityMetricsService
+    from dragontools.worker.standard_pipeline_runner import StandardPipelineRunner
+    from dragontools.worker.workflow_engine import WorkflowContext
+    from dragontools.worker.workflow_models import PipelineExecutionRequest, WorkflowConfig
+    from dragontools.worker.workflow_planning_service import WorkflowPlanningService
+
+    calls = []
+
+    def record(command, *, label):
+        calls.append(command)
+        return 0, "", "VMAF score: 98.000"
+
+    logger = Mock()
+    options = {"encoder": "cpu", "quality_target_enabled": True, "quality_target_max": 26}
+    tools = SimpleNamespace(ffmpeg="ffmpeg")
+    detect_crop = Mock(return_value=crop)
+    runner = SimpleNamespace(run=record)
+    stream_args = Mock()
+    stream_args.sub_args.return_value = None, ["-sn"]
+    stream_args.audio_args.return_value = ["-an"]
+    stream_args.audio_input_args.return_value = []
+    stream_args.build_vf_args.side_effect = lambda _src, _dst, _media, _sub, pre_filters, post_filters: base_vf_args(
+        pre_filters, post_filters,
+    )
+    encode_plan = EncodePlanService(
+        encoder_options=options, scale_mode=scale_mode, detect_imax_auto=Mock(return_value=False),
+        detect_crop=detect_crop, probe_duration_ms=Mock(return_value=2000),
+        stream_args_helper=stream_args, log=Mock(), logger=logger,
+    )
+    standard = StandardPipelineRunner(
+        tools=tools, codec="h264", crf=23, preset="fast", encoder_options=options,
+        progress_runner=lambda command, *_args: calls.append(command) or 124,
+    )
+    quality_target = AutomaticQualityTargetService(
+        tools=tools, process_runner=runner, metrics=QualityMetricsService(ffmpeg="ffmpeg", process_runner=runner),
+        log=Mock(), is_aborted=lambda: False,
+    )
+    workflow = WorkflowPlanningService(
+        config=WorkflowConfig("h264", 23, "fast", scale_mode, options, False),
+        runtime_state=SimpleNamespace(current_idx=1, total_count=1), logger=logger,
+        pipeline_decision=SimpleNamespace(select_pipeline_context=lambda *_args, **_kw: ("standard", "mkv")),
+        output_paths=SimpleNamespace(resolve_output_path=lambda *_args, **_kw: (tmp_path, str(tmp_path / "out.mkv"))),
+        encode_plan=encode_plan, standard_pipeline=standard, quality_target=quality_target,
+    )
+    source = str(tmp_path / "source.mkv")
+    ctx = WorkflowContext(source, analysis=MediaInfo(
+        path=source, audio_streams=[], subtitle_streams=[],
+        video_streams=[VideoStream(0, "h264", 1280, 960)], duration_s=2.0,
+    ))
+
+    workflow.build_plan(ctx, {"imax": imax})
+    standard.execute(PipelineExecutionRequest.from_context(ctx, {}))
+
+    trial, measurement, final = calls
+    expected_chain = ",".join(expected_filters)
+    if expected_chain:
+        assert trial[trial.index("-vf") + 1] == final[final.index("-vf") + 1] == expected_chain
+    else:
+        assert "-vf" not in trial and "-vf" not in final
+    reference = ",".join(("setpts=PTS-STARTPTS", *expected_filters, "format=yuv420p"))
+    assert measurement[measurement.index("-filter_complex") + 1].startswith(f"[0:0]{reference}[ref];")
+    assert final[final.index("-crf") + 1] == trial[trial.index("-crf") + 1] == "26"
+    assert ctx.quality_target_vmaf == 98.0
+    assert detect_crop.call_count == (0 if imax else 1)

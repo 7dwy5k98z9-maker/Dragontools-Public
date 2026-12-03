@@ -262,5 +262,5 @@ def test_metadata_browser_is_wired_into_existing_renamer_without_replacing_commi
     assert "build_explicit_rename_proposal" in actions
     assert "resolver.invalidate_paths(paths)" in actions
     assert "on_proposal_ready(row, proposal)" in actions
-    assert "rename_movie_file(source, target_name)" in actions
+    assert "rename_movie_file(source, target_name, companion_index=companion_index)" in actions
     assert "Zielname mehrfach in der Liste" in controller

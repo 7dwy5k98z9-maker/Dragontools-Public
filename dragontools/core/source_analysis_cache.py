@@ -1,15 +1,48 @@
-"""Bounded in-memory reuse of completed source analysis."""
+"""Share running source probes and keep a bounded cache of successful results."""
 from collections import OrderedDict
 from copy import deepcopy
 from pathlib import Path
 from shutil import which
-from threading import Lock
+from threading import Condition
 
+from .media_analyzer_io import AnalysisStoppedError
 from .mediainfo_probe_settings import read_mediainfo_probe_settings
 
 _MAX_ENTRIES = 32
 _results = OrderedDict()
-_lock = Lock()
+_condition = Condition()
+_in_flight = {}
+
+
+class _SourceProbe:
+    def __init__(self):
+        self.has_listener = False
+        self.preliminary = None
+        self.done = False
+        self.result = None
+
+    def wants_preliminary(self):
+        with _condition:
+            return self.has_listener
+
+    def publish(self, result):
+        snapshot = deepcopy(result)
+        with _condition:
+            self.preliminary = snapshot
+            _condition.notify_all()
+
+    def wait(self, on_probe, is_cancelled):
+        while True:
+            require_analysis_running(is_cancelled)
+            with _condition:
+                preliminary = self.preliminary if on_probe is not None else None
+                if self.done and preliminary is None:
+                    return self.result
+                if preliminary is None:
+                    _condition.wait(timeout=0.1 if is_cancelled is not None else None)
+                    continue
+            on_probe(deepcopy(preliminary))
+            on_probe = None
 
 
 def _file_signature(path):
@@ -38,24 +71,72 @@ def source_analysis_key(path, tools, *, plan=None):
     )
 
 
+def source_sample_key(path, tool):
+    executable, signature = _tool_signature(tool)
+    if signature is None:
+        return None
+    source = str(Path(path).absolute())
+    return source, _file_signature(source), executable, signature
+
+
 def reusable_source_info(info):
     return (getattr(info, "primary_video", None) is not None
             and getattr(info, "ffmpeg_stream_indices_trusted", False)
             and not getattr(info, "analysis_warnings", ()))
 
 
-def cached_source_analysis(key):
-    with _lock:
-        result = _results.get(key)
+def require_analysis_running(is_cancelled):
+    if is_cancelled is not None and is_cancelled():
+        raise AnalysisStoppedError("Quellmedienanalyse abgebrochen.")
+
+
+def _run_source_probe(key, flight, analyze, is_current, on_probe, is_cancelled):
+    def publish(result):
+        flight.publish(result)
+        if on_probe is not None:
+            on_probe(deepcopy(result))
+
+    snapshot = None
+    cacheable = False
+    try:
+        result = analyze(publish, flight.wants_preliminary)
+        require_analysis_running(is_cancelled)
+        if not is_current():
+            return None
+        snapshot = deepcopy(result)
+        cacheable = reusable_source_info(result.media_info)
+        return result
+    finally:
+        with _condition:
+            flight.result = snapshot
+            flight.done = True
+            if cacheable:
+                _results[key] = snapshot
+                _results.move_to_end(key)
+                if len(_results) > _MAX_ENTRIES:
+                    _results.popitem(last=False)
+            del _in_flight[key]
+            _condition.notify_all()
+
+
+def share_source_analysis(key, analyze, *, is_current, on_probe, is_cancelled):
+    while True:
+        require_analysis_running(is_cancelled)
+        with _condition:
+            cached = _results.get(key)
+            if cached is not None:
+                _results.move_to_end(key)
+                break
+            flight = _in_flight.get(key)
+            owns_probe = flight is None
+            if owns_probe:
+                flight = _in_flight[key] = _SourceProbe()
+            flight.has_listener |= on_probe is not None
+        if owns_probe:
+            return _run_source_probe(key, flight, analyze, is_current, on_probe, is_cancelled)
+        result = flight.wait(on_probe, is_cancelled)
+        if not is_current():
+            return None
         if result is not None:
-            _results.move_to_end(key)
-    return deepcopy(result)
-
-
-def cache_source_analysis(key, result):
-    snapshot = deepcopy(result)
-    with _lock:
-        _results[key] = snapshot
-        _results.move_to_end(key)
-        if len(_results) > _MAX_ENTRIES:
-            _results.popitem(last=False)
+            return deepcopy(result)
+    return deepcopy(cached)

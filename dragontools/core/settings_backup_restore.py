@@ -34,6 +34,7 @@ from .settings_access import (
     restore_raw_settings_snapshot,
     sync_settings_checked as _sync_settings_checked,
 )
+from .windows_file_retry import retry_windows_file_operation
 
 _LOG = logging.getLogger(__name__)
 
@@ -210,7 +211,7 @@ def atomic_write_bytes(path: Path, content: bytes) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(str(tmp), str(path))
+        retry_windows_file_operation(lambda: os.replace(str(tmp), str(path)))
     except Exception:
         try:
             tmp.unlink(missing_ok=True)

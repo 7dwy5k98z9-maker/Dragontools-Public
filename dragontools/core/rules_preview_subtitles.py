@@ -78,6 +78,7 @@ def build_subtitle_preview(
     pgs_srt = list(selection.pgs_srt_streams)
     return {
         **common,
+        "burn_in_skipped": bool(strip_only and plan.burn_sub is not None),
         "container_copy_supported": True,
         "stream_copy_candidates": subtitle_entries(internal),
         "copy_candidate_count": len(internal),

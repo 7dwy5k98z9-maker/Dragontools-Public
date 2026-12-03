@@ -172,33 +172,111 @@ def test_successful_commit_keeps_backup_until_explicit_discard(tmp_path):
     assert not backup.exists()
 
 
-def test_same_path_replace_reuses_journal_receipts(tmp_path, monkeypatch):
-    from collections import Counter
-
+@pytest.mark.parametrize("same_path", [True, False])
+def test_replace_reuses_content_reads_within_one_commit(tmp_path, same_path):
+    from dragontools.core.conversion_job_report import ConversionJobReport
     from dragontools.core import transaction_identity
     from dragontools.core.output_replace import commit_staged_output
 
     original = tmp_path / "movie.mkv"
     staging = tmp_path / "encoded.mkv"
+    destination = original if same_path else original.with_suffix(".mp4")
     original.write_bytes(b"old media")
-    staging.write_bytes(b"new media")
-    reads = Counter()
-    digest = transaction_identity._content_digest
+    staging.write_bytes(b"new media content")
+    reader = transaction_identity._receipt_reader(original, original.lstat())
+    if reader is None:
+        pytest.skip("File system has no supported digest reuse")
+    with reader:
+        if transaction_identity._digest_key(reader, transaction_identity.stat_identity(original)) is None:
+            pytest.skip("File system has no change timestamp")
 
-    def count_reads(path, *args, **kwargs):
-        reads[Path(path).name] += 1
-        return digest(path, *args, **kwargs)
-
-    monkeypatch.setattr(transaction_identity, "_content_digest", count_reads)
-    result = commit_staged_output(
-        source=original, staging=staging, destination=original,
-        journal_root=tmp_path, log=lambda *_: None,
-    )
-
+    report = ConversionJobReport()
+    with report.activate():
+        result = commit_staged_output(
+            source=original, staging=staging, destination=destination,
+            journal_root=tmp_path, log=lambda *_: None,
+        )
     assert not result.cleanup_pending
-    assert original.read_bytes() == b"new media"
+    assert destination.read_bytes() == b"new media content"
     assert not staging.exists()
-    assert reads == {"movie.mkv": 3, "encoded.mkv": 2, "movie.mkv.dragontools_backup": 2}
+    assert 2 <= report.content_reads <= (4 if same_path else 3)
+    if same_path:
+        assert report.content_bytes <= 2 * (len(b"old media") + len(b"new media content"))
+    else:
+        assert not original.exists()
+        assert report.content_bytes <= len(b"old media") + 2 * len(b"new media content")
+
+
+@pytest.mark.parametrize("same_path, changed_name", [
+    (True, "original"), (True, "staging"), (False, "original"), (False, "staging"),
+])
+def test_replace_detects_same_size_change_with_restored_mtime(tmp_path, monkeypatch, same_path, changed_name):
+    import os
+
+    from dragontools.core import output_replace
+    from dragontools.core.replace_journal import ReplaceJournal
+
+    original = tmp_path / "original.mkv"
+    staging = tmp_path / "encoded.mkv"
+    destination = original if same_path else original.with_suffix(".mp4")
+    original.write_bytes(b"ORIGINAL")
+    staging.write_bytes(b"ENCODED!")
+    changed = {"original": original, "staging": staging}[changed_name]
+    start = ReplaceJournal.start
+
+    def change_after_journal(**kwargs):
+        journal = start(**kwargs)
+        stamp = changed.stat()
+        changed.write_bytes(b"CHANGED!")
+        os.utime(changed, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return journal
+
+    monkeypatch.setattr(ReplaceJournal, "start", change_after_journal)
+    options = dict(source=original, staging=staging, destination=destination,
+                   journal_root=tmp_path, log=lambda *_: None)
+    if not same_path and changed == original:
+        result = output_replace.commit_staged_output(**options)
+        assert result.cleanup_pending and destination.read_bytes() == b"ENCODED!"
+    else:
+        with pytest.raises(OSError):
+            output_replace.commit_staged_output(**options)
+        assert staging.read_bytes() == (b"CHANGED!" if changed == staging else b"ENCODED!")
+    assert original.read_bytes() == (b"CHANGED!" if changed == original else b"ORIGINAL")
+
+
+def test_receipt_reuse_requires_a_fresh_read_without_a_stable_reader(tmp_path, monkeypatch):
+    from dragontools.core import transaction_identity
+    from dragontools.core.conversion_job_report import ConversionJobReport
+
+    path = tmp_path / "movie.mkv"
+    path.write_bytes(b"old media")
+    monkeypatch.setattr(transaction_identity, "_receipt_reader", lambda *_: None)
+    report = ConversionJobReport()
+    with report.activate(), transaction_identity.reuse_content_digests():
+        first = transaction_identity.path_receipt(path)
+        second = transaction_identity.path_receipt(path)
+    assert first == second
+    assert report.content_reads == 2
+    assert report.content_bytes == 2 * len(b"old media")
+
+
+def test_ntfs_receipt_rehashes_when_the_file_is_open_for_writing(tmp_path):
+    from dragontools.core import transaction_identity
+    from dragontools.core.conversion_job_report import ConversionJobReport
+
+    path = tmp_path / "movie.mkv"
+    path.write_bytes(b"old media")
+    reader = transaction_identity._receipt_reader(path, path.lstat())
+    if reader is None:
+        pytest.skip("File system has no NTFS receipt reader")
+    reader.close()
+
+    report = ConversionJobReport()
+    with report.activate(), transaction_identity.reuse_content_digests():
+        original = transaction_identity.path_receipt(path)
+        with path.open("r+b"):
+            assert transaction_identity.path_receipt(path) == original
+    assert report.content_reads == 2
 
 
 def test_failed_rollback_surfaces_backup_path(tmp_path, monkeypatch):

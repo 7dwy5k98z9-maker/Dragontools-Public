@@ -5,6 +5,7 @@ from .duration_repair_diagnostics import cleanup_successful_repair_diagnostics
 from typing import TYPE_CHECKING
 
 from ..core.error_report import write_conversion_error_report
+from ..core.file_override_normalization import effective_strip_only
 from .workflow_models import PipelineExecutionRequest, WorkflowConfig
 from .mp4_default_flags import finalize_mp4_defaults
 
@@ -62,10 +63,7 @@ class WorkflowServices:
 
     def _effective_strip_only(self, override: dict) -> bool:
         """Kompatible kleine API fuer Queue-/Regressionstests."""
-        return bool(
-            self._config.strip_only
-            or override.get("processing_mode") == "strip_only"
-        )
+        return effective_strip_only(self._config.strip_only, override)
 
     def analyze(self, ctx: "WorkflowContext") -> None:
         ctx.analysis, ctx.duration_ms, ctx.size_before = self._media_analysis.analyze(

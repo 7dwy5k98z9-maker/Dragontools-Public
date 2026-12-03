@@ -3,7 +3,7 @@ from inspect import signature, Parameter
 
 from ..core.media_analyzer_io import AnalysisStoppedError
 from .owned_probe import owned_probe_runner
-from .verification_control import require_running
+from .verification_control import require_running, stopped
 
 
 def owned_media_runner(worker):
@@ -31,6 +31,9 @@ def analyze_owned_media(path, tools, *, worker, analyzer):
     )
     # Legacy injected analyzers remain callable; production always accepts the
     # explicit runner. Never repeat an analyzer after an internal TypeError.
-    media = analyzer(path, tools, run_process=owned_run) if accepts_runner else analyzer(path, tools)
+    kwargs = {"run_process": owned_run} if accepts_runner else {}
+    if "is_cancelled" in parameters:
+        kwargs["is_cancelled"] = lambda: stopped(worker=worker)
+    media = analyzer(path, tools, **kwargs)
     require_running(worker=worker)
     return media

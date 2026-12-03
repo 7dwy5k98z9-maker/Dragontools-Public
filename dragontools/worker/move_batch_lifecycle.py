@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from ..core.move_journal import MoveJournal, MoveJournalWriteError, archive_move_journal_path
+from ..core.move_journal_storage import transfer_selected_move_entries
 from ..core.system_shutdown import schedule_system_shutdown
 from ..core.journal_runtime import journal_activity
+from ..core.callback_dispatch import invoke_callback
+from ..core.scheduled_moves import update_scheduled_run
 from .move_batch_executor import MoveBatchExecutor, MoveProgressTracker
 from .move_completion_service import MoveCompletionService
 
@@ -34,7 +37,20 @@ class MoveBatchLifecycleMixin:
                     f"❌ {msg} – Verschieben wird aus Sicherheitsgründen abgebrochen.", "error"
                 ),
             )
+        self._handoff_scheduled_moves(files)
         self._archive_superseded_journal()
+
+    def _handoff_scheduled_moves(self, files):
+        schedules = {}
+        for path, _size in files:
+            target = self._planned_target_for(path)
+            if isinstance(target, dict) and (run_id := target.get("schedule_run_id")):
+                schedules.setdefault(run_id, []).append(path)
+        for run_id, paths in schedules.items():
+            try:
+                update_scheduled_run(run_id, remove=paths, root=self._move_journal_root)
+            except (OSError, ValueError, TypeError) as exc:
+                self._log(f"⚠️ Übergabe des Verschiebeplans wird beim Abschluss erneut gespeichert: {exc}", "warn")
 
     def _execute_move_batch(self, files: list[tuple[str, int]], total_bytes: int):
         progress = MoveProgressTracker(
@@ -60,7 +76,7 @@ class MoveBatchLifecycleMixin:
             log=self._log,
             progress_hook=progress.update,
             file_counted=self.file_counted.emit,
-            file_moved=getattr(self, "file_moved", None),
+            file_moved=self._on_batch_file_moved,
             diagnostic_target_for=self._planned_target_for,
             diagnostic_sidecars_for=lambda path: list(self._sidecar_outputs_by_video.get(path, [])),
         )
@@ -73,11 +89,25 @@ class MoveBatchLifecycleMixin:
             self.error_count = executor.result.error_count
             self._moved_log = list(executor.result.moved_log)
 
+    def _on_batch_file_moved(self, path):
+        planned = self._planned_target_for(path)
+        run_id = planned.get("schedule_run_id") if isinstance(planned, dict) else None
+        if run_id:
+            try:
+                update_scheduled_run(run_id, remove=(path,), root=self._move_journal_root)
+            except (OSError, ValueError, TypeError) as exc:
+                self._log(f"⚠️ Abgeschlossene Datei konnte nicht aus dem Verschiebeplan entfernt werden: {exc}", "warn")
+        invoke_callback(getattr(self, "file_moved", None), path)
+
     def _archive_superseded_journal(self) -> None:
         if not self._supersedes_journal_path:
             return
         try:
-            archive_move_journal_path(self._supersedes_journal_path, status="restored_to_retry")
+            if self._supersede_selected_only:
+                original_sources = [self._companion_resume_sources.get(path, path) for path in self._move_journal.data["files"]]
+                transfer_selected_move_entries(self._supersedes_journal_path, original_sources)
+            else:
+                archive_move_journal_path(self._supersedes_journal_path, status="restored_to_retry")
             self._supersedes_journal_path = ""
         except OSError as exc:
             self._log(

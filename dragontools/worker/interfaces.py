@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from .encode_geometry_plan import EncodeGeometry
 
 
 @runtime_checkable
@@ -47,6 +50,12 @@ class PipelineService(Protocol):
 
 
 class EncodeService(Protocol):
+    def prepare_geometry(
+        self, input_path: str, media_info: Any, pipeline: str, file_override: dict, *,
+        encoder_options: dict | None = None, scale_mode: str | None = None,
+    ) -> EncodeGeometry:
+        ...
+
     def prepare_encode_plan(
         self,
         input_path: str,
@@ -59,6 +68,8 @@ class EncodeService(Protocol):
         encoder_options: dict | None = None,
         scale_mode: str | None = None,
         codec: str | None = None,
+        geometry: EncodeGeometry | None = None,
+        audio_plan: list | None = None,
     ) -> Any:
         ...
 

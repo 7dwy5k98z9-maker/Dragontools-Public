@@ -26,8 +26,9 @@ from .media_hdr_detection import detect_hdr_from_mediainfo_track
 from .media_metadata import build_pix_fmt_from_mediainfo
 from .mediainfo_probe_settings import DEFAULT_MEDIAINFO_PROBES, read_mediainfo_probe_settings
 from .models import MediaInfo
+from .process_runner import run_analysis_tool
 from .source_analysis_cache import (
-    cache_source_analysis, cached_source_analysis, reusable_source_info, source_analysis_key,
+    require_analysis_running, share_source_analysis, source_analysis_key,
 )
 from .tool_paths import ToolPaths, get_tool_paths
 
@@ -96,6 +97,7 @@ def analyze_media_with_details(
     run_process=None,
     on_probe: Callable[[MediaAnalysis], None] | None = None,
     _probe_plan=None,
+    _wants_preliminary: Callable[[], bool] | None = None,
 ) -> MediaAnalysis:
     """Keep the original probe results for the dialog and publish the stream inventory early."""
     tools = tools or get_tool_paths()
@@ -121,7 +123,8 @@ def analyze_media_with_details(
     probe_source = "ffprobe" if has_ffprobe_tracks else ""
     if mkv_tracks:
         probe_source = "MKVToolNix"
-    if on_probe is not None and probe_source and not plan.mediainfo_first:
+    if (on_probe is not None and probe_source and not plan.mediainfo_first
+            and (_wants_preliminary is None or _wants_preliminary())):
         preliminary = _build_analysis(
             path, tools, mkv_tracks, fp_json, probe_source, list(warnings), probe_frames=False,
         )
@@ -140,34 +143,61 @@ def analyze_media_with_details(
     return MediaAnalysis(info, mi_json, fp_json, mkv_json)
 
 
-def analyze_source_media(path: str, tools: ToolPaths | None = None, *, run_process=None) -> MediaInfo:
-    return analyze_source_with_details(path, tools, run_process=run_process).media_info
+def analyze_source_media(
+    path: str, tools: ToolPaths | None = None, *, run_process=None, is_cancelled=None,
+) -> MediaInfo:
+    return analyze_source_with_details(
+        path, tools, run_process=run_process, is_cancelled=is_cancelled,
+    ).media_info
 
 
 def analyze_source_with_details(
     path: str, tools: ToolPaths | None = None, *, run_process=None,
     on_probe: Callable[[MediaAnalysis], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> MediaAnalysis:
-    """Share successful source analysis between the queue, preview and converter."""
+    """Share source analysis between the queue, preview and converter."""
     tools = tools or get_tool_paths()
     plan = read_mediainfo_probe_settings()
-    try:
-        key = source_analysis_key(path, tools, plan=plan)
-    except OSError:
-        key = None
-    if key is not None:
-        cached = cached_source_analysis(key)
-        if cached is not None:
-            return cached
-    result = analyze_media_with_details(path, tools, run_process=run_process, on_probe=on_probe, _probe_plan=plan)
-    if key is not None and reusable_source_info(result.media_info):
+    require_analysis_running(is_cancelled)
+
+    def read_key():
+        return source_analysis_key(path, tools, plan=plan)
+
+    def run_while_active(command, **kwargs):
+        require_analysis_running(is_cancelled)
+        result = (run_process or run_analysis_tool)(command, **kwargs)
+        require_analysis_running(is_cancelled)
+        return result
+
+    def probe(publish, wants_preliminary=None):
+        return analyze_media_with_details(
+            path, tools, run_process=run_while_active if is_cancelled is not None else run_process,
+            on_probe=publish,
+            _probe_plan=plan, _wants_preliminary=wants_preliminary,
+        )
+
+    for attempt in range(2):
         try:
-            unchanged = key == source_analysis_key(path, tools, plan=plan)
+            key = read_key()
         except OSError:
-            unchanged = False
-        if unchanged:
-            cache_source_analysis(key, result)
-    return result
+            if attempt:
+                raise
+            return probe(on_probe)
+        result = share_source_analysis(
+            key, probe, is_current=lambda: _source_key_matches(read_key, key),
+            on_probe=on_probe, is_cancelled=is_cancelled,
+        )
+        if result is not None:
+            return result
+    raise OSError("Die Quelle oder ein Prüfprogramm wurde während der Medienanalyse wiederholt geändert.")
+
+
+def _source_key_matches(read_key, key):
+    try:
+        return read_key() == key
+    except OSError:
+        return False
 
 
 def _build_analysis(

@@ -153,13 +153,16 @@ class MovieRenamerWidget(QWidget):
     # ---- lifecycle -----------------------------------------------------------
     def iter_shutdown_workers(self) -> tuple:
         return (self._resolver.iter_shutdown_workers() + self._actions.commit.iter_shutdown_workers()
-                + self._completeness.iter_shutdown_workers())
+                + self._actions.intake.iter_shutdown_workers() + self._completeness.iter_shutdown_workers())
 
     def closeEvent(self, event) -> None:
         if not self._completeness.shutdown():
             event.ignore()
             return
         if not self._actions.commit.shutdown():
+            event.ignore()
+            return
+        if not self._actions.intake.shutdown():
             event.ignore()
             return
         self._resolver.shutdown()

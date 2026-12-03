@@ -83,7 +83,9 @@ class _MediaInfoLoadThread(QThread):
 
     def run(self) -> None:
         try:
-            analysis = analyze_media_with_details(self.file_path, on_probe=self._publish_probe)
+            analysis = analyze_media_with_details(
+                self.file_path, on_probe=self._publish_probe, is_cancelled=self.isInterruptionRequested,
+            )
             details = build_mediainfo_display_details(self.file_path, analysis=analysis)
             rules_text = _build_media_info_text(
                 self.file_path,

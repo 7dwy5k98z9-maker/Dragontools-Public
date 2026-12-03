@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from .encode_geometry_plan import EncodeGeometry
 
-def apply_automatic_quality_target(ctx, service) -> None:
+
+def apply_automatic_quality_target(ctx, service, *, geometry: EncodeGeometry | None = None) -> None:
     """Wendet ein erfolgreiches VMAF-Zielergebnis ausschließlich auf den aktuellen Kontext an."""
     if service is None or bool(getattr(ctx, "strip_only", False)):
         return
@@ -14,6 +16,7 @@ def apply_automatic_quality_target(ctx, service) -> None:
         preset=ctx.effective_preset,
         encoder_options=dict(ctx.effective_encoder_options or {}),
         scale_mode=ctx.effective_scale_mode,
+        geometry=geometry,
     )
     ctx.quality_target_attempted = bool(result.attempted)
     ctx.quality_target_applied = bool(result.applied)

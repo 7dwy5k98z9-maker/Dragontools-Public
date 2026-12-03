@@ -73,7 +73,7 @@ class BatchPreflightDialog(QDialog):
         layout.addWidget(self._summary_label)
 
         self._table = QTableWidget(self)
-        columns = self._COLUMNS + (["Geräteprofil"] if read_only else [])
+        columns = self._COLUMNS + (["Geräteprofil Quelle", "Geplante Ausgabe"] if read_only else [])
         self._table.setColumnCount(len(columns))
         self._table.setHorizontalHeaderLabels(columns)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -242,7 +242,8 @@ class BatchPreflightDialog(QDialog):
         if self._device_audit is not None:
             device = self._device_audit.result_for(self._table.currentRow())
             if device is not None:
-                lines.extend(["", f"Geräteprofil: {device['profile']} · {device['status']}", *device["details"]])
+                lines.extend(["", f"Geräteprofil: {device['profile']} · Quelle: {device['status']}", *device["details"]])
+                lines.extend(["", f"Geplante Ausgabe: {device['planned_status']}", *device["planned_details"]])
         self._detail.setPlainText("\n".join(lines))
 
     def _accept_start(self) -> None:

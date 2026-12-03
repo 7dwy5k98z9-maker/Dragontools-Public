@@ -85,7 +85,7 @@ def test_build_media_info_text_preserves_all_sections(monkeypatch):
     assert "Dolby Vision:   Ja (Profil 8 / dvhe.08.06)" in text
     assert "Audio 1: Deutsch | eac3 | 5.1 | 640 kbps | Titel: Deutsch" in text
     assert "Untertitel 1: Deutsch | subrip | Forced: Ja | Titel: Forced" in text
-    assert "Pipeline:       DV8" in text
+    assert "Pipeline:       Strip-Only (Video-Copy)" in text
     assert "Endauflösung:   3840x1600" in text
     assert "Verarbeitung:   Strip-Only" in text
     assert r"Zielordner:     D:\\Filme" in text

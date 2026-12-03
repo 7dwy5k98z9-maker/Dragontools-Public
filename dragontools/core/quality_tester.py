@@ -43,6 +43,8 @@ class QualityMetricResult:
     ssim: float | None = None
     vmaf: float | None = None
     notes: list[str] = field(default_factory=list)
+    encode_seconds: float | None = None
+    target_video_kbps: int | None = None
 
 
 @dataclass(slots=True)

@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V9.9.6 – Hilfe</title>
+<title>Dragon Tools V9.9.7 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -105,7 +105,7 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V9.9.6</h1>
+<h1>🐉 Dragon Tools V9.9.7</h1>
 <p>Stand 01.12.2026. Die Hilfe beschreibt die Zeitsteuerung beim Verschieben, die automatische Audiospurauswahl, Medienanalyse, VMAF-Zielsuche und den Geräteprofil-Simulator.</p>
 <p>DragonTools unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
 <p style="text-align:center;color:#64748b;">
@@ -177,6 +177,7 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 <tr><td><strong>Audio-Video-Matcher</strong></td><td>Vergleicht zwei Videoversionen per FFmpeg/OpenCV-Bildanalyse, erkennt Offset, lineare Drift oder Schnittunterschiede und erstellt eine MKV mit Zielvideo und synchronisierter deutscher Audiospur.</td></tr>
 <tr><td><strong>Untertitel</strong></td><td>Extrahieren, Einfügen, Konvertieren, Flags setzen.</td></tr>
 <tr><td><strong>Renamer</strong></td><td>Eigener Vorschlagsbereich für Filme und Serienfolgen: Release-Namen bereinigen, Metadaten-Treffer prüfen, Treffer per Dropdown wählen, Zielnamen bearbeiten und erst nach manueller Annahme umbenennen.</td></tr>
+<tr><td><strong>Dateien umbenennen</strong></td><td>Eigene Dateiliste für beliebige Dateitypen mit Suche, Ersetzung und Vorschau. <a href="#dateienumbenennen">Bedienung und Beispiele</a></td></tr>
 <tr><td><strong>Qualitätstester</strong></td><td>Erstellt kurze Testsegmente mit frei wählbaren Encoderläufen und zeigt technische Analysewerte wie Größe, Bitrate, Pixelformat, SSIM und VMAF sofern verfügbar.</td></tr>
 </table>
 <p class="muted">Tabs sind verschiebbar (Drag), schließbar (❌ oder Mausrad) und können unter 
@@ -401,7 +402,16 @@ Wird der Erhalt von Dolby Vision oder HDR10+ in den Datei-Einstellungen deaktivi
 </div>
 <!-- PREFLIGHT -->
 <a name="encoder"></a><h2 id="encoder"><span style="color:#64748b;font-size:.85em;margin-right:6px;">11.</span>⚙️ Encoder &amp; Qualität</h2>
-<div class="panel"><h3>Automatisches VMAF-Qualitätsziel</h3><p>Optional sucht Dragon Tools pro SDR-Datei anhand kurzer Testsegmente den höchsten CQ-/CRF-/Q-/QP-Wert im eingestellten Bereich, der das mittlere Ziel-VMAF erreicht. Einstellbar sind Ziel, Anzahl und Länge der Ausschnitte sowie der Suchbereich. <strong>Zeitlimit pro Datei</strong> begrenzt Testencodes und Messungen zusammen. <strong>Kein Gesamtlimit</strong> ist der Standard. Bei Ablauf verwendet der Converter den eingestellten Qualitätswert. Das gilt auch bei fehlender Quelllaufzeit, fehlendem libvmaf oder verfehltem Ziel. HDR/DV/HLG und angewendetes SDR→HDR verwenden den festen Qualitätswert.</p></div>
+<div class="panel"><h3>Automatisches VMAF-Qualitätsziel</h3><p>Optional sucht Dragon Tools pro SDR-Datei den höchsten CQ-/CRF-/Q-/QP-Wert, der das mittlere VMAF-Ziel und einen optionalen <strong>Mindest-VMAF je Ausschnitt</strong> erreicht. Die Suche prüft Kandidaten schrittweise. Sie spart die restlichen Ausschnitte, sobald ein Kandidat die Untergrenze verfehlt oder selbst mit perfekten Restwerten den geforderten Mittelwert nicht mehr erreichen kann. Jeder ausgewählte Wert ist an allen vorgesehenen Ausschnitten gemessen.</p><p><strong>Zeitlimit pro Datei</strong> begrenzt Testencodes und Messungen zusammen. Bei Ablauf, fehlender Messung oder verfehltem Ziel gilt der eingestellte Qualitätswert. Die Suche arbeitet im Qualitätsmodus mit geeigneten SDR-Quellen. Der Bitratenmodus und HDR/DV/HLG folgen ihrer jeweiligen Encoder-Einstellung.</p></div>
+<div class="panel" id="videobitrate"><h3>Dateigröße, Videobitrate und Filmkorn</h3>
+<p>Öffne <strong>Einstellungen → Qualität, Dateigröße und Filmkorn</strong>. Die Optionen lassen sich auch mit einem Encoderprofil speichern.</p>
+<ul>
+<li><strong>Dateigrößenziel (MiB)</strong> berechnet die mittlere Videobitrate aus Videolaufzeit, geplanten Audio-Ausgaben und zwei Prozent Containerreserve. Fehlt bei kopiertem Audio die Bitrate, schätzt Dragon Tools sie aus einer kurzen Paketstichprobe. Die tatsächliche Größe kann abweichen und wird nach der Ausgabeprüfung protokolliert.</li>
+<li><strong>Video-Spitzenbitrate (kbit/s)</strong> und <strong>Videopuffer (kbit)</strong> regeln die Videodatenrate für CPU und NVENC. Automatisch setzt der Converter einen Puffer für zwei Sekunden der wirksamen Rate. Bei H.264/H.265 auf der CPU lässt sich die Spitzenbitrate mit CRF kombinieren. NVENC nutzt VBR, SVT-AV1 nutzt bei aktiver Spitzenbitrate CBR mit einer Rate bis zum eingestellten Grenzwert. Der Puffer bezieht sich auf das Video. Die Dateigröße und die Gesamtdatenrate berücksichtigen zusätzlich Audio und Container.</li>
+<li><strong>AV1-Filmkorn-Synthese</strong> ist im normalen SVT-AV1-Encoder von 1 bis 50 einstellbar. Der Standardwert 0 schaltet sie aus. Bei aktiver Option reduziert der Encoder Korn und hinterlegt Parameter für die Rekonstruktion bei der Wiedergabe. Die Stärke beeinflusst Dateigröße, Struktur und Rechenzeit.</li>
+</ul>
+<p>Die AV1-Metadaten-Betapfade für Dolby Vision und HDR10+ verwenden ihre eigenen Encoderoptionen. Der Regel-/Profil-Simulator zeigt berechnete Videoraten und unpassende Kombinationen an.</p>
+</div>
 <details>
 <summary>CRF / Qualitätsfaktor</summary>
 <div class="content">
@@ -505,7 +515,7 @@ Dolby Vision und HDR10+ können trotz Erkennung bewusst nicht erhalten werden. D
 AV1 Dolby Vision wird derzeit nativ über FFmpeg/libsvtav1 als Profile 10 geschrieben. Profil 7 sowie Crop/Skalierung und Untertitel-Burn-In im AV1-DV-Pfad werden fail-closed abgelehnt. AV1 HDR10+ nutzt FFmpeg/libaom-av1 für die T.35/OBU-Metadaten; dieser Pfad ist deutlich langsamer als der normale SVT-AV1-Pfad und wird deshalb als Spezialoption behandelt. Für beide Metadatenpfade ist die Erhaltung derzeit nur mit CPU freigegeben; NVENC/QSV/AMF brechen ab, statt Metadaten still zu verlieren. Enthält eine AV1-Quelle gleichzeitig Dolby Vision und HDR10+ und sind beide Erhaltungsoptionen aktiv, hat Dolby Vision Priorität: Dragon Tools nutzt AV1-DV10/SVT-AV1, übernimmt HDR10+ bewusst nicht und zeigt dazu eine INFO im Kurzlog. Ein expliziter per-Datei-Override auf AV1-HDR10+ bleibt möglich.
 </div>
 <div class="callout ok">
-<strong>DV-Ablauf in V9.9.6 – Direct-MKV:</strong><br/>
+<strong>DV-Ablauf in V9.9.7 – Direct-MKV:</strong><br/>
 Bei Matroska liest Dragon Tools die Dolby-Vision-RPU für Profil 5/7/8 direkt aus dem Originalcontainer und normalisiert sie auf den vorgesehenen P8.1-Metadatenpfad. Der Bild-Encode liest ebenfalls direkt die Original-MKV; <code>source.hevc</code> und <code>p8.hevc</code> sind keine regulären Bildquellen mehr. Ein roher <code>encoded.hevc</code>-Stream entsteht erst dort, wo <code>dovi_tool inject-rpu</code> ihn benötigt. Nur Container-/Metadaten-Fallbacks dürfen weiterhin einen temporären HEVC-Hilfsstream erzeugen.
 <br/><br/>
 Bei DV Profil 5 wird der Base Layer beim Encode weiterhin mit <code>libplacebo</code> von ICtCp nach BT.2020/PQ gewandelt. <strong>Der FFmpeg-AutoCrop ist die alleinige Quelle für den physischen Bild-Crop.</strong> RPU-Level-5 wird diagnostisch abgeglichen und danach an die tatsächlich gecroppte Zielgeometrie angepasst.
@@ -997,7 +1007,7 @@ MKV-Dateien (ohne Re-Encoding) via mkvpropedit.</p>
 <ol>
 <li>Dateien in die Liste aufnehmen</li>
 <li>Zielpfade prüfen oder über die Preflight-Vorabprüfung festlegen</li>
-<li>Verschieben starten, ohne vorher zu konvertieren oder zu remuxen</li>
+<li>Für einen Teil der Liste die Dateien markieren und im Rechtsklickmenü <strong>Nur verschieben …</strong> oder <strong>Nur Auswahl verschieben …</strong> wählen. Die Zielvorschau gilt für die Auswahl. Bestätigte Transfers verschwinden aus der Liste.</li>
 </ol>
 <div class="callout">
 <strong>Praktisch:</strong> Bereits korrekt vorbereitete Dateien kannst du direkt in die Serien-/Filmstruktur einsortieren.
@@ -1219,7 +1229,7 @@ Löscht alle gespeicherten Einstellungen, Pfade, Fenstergrößen und Profilpfade
 <li><strong>🧪 Regel-/Profil-Simulator aktuelle Queue:</strong> Prüft alle Dateien der aktiven Warteschlange gegen Analyse-, Audio-, Untertitel-, Pipeline-, Profil- und Zielregeln, ohne einen Encode zu starten; Tabelle und Detailansicht zeigen Pipeline, Profil, Entscheidungsgründe und Hinweise, der Bericht kann als TXT gespeichert werden</li>
 <li><strong>Mediendateien nach Geräteprofil prüfen:</strong> Dateien direkt von der Festplatte auswählen, Abweichungen zum gewählten Geräteprofil prüfen und markierte Dateien in die Warteschlange übernehmen.</li>
 <li><strong>🩺 Laufenden Job diagnostizieren:</strong> Zeigt während eines Encodes aktive Dateien, wartende Dateien, parallele Worker, Gesamtfortschritt, Prozess-ID und das aktuell laufende Werkzeugkommando</li>
-<li><strong>🧪 Qualitätstester öffnen:</strong> öffnet den separaten Testbereich für kurze Encoder-Vergleiche. Neue Testläufe werden über einen Assistenten angelegt: zuerst Codec, dann Encoder, anschließend passende Encoder-Optionen. Das freie Feld für zusätzliche FFmpeg-Parameter bleibt für Profis erhalten. Dragon Tools schreibt Ergebnisdateien und analysiert Größe, Bitrate, Codec, Pixelformat, SSIM und VMAF sofern verfügbar</li>
+<li><strong>🧪 Qualitätstester öffnen:</strong> öffnet den separaten Testbereich für kurze Encoder-Vergleiche. Neue Testläufe werden über einen Assistenten angelegt: zuerst Codec, dann Encoder, anschließend passende Encoder-Optionen. Das freie Feld für zusätzliche FFmpeg-Parameter bleibt für Profis erhalten. Dragon Tools zeigt Clipgröße, Ziel- und Ist-Videobitrate, Encodezeit, Codec, Pixelformat, SSIM und VMAF sofern verfügbar. Für CPU und NVENC kann das Dateigrößenziel der gesamten Quelle in eine Video-Zielbitrate für die Testclips umgerechnet werden</li>
 <li><strong>🎧 Audio-Video-Matcher öffnen:</strong> öffnet den separaten Bereich zum Synchronisieren einer deutschen Audiospur auf eine andere Videoversion. Fall A erkennt reinen Offset, Fall B gleichmäßige Drift und Fall C unterschiedliche Schnitte mit anschließender Bereichs-Feinanalyse; wenn OpenCV verfügbar ist, wird es automatisch für robustere Bildvergleiche genutzt</li>
 <li><strong>✅ Release-/Build prüfen:</strong> kontrolliert in der fertigen App Startdatei, Datenordner, Help, Handbuch, Changelogs, Programme, Schemas und die Python-Paketstruktur; im Quellprojekt zusätzlich Build-/Datenschutzpunkte vor einer Veröffentlichung</li>
 <li><strong>🧪 Diagnosepaket erstellen:</strong> bündelt Logs, Einstellungen, Regeln, Profile, Werkzeugdiagnose, erweiterten Mini-Systemtest und Job-Journal in einer lokalen ZIP-Datei</li>
@@ -1322,13 +1332,15 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <tr><td>Untertitel</td><td>Sprache, Forced-Status, Format und geplante Behandlung</td><td>Hilft bei Forced-Untertiteln, eingebrannten Subs und Sprachregeln</td></tr>
 </table>
 <div class="callout ok">
-<strong>Regel-/Profil-Simulator ohne Encoding:</strong> Über die Datei-Einstellungen bzw. die Regelvorschau kannst du prüfen, welche Audio- und Untertitelspuren genommen würden, ohne die Datei vorher zu konvertieren. Im Menü <strong>Werkzeuge → Regel-/Profil-Simulator aktuelle Queue</strong> lässt sich dieselbe Prüfung für alle Dateien der aktiven Warteschlange als Tabelle öffnen. Die Tabelle zeigt Pipeline, Profil und jetzt zusätzlich die <strong>berechnete Endauflösung</strong>. Dafür wird dieselbe Downscale-only-Logik wie im echten Encode-Pfad verwendet. Ist Auto-Crop aktiv und der konkrete Crop kann erst während der Verarbeitung bestimmt werden, kennzeichnet Dragon Tools den Wert als <strong>vor Auto-Crop</strong>, statt eine unbekannte Crop-Auflösung zu erfinden. Die Detailansicht erklärt Pipeline, Profil, Audio-Auswahl, Untertitel/Burn-In, Overrides und geplantes Ziel als nachvollziehbare Entscheidungsgründe. Über <strong>Bericht speichern</strong> kann diese Auswertung als TXT-Datei abgelegt werden. <strong>Ausgabecontainer:</strong> Die Vorschau liest die aktuellen Einstellungen für Standard- und Dolby-Vision-Ausgabecontainer. Wenn DV auf MKV oder Standard auf MP4 gestellt ist, zeigen Regeltester, Batch-Preflight und der DragonTools-Reiter der Medieninfo genau diesen Container statt eines historischen Defaultwerts.
+<strong>Regel-/Profil-Simulator ohne Encoding:</strong> Der Simulator prüft die Dateiliste im Hintergrund und zeigt den Fortschritt. Die Prüfung lässt sich abbrechen. Beim Geräteprofil stehen Quelle und erwartete Ausgabe nebeneinander. Mit einem eigenen Profil kannst du Paare wie <code>mkv/av1</code> und <code>mp4/h264</code> zulassen. Fehlende Angaben zu aktiven Grenzwerten werden als „Manuell prüfen“ ausgewiesen. Globales Strip-Only zeigt den Videokopierpfad mit Quellauflösung. Über die Datei-Einstellungen bzw. die Regelvorschau kannst du prüfen, welche Audio- und Untertitelspuren genommen würden, ohne die Datei vorher zu konvertieren. Im Menü <strong>Werkzeuge → Regel-/Profil-Simulator aktuelle Queue</strong> lässt sich dieselbe Prüfung für alle Dateien der aktiven Warteschlange als Tabelle öffnen. Die Tabelle zeigt Pipeline, Profil und jetzt zusätzlich die <strong>berechnete Endauflösung</strong>. Dafür wird dieselbe Downscale-only-Logik wie im echten Encode-Pfad verwendet. Ist Auto-Crop aktiv und der konkrete Crop kann erst während der Verarbeitung bestimmt werden, kennzeichnet Dragon Tools den Wert als <strong>vor Auto-Crop</strong>, statt eine unbekannte Crop-Auflösung zu erfinden. Die Detailansicht erklärt Pipeline, Profil, Audio-Auswahl, Untertitel/Burn-In, Overrides und geplantes Ziel als nachvollziehbare Entscheidungsgründe. Über <strong>Bericht speichern</strong> kann diese Auswertung als TXT-Datei abgelegt werden. <strong>Ausgabecontainer:</strong> Die Vorschau liest die aktuellen Einstellungen für Standard- und Dolby-Vision-Ausgabecontainer. Wenn DV auf MKV oder Standard auf MP4 gestellt ist, zeigen Regeltester, Batch-Preflight und der DragonTools-Reiter der Medieninfo genau diesen Container statt eines historischen Defaultwerts.
 </div>
 <div class="callout">
 <strong>Praktisch bei Problemdateien:</strong> Die Frame-Anzeige macht fehlerhafte oder widersprüchliche Laufzeiten schneller sichtbar, zum Beispiel wenn Containerdauer und echte Videoframes nicht zusammenpassen.
 </div>
 <h3>Vorhandene Dateien nach Geräteprofil prüfen</h3>
 <p>Öffne <strong>Werkzeuge → Mediendateien nach Geräteprofil prüfen</strong> und wähle Videos von der Festplatte. Die generischen Profile vergleichen den vorhandenen Container, Codec, Auflösung, HDR sowie Audio- und Untertitelformate. Wähle einen Filter, um Dateien mit gleichem Handlungsbedarf zu sehen. Bei unvollständigen Daten zeigt der Simulator <strong>Manuell prüfen</strong>. Über <strong>Auswahl zur Warteschlange hinzufügen</strong> kannst du markierte Dateien für einen späteren Lauf übernehmen.</p>
+<p>Für ein eigenes Gerät wählst du eine Vorlage und dann <strong>Geräteprofile … → Neues Profil aus Auswahl …</strong>. Gib dem Profil einen Namen. Container und Codecs kannst du kommagetrennt eintragen. Markiere die unterstützten Bildsignale (SDR, HDR10, HLG, HDR10+ oder Dolby Vision) und setze die Grenzen für Auflösung, Farbtiefe und Audiokanäle. Leere Formatlisten für Audio und Untertitel bedeuten, dass das Profil keine entsprechenden Spuren zulässt. Eigene Profile lassen sich über dasselbe Menü bearbeiten oder löschen. Sie werden im Ordner <code>Dokumente/DragonTools</code> gespeichert und sind auch im Simulator der Warteschlange verfügbar.</p>
+<p>Bildrate und mittlere Videobitrate kannst du optional begrenzen. Die Bitrate bezieht sich auf die Videospur, in kbit/s. Fehlt bei einem aktiven Grenzwert ein Messwert oder ist die Bildrate variabel, führt der Bericht den Prüfgrund auf. Das Ergebnis bewertet die eingetragenen Merkmale anhand der vorhandenen Spurangaben. Ob eine bestimmte Dolby-Vision-Variante oder eine Bitratenspitze auf dem Gerät läuft, lässt sich per Wiedergabetest prüfen.</p>
 </div>
 <!-- MEDIENANALYSE -->
 <a name="medienanalyse"></a><h2 id="medienanalyse"><span style="color:#64748b;font-size:.85em;margin-right:6px;">31.</span>🔍 Medienanalyse</h2>
@@ -1533,6 +1545,16 @@ Sobald DRC oder Lautheitsnormalisierung aktiv eingreift, ist Stream-Copy für di
 </ul>
 <div class="callout">Die detaillierten Regeln, Alias-/Fuzzy-Logik und Providerbewertung stehen in den folgenden Kapiteln. Genau diese Trennung macht die Prozentwerte nachvollziehbar.</div>
 </div>
+<div class="panel" id="dateienumbenennen"><h3>Dateien umbenennen</h3>
+<p>Füge die gewünschten Dateien über <strong>Dateien hinzufügen</strong> oder per Drag-and-drop zur Liste hinzu. Die Liste kann Videos, Audio, Dokumente und weitere Dateitypen enthalten. Suche und Ersetzung arbeiten vor der letzten Dateiendung. Die Dateien werden im jeweiligen Ordner unter dem neuen Namen übernommen.</p>
+<ul>
+<li>Für einen festen Ersatz trägst du unter <strong>Suchen</strong> <code>bsf-S01E02-fasjkh</code> und unter <strong>Ersetzen durch</strong> <code>Black Sword - S01E01</code> ein. Mit <code>.mkv</code> wird der sichtbare Zielname <code>Black Sword - S01E01.mkv</code>.</li>
+<li>Für mehrere Folgen aktivierst du <strong>Regulärer Ausdruck</strong>. Das Suchmuster <code>^bsf-(S\d{2}E\d{2})-.*$</code> erfasst die jeweilige Folgenummer. <code>Black Sword - \1</code> übernimmt sie in den neuen Namen. Benannte Gruppen lassen sich als <code>\g&lt;name&gt;</code> einsetzen.</li>
+<li>Prüfe die Namen über <strong>Vorschau</strong> und bestätige anschließend <strong>Umbenennen</strong>. Belegte Zielnamen und mehrere Dateien mit demselben Ziel erscheinen als Konflikt. Zeilen mit <strong>Bereit</strong> können übernommen werden.</li>
+</ul>
+<p>Mit <strong>Regelsatz speichern …</strong> legst du Suchtext oder Regex, Ersetzung und Optionen unter einem Namen ab. Über <strong>Regelsatz</strong> lädst du die gespeicherten Werte. Das Einstellungsbackup enthält die Regelsätze.</p>
+<p>Mit <strong>Abbrechen</strong> stoppst du die Vorschau oder die restlichen Umbenennungen. Über <strong>Rücknahme …</strong> kannst du einen ausgeführten Stapel auswählen. Die Vorschau zeigt aktuelle und ursprüngliche Namen. Geänderte Dateien und belegte ursprüngliche Namen bleiben im Rücknahmeverlauf zur Prüfung.</p>
+</div>
 <a name="renamerrules"></a><h2 id="renamerrules"><span style="color:#64748b;font-size:.85em;margin-right:6px;">42.</span>🧩 Renamer-Regeln &amp; Release-Normalisierung</h2><div class="panel">
 <p>Unter <strong>Regeln → Renamer-Regeln</strong> sowie im globalen Regelfenster findest du die Regeln für Dateinamen und Zuordnung.</p>
 <h3>Dateizeichen</h3>
@@ -1690,7 +1712,7 @@ WHERE upper(ni.severity) = 'ERROR';</code></pre>
 <div class="panel">
 <p>TMDB und TheTVDB können getrennt oder gemeinsam verwendet werden. Bei <strong>Beide</strong> ist die Provider-Präferenz nur ein Tie-Breaker bei gleicher Match-Qualität; sie blendet den zweiten Provider nicht aus.</p>
 <table class="table" style="border-collapse:collapse;">
-<tr><th>Bereich</th><th>Verhalten in V9.9.6</th></tr>
+<tr><th>Bereich</th><th>Verhalten in V9.9.7</th></tr>
 <tr><td>Nur ein Provider</td><td>Bis zu 6 gültige Kandidaten.</td></tr>
 <tr><td>TMDB + TheTVDB</td><td>Bis zu 6 Kandidaten je Provider, also maximal 12.</td></tr>
 <tr><td>Serienkandidaten</td><td>Mehrere echte Serienresultate werden geprüft. Existiert SxxExx beim Provider, wird der Episodentreffer verwendet. Ist die Episode noch nicht angelegt, kann ein eindeutiger Serientreffer mit <code>Folge XX</code> als abgesenktem Fallback weiterverwendet werden.</td></tr>
@@ -1956,7 +1978,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle V9-Historie einschließlich Version 9.9.6 und die getrennten Historien der älteren Entwicklungsstände. Der V9-Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
+<p>Hier findest du die aktuelle V9-Historie einschließlich Version 9.9.7 und die getrennten Historien der älteren Entwicklungsstände. Der V9-Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -2145,7 +2167,7 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
 <div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
 <div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V9.9.6</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V9.9.7</span></div>
 </div>
 </body>
 </html>

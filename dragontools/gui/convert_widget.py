@@ -23,6 +23,7 @@ from ..core.tool_paths import get_tool_paths
 from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.settings_conversion import DEFAULT_OUTPUT_CONTAINER_DV, SET_KEY_OUTPUT_CONTAINER_DV
 from ..core.settings_access import settings_text
+from .batch_rule_test_controller import BatchRuleTestController
 from .conversion_session_state import ConversionSessionState
 from .convert_widget_composition import ConvertWidgetComposition
 from .convert_widget_file_queue import FileListWidget
@@ -54,6 +55,7 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
         self._composition = ConvertWidgetComposition(self)
         self._composition.initialize()
         self._pipeline_preview = ConvertWidgetPipelinePreview(self)
+        self._rule_test = BatchRuleTestController(self)
         self._refresh_dv_remux_target_ui()
 
     @property
@@ -95,6 +97,13 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
             companion_resume_sources=companion_resume_sources,
             file_overrides=file_overrides,
         )
+
+    def can_resume_scheduled_move(self) -> bool:
+        return not (self._state.start_reserved or self._active_worker())
+
+    def start_scheduled_move(self, files: list[str], context: dict) -> bool:
+        return self._move_preflight.start_scheduled_move(files, context)
+
     def _refresh_enc_panel(self):
         self._enc_settings.refresh_enc_panel()
 
@@ -239,8 +248,8 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
     def _start_dv_remux(self):
         self._controller.start_dv_remux()
 
-    def _start_move_only(self):
-        self._controller.start_move_only()
+    def _start_move_only(self, selected_paths=None):
+        self._controller.start_move_only(selected_paths if isinstance(selected_paths, (list, tuple)) else None)
 
     def _move_finished_now(self):
         self._move_preflight.move_finished_now()
@@ -260,18 +269,23 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
         preview = getattr(self, "_pipeline_preview", None)
         if preview is not None:
             workers.extend(preview.workers_for_shutdown())
+        rule_test = getattr(self, "_rule_test", None)
+        if rule_test is not None:
+            workers.extend(rule_test.workers_for_shutdown())
         source_visual = getattr(self, "_source_visual_check_thread", None)
         if source_visual is not None and source_visual not in workers:
             workers.append(source_visual)
         return tuple(workers)
 
     def closeEvent(self, event) -> None:
-        preview = getattr(self, "_pipeline_preview", None)
-        if preview is not None:
-            preview.shutdown()
-            if any(worker.isRunning() for worker in preview.workers_for_shutdown()):
-                event.ignore()
-                return
+        preview_controllers = (getattr(self, "_pipeline_preview", None), getattr(self, "_rule_test", None))
+        for controller in preview_controllers:
+            if controller is not None:
+                controller.shutdown()
+        if any(worker.isRunning() for controller in preview_controllers if controller is not None
+               for worker in controller.workers_for_shutdown()):
+            event.ignore()
+            return
         super().closeEvent(event)
 
     def running_job_diagnostics(self) -> str:
