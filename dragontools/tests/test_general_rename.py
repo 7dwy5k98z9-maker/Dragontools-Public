@@ -126,6 +126,78 @@ def test_cancel_after_one_file_keeps_remaining_sources(tmp_path):
     assert second.exists() and not (tmp_path / "target.txt").exists()
 
 
+@pytest.mark.parametrize("offset, episodes", [(1, (1, 2, 3)), (-1, (2, 3, 4))])
+def test_episode_shift_renames_overlapping_names_in_safe_order_and_undoes(tmp_path, offset, episodes):
+    from dragontools.core.general_rename import preview_undo_rename
+    from dragontools.gui.general_rename_pattern import compile_filename_substitution
+    from dragontools.gui.general_rename_widget import _apply_rows
+
+    sources = [_file(tmp_path, f"Serie - S01E{number:02}.flac", bytes([number])) for number in episodes]
+    shift = compile_filename_substitution("", "", regex=False, case_sensitive=False, episode_offset=offset)
+    rows = preview_general_rename(sources, shift, should_stop=lambda: False, allow_chain=True)
+    assert [row.status for row in rows] == ["ready"] * len(sources)
+    results = _apply_rows(rows, lambda: False, lambda _: None, capture_undo=True)
+    assert [row.status for row in results] == ["done"] * len(sources)
+    assert [row.source.read_bytes() for row in results] == [bytes([number]) for number in episodes]
+    assert all(row.source.name == f"Serie - S01E{number + offset:02}.flac" for number, row in zip(episodes, results))
+    undo = preview_undo_rename([row.undo_entry for row in results], should_stop=lambda: False)
+    assert [row.status for row in _apply_rows(undo, lambda: False, lambda _: None)] == ["done"] * len(sources)
+    assert [source.read_bytes() for source in sources] == [bytes([number]) for number in episodes]
+
+    boundary = _file(tmp_path, f"Serie - S01E{(max(episodes) if offset > 0 else min(episodes)) + offset:02}.flac",
+                     b"not selected")
+    rows = preview_general_rename(sources, shift, should_stop=lambda: False, allow_chain=True)
+    assert [row.status for row in rows] == ["conflict"] * len(sources)
+    assert boundary.read_bytes() == b"not selected"
+
+
+def test_episode_offset_combines_with_a_filename_pattern():
+    from dragontools.gui.general_rename_pattern import compile_filename_substitution
+
+    combined = compile_filename_substitution(
+        r"bsf-(S\d+E\d+)-.*", r"Black Sword - \1", regex=True, case_sensitive=False, episode_offset=-1,
+    )
+    assert combined("bsf-S01E02-release") == ("Black Sword - S01E01", 1)
+    assert combined("other-S01E02") == ("other-S01E02", 0)
+    shift = compile_filename_substitution("", "", regex=False, case_sensitive=False, episode_offset=-1)
+    assert shift("Show_s01e02e03_1920x1080") == ("Show_s01e01e02_1920x1080", 1)
+    assert shift("Show 1x03") == ("Show 1x02", 1)
+    assert shift("Show S01E02-03") == ("Show S01E01-02", 1)
+    assert shift("Show S01E02-2020") == ("Show S01E01-2020", 1)
+    assert shift("Concert 2020") == ("Concert 2020", 0)
+    with pytest.raises(ValueError, match="außerhalb"):
+        shift("Show S01E00")
+
+
+def test_episode_only_preset_can_be_saved_loaded_and_previewed(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QInputDialog
+
+    from dragontools.core.general_rename_presets import RenamePresetStore
+    from dragontools.gui.general_rename_widget import GeneralRenameWidget
+
+    store = RenamePresetStore(tmp_path / "rename-presets.json")
+    widget = GeneralRenameWidget(preset_store=store)
+    qtbot.addWidget(widget)
+    widget.episode_offset.setValue(-1)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("Eine Folge zurück", True))
+    assert widget.preset_save_button.isEnabled()
+    widget.preset_save_button.click()
+    assert store.load()["eine folge zurück"].episode_offset == -1
+
+    reopened = GeneralRenameWidget(preset_store=store)
+    qtbot.addWidget(reopened)
+    index = reopened.preset_combo.findText("Eine Folge zurück")
+    reopened.preset_combo.activated.emit(index)
+    assert reopened.episode_offset.value() == -1
+    source = _file(tmp_path, "Titel S01E02.mp3")
+    reopened.add_files([source])
+    reopened.preview_button.click()
+    qtbot.waitUntil(reopened.apply_button.isEnabled, timeout=5000)
+    assert reopened.model.rows[0].target.name == "Titel S01E01.mp3"
+    reopened.episode_offset.setValue(2)
+    assert not reopened.apply_button.isEnabled()
+
+
 def test_named_regex_preset_survives_reopen_in_rename_tab(qtbot, tmp_path, monkeypatch):
     from PyQt6.QtWidgets import QInputDialog
 

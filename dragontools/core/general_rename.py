@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import re
 import stat
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -37,6 +37,7 @@ class RenameRow:
     directory_identity: tuple[int, int] = ()
     change_stamp: int | None = None
     undo_entry: RenameUndoEntry | None = None
+    apply_order: int = 0
 
 
 def _validate_target_name(name: str) -> None:
@@ -80,7 +81,15 @@ def _spelling_only(source: Path, target: Path) -> bool:
     return os.name == "nt" and os.path.normcase(source.name) == os.path.normcase(target.name)
 
 
-def _preview_file(source: Path, substitute, directories: dict) -> RenameRow:
+def _preview_destination(row, source, target, *, allow_chain):
+    try:
+        _check_destination(source, target, row.source_identity)
+    except FileExistsError as exc:
+        return replace(row, status="needs_target" if allow_chain else "conflict", detail=str(exc))
+    return row
+
+
+def _preview_file(source: Path, substitute, directories: dict, *, allow_chain) -> RenameRow:
     target = None
     try:
         stem, matches = substitute(source.stem)
@@ -98,31 +107,54 @@ def _preview_file(source: Path, substitute, directories: dict) -> RenameRow:
             directories[parent] = _directory_identity(_filesystem_path(parent))
         filesystem_source, filesystem_target = _filesystem_path(source), _filesystem_path(target)
         identity = _regular_identity(filesystem_source)
-        _check_destination(filesystem_source, filesystem_target, identity)
-    except FileExistsError as exc:
-        return RenameRow(source, target, "conflict", str(exc))
+        row = RenameRow(source, target, "ready", source_identity=identity, directory_identity=directories[parent])
+        return _preview_destination(row, filesystem_source, filesystem_target, allow_chain=allow_chain)
     except (OSError, ValueError) as exc:
         return RenameRow(source, target, "invalid", str(exc))
-    return RenameRow(source, target, "ready", source_identity=identity, directory_identity=directories[parent])
 
 
-def _destination_key(row: RenameRow):
-    directory = row.directory_identity
+def _location_key(path, directory):
     if not directory[1]:
-        directory = os.path.normcase(str(row.source.parent))
-    return directory, os.path.normcase(row.target.name)
+        directory = os.path.normcase(str(path.parent))
+    return directory, os.path.normcase(path.name)
 
 
-def preview_general_rename(sources, substitute, *, should_stop) -> list[RenameRow] | None:
+def _resolve_preview_order(rows):
+    candidates = ("ready", "needs_target")
+    keys = {index: _location_key(row.target, row.directory_identity)
+            for index, row in enumerate(rows) if row.status in candidates}
+    targets = Counter(keys.values())
+    available = deque()
+    waiting = {}
+    for index, key in keys.items():
+        row = rows[index]
+        if targets[key] > 1:
+            rows[index] = replace(row, status="conflict", detail="Mehrere Dateien haben denselben Zielnamen.")
+        elif row.status == "ready":
+            available.append(index)
+        else:
+            waiting[key] = index
+
+    # A move frees its source name for the next row in the chain.
+    while available:
+        row = rows[available.popleft()]
+        follower = waiting.pop(_location_key(row.source, row.directory_identity), None)
+        if follower is not None:
+            rows[follower] = replace(rows[follower], status="ready", detail="", apply_order=row.apply_order + 1)
+            available.append(follower)
+    for index in waiting.values():
+        rows[index] = replace(rows[index], status="conflict")
+    return rows
+
+
+def preview_general_rename(sources, substitute, *, should_stop, allow_chain=False) -> list[RenameRow] | None:
     directories = {}
     rows = []
     for source in sources:
         if should_stop():
             return None
-        rows.append(_preview_file(source, substitute, directories))
-    targets = Counter(_destination_key(row) for row in rows if row.status == "ready")
-    return [replace(row, status="conflict", detail="Mehrere Dateien haben denselben Zielnamen.")
-            if row.status == "ready" and targets[_destination_key(row)] > 1 else row for row in rows]
+        rows.append(_preview_file(source, substitute, directories, allow_chain=allow_chain))
+    return _resolve_preview_order(rows)
 
 
 def _change_stamp(path, identity):
@@ -149,13 +181,11 @@ def preview_undo_rename(entries, *, should_stop):
             _validate_target_name(entry.original.name)
             source, target = _filesystem_path(row.source), _filesystem_path(row.target)
             _recheck_source(row, source)
-            _check_destination(source, target, row.source_identity)
-        except FileExistsError as exc:
-            row = replace(row, status="conflict", detail=str(exc))
+            row = _preview_destination(row, source, target, allow_chain=True)
         except (OSError, ValueError) as exc:
             row = replace(row, status="invalid", detail=str(exc))
         rows.append(row)
-    return rows
+    return _resolve_preview_order(rows)
 
 
 def apply_general_rename(row: RenameRow, *, capture_undo=False) -> RenameRow:

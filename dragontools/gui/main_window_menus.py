@@ -90,7 +90,7 @@ class MainWindowMenuMixin:
                              triggered=self._open_settings_save))
         sm.addAction(QAction("📦 Ausgabecontainer", self,
                              triggered=self._open_settings_containers))
-        sm.addAction(QAction("Qualität, Dateigröße und Filmkorn", self,
+        sm.addAction(QAction("🎛️ Qualität, Dateigröße und Filmkorn", self,
                              triggered=lambda: self._exec_settings_dialog(visible_sections=("quality_target", "video_rate"))))
         sm.addAction(QAction("✂️ Auto-Crop", self,
                              triggered=self._open_settings_autocrop))
@@ -111,9 +111,9 @@ class MainWindowMenuMixin:
                              triggered=self._open_settings))
 
         sm.addSeparator()
-        sm.addAction(QAction("Backup exportieren", self,
+        sm.addAction(QAction("📤 Backup exportieren", self,
                              triggered=self._export_backup))
-        sm.addAction(QAction("Backup wiederherstellen", self,
+        sm.addAction(QAction("📥 Backup wiederherstellen", self,
                              triggered=self._restore_backup))
 
     def _build_rules_menu(self, menubar) -> None:
@@ -204,7 +204,7 @@ class MainWindowMenuMixin:
             ("audio_video_matcher", "🎧 Audio-Video-Matcher"),
             ("subtitle", "💬 Untertitel"),
             ("movie_renamer", "🎞 Renamer"),
-            ("general_rename", "Dateien umbenennen"),
+            ("general_rename", "✏️ Dateien umbenennen"),
             ("quality_tester", "🧪 Qualitätstester"),
         ]:
             act = QAction(label, self, checkable=True)
@@ -222,7 +222,7 @@ class MainWindowMenuMixin:
                              triggered=self._check_tools_extended))
         wm.addAction(QAction("🧪 Regel-/Profil-Simulator aktuelle Queue", self,
                              triggered=self._show_active_queue_rule_test))
-        wm.addAction(QAction("Mediendateien nach Geräteprofil prüfen", self,
+        wm.addAction(QAction("📺 Mediendateien nach Geräteprofil prüfen", self,
                              triggered=lambda: self._show_active_queue_rule_test(files_from_disk=True)))
         wm.addAction(QAction("🩺 Laufenden Job diagnostizieren", self,
                              triggered=self._show_running_job_diagnostics))

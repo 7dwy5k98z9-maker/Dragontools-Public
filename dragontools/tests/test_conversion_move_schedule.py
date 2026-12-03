@@ -6,7 +6,9 @@ import pytest
 
 pytest.importorskip("PyQt6")
 from PyQt6.QtCore import QSettings, QTime
-from PyQt6.QtWidgets import QCheckBox, QGridLayout, QLabel, QProgressBar, QPushButton, QWidget
+from PyQt6.QtWidgets import (
+    QApplication, QCheckBox, QGridLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+)
 
 from dragontools.gui.conversion_move_schedule import MoveTiming, next_move_time
 from dragontools.gui.conversion_result_service import ConversionResultService
@@ -75,6 +77,44 @@ def test_move_all_default_and_time_preference_are_persisted(run):
     assert not run.owner.move_time_edit.isHidden()
     _choose(run, MoveTiming.ALL)
     assert run.owner.move_time_edit.isHidden()
+
+
+def test_converter_options_keep_move_controls_inline_and_profiles_balanced(qtbot, tmp_path):
+    options = ConvertWidgetLayoutOptionsMixin()
+    options.w = owner = QWidget()
+    qtbot.addWidget(owner)
+    options.settings = QSettings(str(tmp_path / "layout.ini"), QSettings.Format.IniFormat)
+    options.default_codec = "h265"
+    options._build_options_section(QVBoxLayout(owner))
+    owner.move_cb.setChecked(True)
+    combo = owner.move_timing_combo
+    clock = owner.move_time_edit
+    owner.show()
+    combo.setCurrentIndex(combo.findData(MoveTiming.AT_TIME.value))
+    QApplication.processEvents()
+    # Native and headless Qt use different font metrics and minimum widths.
+    narrow_width = max(920, owner.minimumSizeHint().width() + 16)
+    wide_width = max(1696, 2 * narrow_width)
+
+    for width in (narrow_width, wide_width):
+        owner.resize(width, 300)
+        for timing in (MoveTiming.ALL, MoveTiming.AT_TIME):
+            combo.setCurrentIndex(combo.findData(timing.value))
+            QApplication.processEvents()
+            check = owner.move_cb.geometry()
+            dropdown = combo.geometry()
+            assert check.left() == owner.autocrop_cb.geometry().left()
+            assert check.left() > owner.strip_cb.geometry().right()
+            assert dropdown.left() > check.right()
+            assert abs(check.center().y() - dropdown.center().y()) <= 1
+            assert abs(check.center().y() - owner.strip_cb.geometry().center().y()) <= 1
+            assert clock.isVisible() == (timing is MoveTiming.AT_TIME)
+            if clock.isVisible():
+                assert clock.geometry().left() > dropdown.right()
+                assert abs(clock.geometry().center().y() - dropdown.center().y()) <= 1
+                assert clock.mapTo(owner, clock.rect().topRight()).x() < width
+        if width == wide_width:
+            assert abs(owner.assist_prof.width() - owner.load_prof.width()) <= 1
 
 
 def test_move_all_waits_for_conversion_and_uses_output_paths(run):

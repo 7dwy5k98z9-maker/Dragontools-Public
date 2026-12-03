@@ -9,6 +9,7 @@ from .path_defaults import app_documents_dir
 
 
 _FORMAT = "DragonToolsRenamePresets"
+EPISODE_OFFSET_LIMIT = 9999
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,11 +19,15 @@ class RenamePreset:
     replacement: str
     regex: bool
     case_sensitive: bool
+    episode_offset: int = 0
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 120:
             raise ValueError("Für einen Regelsatz sind 1 bis 120 Zeichen im Namen erforderlich.")
-        if not isinstance(self.search, str) or not self.search or not isinstance(self.replacement, str):
+        if type(self.episode_offset) is not int or abs(self.episode_offset) > EPISODE_OFFSET_LIMIT:
+            raise ValueError("Der Episodenversatz ist ungültig.")
+        if (not isinstance(self.search, str) or not isinstance(self.replacement, str)
+                or not (self.search or self.episode_offset)):
             raise ValueError("Der Regelsatz enthält kein gültiges Suchmuster oder keinen Ersatztext.")
         if type(self.regex) is not bool or type(self.case_sensitive) is not bool:
             raise ValueError("Ungültige Optionen für den Regelsatz.")

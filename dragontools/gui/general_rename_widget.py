@@ -10,12 +10,12 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QTableView, QVBoxLayout, QWidget,
+    QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QSpinBox, QTableView, QVBoxLayout, QWidget,
 )
 
 from ..core.general_rename import RenameRow, apply_general_rename, preview_general_rename, preview_undo_rename
 from ..core.general_rename_history import RenameHistory
-from ..core.general_rename_presets import RenamePreset, RenamePresetStore
+from ..core.general_rename_presets import EPISODE_OFFSET_LIMIT, RenamePreset, RenamePresetStore
 from .dialog_ownership import exec_owned_dialog
 from .general_rename_pattern import compile_filename_substitution
 from .general_rename_table import GeneralRenameTable
@@ -42,8 +42,8 @@ class _RenameTask(QThread):
 def _apply_rows(rows, should_stop, progress, *, capture_undo=False):
     position = 0
     last_progress = time.monotonic()
-    results = []
-    for row in rows:
+    results = list(rows)
+    for index, row in sorted(enumerate(results), key=lambda entry: entry[1].apply_order):
         if row.status == "ready":
             if should_stop():
                 row = RenameRow(row.source)
@@ -57,7 +57,7 @@ def _apply_rows(rows, should_stop, progress, *, capture_undo=False):
                 if now - last_progress >= 0.1:
                     progress(position)
                     last_progress = now
-        results.append(row)
+        results[index] = row
     progress(position)
     return results
 
@@ -104,6 +104,13 @@ class GeneralRenameWidget(QWidget):
         form.addRow("Suchen", self.search)
         form.addRow("Ersetzen durch", self.replacement)
         form.addRow(options)
+        self.episode_offset = QSpinBox()
+        self.episode_offset.setRange(-EPISODE_OFFSET_LIMIT, EPISODE_OFFSET_LIMIT)
+        self.episode_offset.setToolTip(
+            "Verschiebt Episodennummern wie S01E02 oder 1x02. Negative Werte zählen herunter. "
+            "Bei 0 bleiben die Nummern gleich. Das Suchfeld darf für einen reinen Versatz leer bleiben."
+        )
+        form.addRow("Episodenversatz", self.episode_offset)
         layout.addLayout(form)
 
         self.table = QTableView()
@@ -153,6 +160,7 @@ class GeneralRenameWidget(QWidget):
         self.replacement.textChanged.connect(self._invalidate_preview)
         self.regex.toggled.connect(self._invalidate_preview)
         self.case_sensitive.toggled.connect(self._invalidate_preview)
+        self.episode_offset.valueChanged.connect(self._invalidate_preview)
         self.preset_combo.activated.connect(self._load_preset)
         self.preset_save_button.clicked.connect(self._save_preset)
         self._refresh_presets()
@@ -169,11 +177,12 @@ class GeneralRenameWidget(QWidget):
 
     def set_utility_running(self, running):
         for control in (self._add, self.search, self.replacement, self.regex, self.case_sensitive,
-                        self.preset_combo, self.table):
+                        self.episode_offset, self.preset_combo, self.table):
             control.setEnabled(not running)
-        self.preset_save_button.setEnabled(not running and bool(self.search.text()))
+        has_rule = bool(self.search.text() or self.episode_offset.value())
+        self.preset_save_button.setEnabled(not running and has_rule)
         self._clear.setEnabled(not running and bool(self.model.rows))
-        self.preview_button.setEnabled(not running and bool(self.model.rows) and bool(self.search.text()))
+        self.preview_button.setEnabled(not running and bool(self.model.rows) and has_rule)
         self.apply_button.setEnabled(not running and bool(self._ready_count))
         self.undo_button.setEnabled(not running)
         self.stop_button.setVisible(running)
@@ -207,6 +216,7 @@ class GeneralRenameWidget(QWidget):
             self.replacement.setText(preset.replacement)
             self.regex.setChecked(preset.regex)
             self.case_sensitive.setChecked(preset.case_sensitive)
+            self.episode_offset.setValue(preset.episode_offset)
 
     def _save_preset(self):
         current = self.preset_combo.currentData()
@@ -216,9 +226,9 @@ class GeneralRenameWidget(QWidget):
             return
         try:
             preset = RenamePreset(name.strip(), self.search.text(), self.replacement.text(),
-                                  self.regex.isChecked(), self.case_sensitive.isChecked())
+                                  self.regex.isChecked(), self.case_sensitive.isChecked(), self.episode_offset.value())
             compile_filename_substitution(preset.search, preset.replacement, regex=preset.regex,
-                                          case_sensitive=preset.case_sensitive)
+                                          case_sensitive=preset.case_sensitive, episode_offset=preset.episode_offset)
             previous = self._preset_store.load().get(preset.name.casefold())
             if previous is not None and previous != preset:
                 answer = QMessageBox.question(
@@ -280,11 +290,14 @@ class GeneralRenameWidget(QWidget):
     def _preview(self):
         search, replacement = self.search.text(), self.replacement.text()
         regex, case_sensitive = self.regex.isChecked(), self.case_sensitive.isChecked()
+        episode_offset = self.episode_offset.value()
         sources = tuple(row.source for row in self.model.rows)
 
         def work(should_stop, _progress):
-            substitute = compile_filename_substitution(search, replacement, regex=regex, case_sensitive=case_sensitive)
-            return preview_general_rename(sources, substitute, should_stop=should_stop)
+            substitute = compile_filename_substitution(
+                search, replacement, regex=regex, case_sensitive=case_sensitive, episode_offset=episode_offset,
+            )
+            return preview_general_rename(sources, substitute, should_stop=should_stop, allow_chain=bool(episode_offset))
 
         self._start_task("preview", "Vorschau wird berechnet …", work)
 

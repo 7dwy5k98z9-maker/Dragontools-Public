@@ -3,6 +3,12 @@ import re
 
 _REFERENCE = re.compile(r"\\(?:g<([^<>]+)>|([0-9]+)|(\\)|(.?))", re.DOTALL)
 _MATCH_LIMITS = "(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=1000)"
+_EPISODE_MARKER = re.compile(
+    r"(?<![A-Za-z0-9])(?:S[0-9]{1,4}(?P<sxe>(?:E[0-9]{1,4})+(?:-E[0-9]{1,4}|-[0-9]{1,3})?)"
+    r"|[0-9]{1,2}X(?P<cross>[0-9]{2,4}))(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_EPISODE_DIGITS = re.compile(r"[0-9]+")
 
 
 def _replacement_parts(text, expression):
@@ -48,7 +54,7 @@ def _substitute_regex(text, expression, parts):
     return "".join(output), count
 
 
-def compile_filename_substitution(search, replacement, *, regex, case_sensitive):
+def _compile_text_substitution(search, replacement, *, regex, case_sensitive):
     if not search:
         raise ValueError("Bitte einen Suchtext oder ein Suchmuster eingeben.")
     if not regex:
@@ -66,3 +72,38 @@ def compile_filename_substitution(search, replacement, *, regex, case_sensitive)
         raise ValueError(f"Ungültiges Suchmuster: {expression.errorString()}")
     parts = _replacement_parts(replacement, expression)
     return lambda text: _substitute_regex(text, expression, parts)
+
+
+def _shift_episodes(text, offset):
+    def shift_number(match):
+        digits = match.group()
+        shifted = int(digits) + offset
+        if not 0 <= shifted <= 9999:
+            raise ValueError(f"Episodennummer {digits} mit Versatz {offset:+d} liegt außerhalb von 0 bis 9999.")
+        return str(shifted).zfill(len(digits))
+
+    def shift_marker(match):
+        group = match.lastgroup
+        prefix = text[match.start():match.start(group)]
+        return prefix + _EPISODE_DIGITS.sub(shift_number, match.group(group))
+
+    return _EPISODE_MARKER.subn(shift_marker, text)
+
+
+def compile_filename_substitution(search, replacement, *, regex, case_sensitive, episode_offset=0):
+    if not episode_offset:
+        return _compile_text_substitution(search, replacement, regex=regex, case_sensitive=case_sensitive)
+    if not search:
+        return lambda text: _shift_episodes(text, episode_offset)
+    substitute = _compile_text_substitution(search, replacement, regex=regex, case_sensitive=case_sensitive)
+
+    def substitute_and_shift(text):
+        result, matches = substitute(text)
+        if not matches:
+            return text, 0
+        shifted, episodes = _shift_episodes(result, episode_offset)
+        if not episodes:
+            raise ValueError("Der Name nach der Ersetzung enthält keine erkennbare Episodennummer.")
+        return shifted, episodes
+
+    return substitute_and_shift

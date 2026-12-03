@@ -130,6 +130,8 @@ class ConvertWidgetLayoutOptionsMixin:
             section_id="convert/options",
         )
         ol = QGridLayout()
+        ol.setColumnStretch(0, 1)
+        ol.setColumnStretch(2, 1)
         og.addLayout(ol)
         self.w.strip_cb = QCheckBox("📦 Strip-Only (kein Re-Encode)")
         strip_tooltip = (
@@ -143,7 +145,7 @@ class ConvertWidgetLayoutOptionsMixin:
         )
         self.w.strip_cb.setToolTip(strip_tooltip)
         self.w.over_cb  = QCheckBox("♻️ Original überschreiben")
-        self.w.move_cb = QCheckBox("📁 Verschieben")
+        self.w.move_cb = QCheckBox("📁 Nach Abschluss verschieben")
         self.w.shut_cb  = QCheckBox("🔴 Herunterfahren")
         self.w.autocrop_cb = QCheckBox("✂️ Auto-Crop")
         self.w.autocrop_cb.setChecked(self.settings.value(SET_KEY_AUTOCROP_ENABLED, True, type=bool))
@@ -260,13 +262,11 @@ class ConvertWidgetLayoutOptionsMixin:
         combo.currentIndexChanged.connect(save_timing)
         clock.timeChanged.connect(lambda value: self.settings.setValue(f"{prefix}/move_time", value.toString("HH:mm")))
         row = QHBoxLayout()
+        row.addWidget(move_cb)
         row.addWidget(combo)
         row.addWidget(clock)
         row.addStretch()
-        controls = QVBoxLayout()
-        controls.addWidget(move_cb)
-        controls.addLayout(row)
-        layout.addLayout(controls, 0, 2)
+        layout.addLayout(row, 0, 2)
         layout.addWidget(InfoButton(
             "Der Verschiebezeitpunkt wird beim Start übernommen. Bei einer Uhrzeit gilt die lokale Computerzeit. "
             "Eine bereits verstrichene Uhrzeit gilt am nächsten Tag. Das Programm muss bis dahin geöffnet bleiben."
