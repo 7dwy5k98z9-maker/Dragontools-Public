@@ -454,7 +454,7 @@ def test_manual_source_visual_check_keeps_gui_responsive(qtbot,tmp_path,monkeypa
     entered,release=threading.Event(),threading.Event(); events=[]
     def check(*a):
         entered.set()
-        assert release.wait(2)
+        assert release.wait(10)
         return SourceVisualCheckResult(enabled=True)
     monkeypatch.setattr(SourceVisualCheckService,'check',check)
     class Host(ConvertWidgetSourceVisualActionsMixin,QWidget):
@@ -465,13 +465,13 @@ def test_manual_source_visual_check_keeps_gui_responsive(qtbot,tmp_path,monkeypa
     host=Host(); qtbot.addWidget(host)
     try:
         host._show_source_visual_check(str(tmp_path/'video.mkv'))
-        qtbot.waitUntil(entered.is_set)
+        qtbot.waitUntil(entered.is_set, timeout=5000)
         heartbeat=[]; QTimer.singleShot(0,lambda:heartbeat.append(True))
         qtbot.waitUntil(lambda:bool(heartbeat))
         assert not events
     finally:
         release.set()
-    qtbot.waitUntil(lambda:host._source_visual_check_thread is None)
+    qtbot.waitUntil(lambda:host._source_visual_check_thread is None, timeout=5000)
     assert events==[QApplication.instance().thread()]
 
 

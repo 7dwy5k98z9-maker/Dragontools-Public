@@ -6,6 +6,7 @@ from typing import Any
 from ..core.config_migration import SCHEMA_VERSION_KEY, finish_migration
 from ..core.lang_codes import canonical_lang, language_aliases, normalize_language_priority
 from ..core.type_utils import _safe_bool
+from .subtitle_ass_style import normalize_ass_style
 from .subtitle_default_config import normalize_default_subtitle
 
 
@@ -64,6 +65,7 @@ DEFAULT_SUBTITLE_RULES: dict[str, Any] = {
     "text_to_srt_sidecar_enabled": False,
     "pgs_to_srt_enabled": False,
     "pgs_original_storage": "internal_mkv",
+    "srt_to_ass": normalize_ass_style(None),
 }
 
 
@@ -197,6 +199,7 @@ def _migrate_subtitle_exports(raw, migrated, migration_messages, priority):
     )
     pgs_storage = str(raw.get("pgs_original_storage", DEFAULT_SUBTITLE_RULES["pgs_original_storage"]) or "internal_mkv").strip().lower()
     migrated["pgs_original_storage"] = pgs_storage if pgs_storage in {"internal_mkv", "sidecar"} else "internal_mkv"
+    migrated["srt_to_ass"] = normalize_ass_style(raw.get("srt_to_ass"))
     migrated.pop("ass_to_srt_sidecar_enabled", None)
     if "dv_extract_external_subs" in raw:
         migrated["dv_extract_external_subs"] = migrated["mp4_sidecars_enabled"]

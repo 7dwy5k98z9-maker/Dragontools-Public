@@ -4,11 +4,14 @@ from __future__ import annotations
 from ..worker.log_dispatch import dispatch_log
 import json
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from ..core.lang_codes import mkv_language_tags
 from ..core.output_timestamps import build_output_timestamp_args
 from ..core.timeout_settings import get_timeout
 from ..core.tool_paths import get_tool_paths
+from ..worker.output_probe import is_attached_picture
 from ..worker.tool_runner import run_tool
 from .tool_logging import log_tool_error as _log_tool_error
 from .output_safety import (
@@ -19,6 +22,17 @@ from .output_safety import (
 )
 from .media_verification import build_injection_plan, verify_injection
 from .matroska_tracks import parse_matroska_tracks, injection_track_options
+from .sidecar_matcher import subtitle_filename_flags
+
+
+_COVER_FORMATS = {
+    "mjpeg": ("image/jpeg", ".jpg"),
+    "png": ("image/png", ".png"),
+    "bmp": ("image/bmp", ".bmp"),
+    "gif": ("image/gif", ".gif"),
+    "tiff": ("image/tiff", ".tiff"),
+    "webp": ("image/webp", ".webp"),
+}
 
 
 def _staging_output(output):
@@ -148,18 +162,28 @@ def _identify(mkvmerge, path, worker):
     return parse_matroska_tracks(result.stdout)
 
 
+def _injection_flags(sub_path, *, forced, default):
+    flags = subtitle_filename_flags(sub_path)
+    return (
+        "forced" in flags if forced is None else bool(forced),
+        "default" in flags if default is None else bool(default),
+    )
+
+
 def inject_with_mkvmerge(
     video_path,
     sub_path,
     output_path,
     language="de",
-    forced=False,
+    forced=None,
     logger=None,
     mkvmerge="mkvmerge",
     worker=None,
     overwrite=False,
     title="Deutsch",
     ffprobe=None,
+    *,
+    default=None,
 ):
     output = Path(output_path)
     if not _allowed_output(
@@ -172,6 +196,7 @@ def inject_with_mkvmerge(
         or getattr(getattr(worker, "tools", None), "ffprobe", "")
         or get_tool_paths().ffprobe
     )
+    forced, default = _injection_flags(sub_path, forced=forced, default=default)
     try:
         plan = build_injection_plan(
             video_path,
@@ -181,11 +206,12 @@ def inject_with_mkvmerge(
             language=language,
             forced=forced,
             title=title,
+            default=default,
             worker=worker,
             logger=logger,
         )
         flags = injection_track_options(
-            _identify(mkvmerge, video_path, worker), plan.source_streams
+            _identify(mkvmerge, video_path, worker), plan.source_streams, new_default=default,
         )
         extra = _identify(mkvmerge, sub_path, worker)
         if len(extra) != 1 or extra[0].get("type") != "subtitles":
@@ -213,7 +239,7 @@ def inject_with_mkvmerge(
             "--track-name",
             f"{track_id}:{title}",
             "--default-track-flag",
-            f"{track_id}:no",
+            f"{track_id}:{'yes' if default else 'no'}",
             "--forced-display-flag",
             f"{track_id}:{'yes' if forced else 'no'}",
             sub_path,
@@ -234,7 +260,7 @@ def inject_with_mkvmerge(
     )
 
 
-def _source_dispositions(plan):
+def _source_dispositions(plan, *, new_default=False):
     args = []
     for kind, letter in [("audio", "a"), ("subtitle", "s")]:
         rows = [row for row in plan.source_streams if row["codec_type"] == kind]
@@ -242,6 +268,8 @@ def _source_dispositions(plan):
             rows = rows[: plan.new_subtitle_index]
         for index, row in enumerate(rows):
             flags = row.get("disposition") or {}
+            if kind == "subtitle" and new_default:
+                flags = dict(flags, default=False)
             disposition = (
                 "+".join(key for key in ("default", "forced") if flags.get(key)) or "0"
             )
@@ -255,6 +283,37 @@ def _source_dispositions(plan):
     return args
 
 
+def _mkv_cover_options(video_path, covers, source_streams, directory, *, ffmpeg, worker):
+    """Keep FFprobe's attached pictures as Matroska attachments during stream copy."""
+    attachment_count = sum(row["codec_type"] == "attachment" for row in source_streams)
+    options = []
+    for ordinal, cover in enumerate(covers, start=attachment_count):
+        index = cover["index"]
+        tags = cover.get("tags") or {}
+        default_mime, extension = _COVER_FORMATS.get(cover.get("codec_name"), ("", ""))
+        mime = tags.get("mimetype") or default_mime
+        if not mime.casefold().startswith("image/"):
+            raise ValueError(f"Coverbild in Spur {index} hat keinen unterstützten Bildtyp.")
+        name = tags.get("filename") or f"cover{extension}"
+        image = directory / f"cover-{ordinal}.bin"
+        result = run_tool(
+            [ffmpeg, "-v", "error", "-n", "-nostdin", "-i", video_path,
+             "-map", f"0:{index}", "-c", "copy", "-frames:v", "1", "-f", "data", str(image)],
+            label="Untertitel-Injection Coverbild",
+            timeout_s=30,
+            worker=worker,
+        )
+        if result.returncode != 0 or stopped(result, worker) or not image.is_file() or image.stat().st_size == 0:
+            raise ValueError(f"Coverbild in Spur {index} konnte nicht als Anhang übernommen werden.")
+        options += [
+            "-map", f"-0:{index}",
+            "-attach", str(image),
+            f"-metadata:s:t:{ordinal}", f"filename={name}",
+            f"-metadata:s:t:{ordinal}", f"mimetype={mime}",
+        ]
+    return options
+
+
 def inject_with_ffmpeg(
     video_path,
     sub_path,
@@ -266,10 +325,12 @@ def inject_with_ffmpeg(
     map_existing_subtitles=True,
     worker=None,
     overwrite=False,
-    forced=False,
+    forced=None,
     ffprobe=None,
     existing_subtitle_count=None,
     title="Deutsch",
+    *,
+    default=None,
 ):
     output = Path(output_path)
     if not _allowed_output(
@@ -277,6 +338,7 @@ def inject_with_ffmpeg(
     ):
         return False
     probe = _ffprobe_for_ffmpeg(ffmpeg, ffprobe)
+    forced, default = _injection_flags(sub_path, forced=forced, default=default)
     if map_existing_subtitles and existing_subtitle_count is None:
         existing_subtitle_count = _probe_subtitle_count(
             video_path, ffprobe=probe, logger=logger, worker=worker
@@ -296,6 +358,7 @@ def inject_with_ffmpeg(
             language=language,
             forced=forced,
             title=title,
+            default=default,
             subtitle_codec=subtitle_codec,
             map_existing_subtitles=map_existing_subtitles,
             existing_subtitle_count=existing_subtitle_count,
@@ -328,7 +391,7 @@ def inject_with_ffmpeg(
     if subtitle_codec:
         cmd += [f"-c:s:{index}", subtitle_codec]
     cmd += [
-        *_source_dispositions(plan),
+        *_source_dispositions(plan, new_default=default),
         f"-metadata:s:s:{index}",
         f"language={mkv_language_tags(language)[0]}",
         f"-metadata:s:s:{index}",
@@ -336,17 +399,29 @@ def inject_with_ffmpeg(
         f"-metadata:s:s:{index}",
         f"handler_name={title}",
         f"-disposition:s:{index}",
-        "forced" if forced else "0",
+        "+".join(flag for flag, enabled in (("default", default), ("forced", forced)) if enabled) or "0",
         *build_output_timestamp_args(output_path),
-        str(stage),
     ]
-    return _mux_and_publish(
-        cmd,
-        output,
-        stage,
-        plan,
-        ffprobe=probe,
-        worker=worker,
-        logger=logger,
-        overwrite=overwrite,
-    )
+    covers = [row for row in plan.source_streams if is_attached_picture(row)]
+    with ExitStack() as scratch:
+        if covers and output.suffix.casefold() == ".mkv":
+            try:
+                directory = Path(scratch.enter_context(
+                    TemporaryDirectory(prefix=".dragontools-cover-", dir=output.parent),
+                ))
+                cmd += _mkv_cover_options(
+                    video_path, covers, plan.source_streams, directory, ffmpeg=ffmpeg, worker=worker,
+                )
+            except (OSError, ValueError) as exc:
+                _log_tool_error(logger, Path(ffmpeg).name, None, exc=exc)
+                return False
+        return _mux_and_publish(
+            [*cmd, str(stage)],
+            output,
+            stage,
+            plan,
+            ffprobe=probe,
+            worker=worker,
+            logger=logger,
+            overwrite=overwrite,
+        )

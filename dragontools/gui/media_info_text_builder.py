@@ -244,6 +244,11 @@ def _subtitle_preview_lines(preview: dict[str, Any]) -> list[str]:
     subtitles = preview.get("subtitles", {}) or {}
     lines = ["Untertitel-Preview:", f"Override:       {_safe(subtitles.get('override_mode'))}"]
     lines.extend(_burn_preview_lines(subtitles))
+    lines.extend(
+        f"SRT → ASS:      {len(entries)} Spuren ({target})"
+        for key, target in (("styled_ass_internal", "eingebettet"), ("styled_ass_external", "Sidecar"))
+        if (entries := subtitles.get(key))
+    )
     native_sidecars = list(subtitles.get("native_sidecar_candidates", []) or [])
     if native_sidecars:
         reason = (
@@ -341,8 +346,11 @@ def _rules_preview_lines(preview: dict[str, Any]) -> list[str]:
         f"Endauflösung:   {target_resolution}",
         f"DV erhalten:    {_yes_no(bool(preview.get('dv_preserved')))}",
         f"HDR10+ erhalten: {_yes_no(bool(preview.get('hdr10plus_preserved')))}",
-        "",
     ]
+    if preview.get("effective_hdr10plus_generator_enabled"):
+        detail = "Geplant" if preview.get("generate_hdr10plus") else _safe(preview.get("hdr10plus_generation_reason"))
+        lines.append(f"HDR10+ erzeugen: {detail}")
+    lines.append("")
     lines.extend(_audio_preview_lines(preview))
     lines.append("")
     lines.extend(_subtitle_preview_lines(preview))

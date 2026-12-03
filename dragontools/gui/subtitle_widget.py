@@ -18,6 +18,7 @@ from PyQt6.QtGui import QFont, QPainter, QPixmap, QLinearGradient, QColor, QPen
 
 from ..core.lang_codes import LANGUAGE_CHOICES
 from ..core.tool_paths import get_tool_paths
+from .rules_dialog_storage import _load as load_rule_settings
 from .subtitle_widget_workers import _SubWorker, _ExtractWorker, _InjectWorker, _ConvertWorker
 from .subtitle_widget_files import _FileDropList, _parse_exts
 from ..subtitle.formats import SUBTITLE_FILE_DIALOG_FILTER
@@ -140,6 +141,7 @@ class SubtitleWidget(QWidget):
         sub_row.addWidget(QLabel("Untertitel-Datei:"))
         self.inj_sub  = QLineEdit()
         self.inj_sub.setPlaceholderText("Leer lassen: passende Untertitel neben den Videos suchen")
+        self.inj_sub.setToolTip("Dateinamen wie Film.de.default.forced.srt setzen beide Spurkennzeichen automatisch.")
         sub_btn       = QPushButton("…"); sub_btn.setFixedWidth(30)
         sub_btn.clicked.connect(lambda: self._browse_file(self.inj_sub, SUBTITLE_FILE_DIALOG_FILTER))
         sub_row.addWidget(self.inj_sub); sub_row.addWidget(sub_btn)
@@ -151,6 +153,10 @@ class SubtitleWidget(QWidget):
         self.inj_lang.addItem("Deutsch", "deu")
         self.inj_lang.addItem("Englisch", "eng")
         self.inj_forced = QCheckBox("Forced")
+        self.inj_forced.setToolTip(
+            "Forced auch ohne Namenszusatz setzen. Bei mehreren gleich guten Treffern "
+            "hat ein einzelner Treffer mit .forced Vorrang."
+        )
         opt.addWidget(self.inj_lang); opt.addWidget(self.inj_forced); opt.addStretch()
         v.addLayout(opt)
         title_row = QHBoxLayout()
@@ -190,6 +196,7 @@ class SubtitleWidget(QWidget):
                 files, sub, self.inj_lang.currentData(),
                 self.inj_forced.isChecked(), self.tools,
                 title=self.inj_title.currentText().strip() or ("Deutsch" if self.inj_lang.currentData() == "deu" else "Englisch"),
+                subtitle_rules=load_rule_settings("subtitle_rules"),
             )
             self._wire("inject", worker, self.inj_progress, self.inj_log, self.inj_start, self.inj_cancel)
             worker.start()

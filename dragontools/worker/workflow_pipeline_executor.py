@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..core.models import Pipeline
 from .workflow_models import PipelineExecutionRequest, PipelineExecutionResult
 
@@ -72,7 +74,12 @@ class WorkflowPipelineExecutor:
                 preserve_failed_output=True,
             )
         try:
-            return postprocess(request, sidecar_paths=result.sidecar_paths)
+            generated = postprocess(request, sidecar_paths=result.sidecar_paths)
+            if result.externalized_subtitle_stream_indices:
+                generated = replace(
+                    generated, externalized_subtitle_stream_indices=result.externalized_subtitle_stream_indices,
+                )
+            return generated
         except Exception as exc:
             # The base encode/remux has already succeeded.  An unexpected
             # metadata post-step exception must fail closed without destroying

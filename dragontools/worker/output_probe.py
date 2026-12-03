@@ -10,6 +10,10 @@ from .mp4_default_flags import mp4_chapter_track_ids
 from ..core.matroska_writer import matroska_writing_application
 
 
+def is_attached_picture(stream: dict) -> bool:
+    return stream.get("codec_type") == "video" and bool((stream.get("disposition") or {}).get("attached_pic"))
+
+
 @dataclass(frozen=True, slots=True)
 class OutputProbeData:
     format_name: str
@@ -28,17 +32,12 @@ class OutputProbeData:
             stream
             for stream in self.streams
             if stream.get("codec_type") == "video"
-            and not bool((stream.get("disposition") or {}).get("attached_pic", 0))
+            and not is_attached_picture(stream)
         ]
 
     @property
     def attached_picture_streams(self) -> list[dict]:
-        return [
-            stream
-            for stream in self.streams
-            if stream.get("codec_type") == "video"
-            and bool((stream.get("disposition") or {}).get("attached_pic", 0))
-        ]
+        return [stream for stream in self.streams if is_attached_picture(stream)]
 
     @property
     def audio_streams(self) -> list[dict]:

@@ -56,6 +56,18 @@
   "mp4_sidecars_enabled": true,
   "additional_sidecars_enabled": false,
   "text_to_srt_sidecar_enabled": false,
+  "srt_to_ass": {
+    "enabled": false,
+    "preset": "standard",
+    "font_family": "Arial",
+    "font_size": 22,
+    "alignment": 2,
+    "margin": 24,
+    "outline": 2,
+    "shadow": 0,
+    "bold": false,
+    "italic": false
+  },
   "default_subtitle": {
     "mode": "audio_differs",
     "audio_language": "de",

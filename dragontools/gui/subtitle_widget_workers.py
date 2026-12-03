@@ -2,21 +2,27 @@
 """QThread-Worker für Extraktion, Injection und Untertitelkonvertierung."""
 from __future__ import annotations
 
+from itertools import count
+import tempfile
 import threading
 import traceback
 from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from ..core.exclusive_text import write_exclusive_text
 from ..core.lang_codes import lang_iso_tag
 from ..core.tool_paths import ToolPaths
+from ..rules.subtitle_ass_style import render_ass_style, should_style_srt
+from ..worker.subtitle_export_models import safe_lang_tag, sidecar_filename
+from ..worker.subtitle_sidecar_targets import add_default_sidecar_flag
 from ..worker.process_control import terminate_process_tree
 from ..worker.tool_runner import run_tool
 from ..subtitle.extraction_selection import select_extraction_streams
 from ..subtitle.extractor import extract_with_ffmpeg, extract_to_mks_with_mkvmerge
 from ..subtitle.formats import subtitle_extraction_targets, subtitle_codec_is_text, normalize_subtitle_codec
 from ..subtitle.media_verification import probe_streams
-from ..subtitle.sidecar_matcher import find_injection_subtitle
+from ..subtitle.sidecar_matcher import find_injection_subtitle, subtitle_filename_flags
 from ..subtitle.injector import inject_with_mkvmerge, inject_with_ffmpeg
 from ..subtitle.converter import build_ass_style, srt_to_ass, subtitle_to_txt, txt_to_ass, txt_to_srt
 
@@ -178,13 +184,15 @@ class _ExtractWorker(_SubWorker):
 
 class _InjectWorker(_SubWorker):
     def __init__(self, video_files: list[str], sub_file: str,
-                 language: str, forced: bool, tools: ToolPaths, title: str = "Deutsch"):
+                 language: str, forced: bool, tools: ToolPaths, title: str = "Deutsch",
+                 *, subtitle_rules: dict | None = None):
         super().__init__()
         self.video_files = video_files
         self.title       = title
         self.sub_file    = sub_file
         self.language    = language
         self.forced      = forced
+        self.subtitle_rules = subtitle_rules or {}
         self.tools       = tools
 
     def _output_path(self, video_path: str, *, force_mkv: bool = False) -> str:
@@ -208,6 +216,96 @@ class _InjectWorker(_SubWorker):
         row = subtitles[0]
         return normalize_subtitle_codec(row.get("codec_name"), row.get("codec_tag_string"))
 
+    def _inject(self, path, sub_file, subtitle_codec, forced, default):
+        video_suffix = Path(path).suffix.lower()
+        ok = False
+
+        # MP4/MOV können nicht alle Untertitelcodecs darstellen. Text wird
+        # wie bisher als mov_text eingefügt; Bitmap/binäre/ unbekannte Subs
+        # wechseln automatisch auf MKV statt die Spur zu verwerfen.
+        if video_suffix in {".mp4", ".m4v", ".mov"} and subtitle_codec_is_text(subtitle_codec):
+            out = self._output_path(path)
+            ok = inject_with_ffmpeg(
+                path, sub_file, out,
+                self.language, self.tools.ffmpeg,
+                logger=self.log.emit,
+                subtitle_codec="mov_text",
+                map_existing_subtitles=True,
+                worker=self,
+                forced=forced,
+                default=default,
+                ffprobe=self.tools.ffprobe,
+                title=self.title,
+            )
+            if not ok:
+                self.log.emit(
+                    "  ↪️ MP4/MOV-Mux nicht möglich; versuche verlustfrei als MKV."
+                )
+                out = self._output_path(path, force_mkv=True)
+                ok = inject_with_mkvmerge(
+                    path, sub_file, out,
+                    self.language, forced,
+                    default=default,
+                    logger=self.log.emit,
+                    mkvmerge=self.tools.mkvmerge,
+                    ffprobe=self.tools.ffprobe,
+                    title=self.title,
+                    worker=self,
+                )
+        else:
+            force_mkv = video_suffix not in {".mkv"} or not subtitle_codec_is_text(subtitle_codec)
+            out = self._output_path(path, force_mkv=force_mkv)
+            if force_mkv and video_suffix in {".mp4", ".m4v", ".mov"}:
+                self.log.emit(
+                    f"  ℹ️ Codec {subtitle_codec} ist für MP4/MOV nicht verlustfrei geeignet; Ausgabe wird MKV."
+                )
+            ok = inject_with_mkvmerge(
+                path, sub_file, out,
+                self.language, forced,
+                default=default,
+                logger=self.log.emit,
+                mkvmerge=self.tools.mkvmerge,
+                ffprobe=self.tools.ffprobe,
+                title=self.title,
+                worker=self,
+            )
+            if not ok:
+                ok = inject_with_ffmpeg(
+                    path, sub_file, out,
+                    self.language, self.tools.ffmpeg,
+                    logger=self.log.emit,
+                    worker=self,
+                    forced=forced,
+                    default=default,
+                    ffprobe=self.tools.ffprobe,
+                    title=self.title,
+                )
+        return ok
+
+    def _inject_styled_srt(self, path, sub_file, forced, default):
+        style = render_ass_style(self.subtitle_rules["srt_to_ass"])
+        if Path(path).suffix.lower() in {".mp4", ".m4v", ".mov"}:
+            content = srt_to_ass(sub_file, style=style)
+            base = Path(path).with_suffix("")
+            lang = safe_lang_tag(lang_iso_tag(self.language))
+            for number in count(0):
+                duplicate = number or None
+                filename = sidecar_filename(base, lang, forced, ".ass", duplicate)
+                target = Path(add_default_sidecar_flag(
+                    filename, is_default=default, forced=forced, number=duplicate,
+                ))
+                try:
+                    write_exclusive_text(target, content)
+                except FileExistsError:
+                    continue
+                self.log.emit(f"  ASS-Sidecar: {target.name}")
+                return True
+
+        with tempfile.TemporaryDirectory(prefix="dragontools-ass-") as directory:
+            target = Path(directory) / "styled.ass"
+            srt_to_ass(sub_file, target, style=style)
+            return self._inject(path, str(target), "ass", forced, default)
+
     def run(self) -> None:
         try:
             total = len(self.video_files)
@@ -216,12 +314,20 @@ class _InjectWorker(_SubWorker):
                     break
                 self.log.emit(f"▶ Einfügen in: {Path(path).name}")
                 try:
-                    sub_file = self.sub_file or str(find_injection_subtitle(path, self.language))
+                    sub_file = self.sub_file or str(find_injection_subtitle(
+                        path, self.language, prefer_forced=self.forced,
+                    ))
                 except (ValueError, OSError) as exc:
                     self.log.emit(f"  ⚠️ Übersprungen: {exc}")
                     self.progress.emit(idx + 1, total)
                     continue
-                self.log.emit(f"  Untertitel: {Path(sub_file).name} | {self.language} | {self.title}")
+                flags = subtitle_filename_flags(sub_file)
+                forced = self.forced or "forced" in flags
+                default = "default" in flags
+                self.log.emit(
+                    f"  Untertitel: {Path(sub_file).name} | {self.language} | {self.title} "
+                    f"| Default {'ja' if default else 'nein'} | Forced {'ja' if forced else 'nein'}"
+                )
                 try:
                     subtitle_codec = self._probe_subtitle_codec(sub_file)
                 except Exception as exc:
@@ -229,65 +335,14 @@ class _InjectWorker(_SubWorker):
                     self.progress.emit(idx + 1, total)
                     continue
 
-                video_suffix = Path(path).suffix.lower()
-                ok = False
-
-                # MP4/MOV können nicht alle Untertitelcodecs darstellen. Text wird
-                # wie bisher als mov_text eingefügt; Bitmap/binäre/ unbekannte Subs
-                # wechseln automatisch auf MKV statt die Spur zu verwerfen.
-                if video_suffix in {".mp4", ".m4v", ".mov"} and subtitle_codec_is_text(subtitle_codec):
-                    out = self._output_path(path)
-                    ok = inject_with_ffmpeg(
-                        path, sub_file, out,
-                        self.language, self.tools.ffmpeg,
-                        logger=self.log.emit,
-                        subtitle_codec="mov_text",
-                        map_existing_subtitles=True,
-                        worker=self,
-                        forced=self.forced,
-                        ffprobe=self.tools.ffprobe,
-                        title=self.title,
-                    )
-                    if not ok:
-                        self.log.emit(
-                            "  ↪️ MP4/MOV-Mux nicht möglich; versuche verlustfrei als MKV."
-                        )
-                        out = self._output_path(path, force_mkv=True)
-                        ok = inject_with_mkvmerge(
-                            path, sub_file, out,
-                            self.language, self.forced,
-                            logger=self.log.emit,
-                            mkvmerge=self.tools.mkvmerge,
-                            ffprobe=self.tools.ffprobe,
-                            title=self.title,
-                            worker=self,
-                        )
-                else:
-                    force_mkv = video_suffix not in {".mkv"} or not subtitle_codec_is_text(subtitle_codec)
-                    out = self._output_path(path, force_mkv=force_mkv)
-                    if force_mkv and video_suffix in {".mp4", ".m4v", ".mov"}:
-                        self.log.emit(
-                            f"  ℹ️ Codec {subtitle_codec} ist für MP4/MOV nicht verlustfrei geeignet; Ausgabe wird MKV."
-                        )
-                    ok = inject_with_mkvmerge(
-                        path, sub_file, out,
-                        self.language, self.forced,
-                        logger=self.log.emit,
-                        mkvmerge=self.tools.mkvmerge,
-                        ffprobe=self.tools.ffprobe,
-                        title=self.title,
-                        worker=self,
-                    )
-                    if not ok:
-                        ok = inject_with_ffmpeg(
-                            path, sub_file, out,
-                            self.language, self.tools.ffmpeg,
-                            logger=self.log.emit,
-                            worker=self,
-                            forced=self.forced,
-                            ffprobe=self.tools.ffprobe,
-                            title=self.title,
-                        )
+                try:
+                    if should_style_srt(subtitle_codec, self.subtitle_rules):
+                        ok = self._inject_styled_srt(path, sub_file, forced, default)
+                    else:
+                        ok = self._inject(path, sub_file, subtitle_codec, forced, default)
+                except (ValueError, OSError) as exc:
+                    self.log.emit(f"  ❌ Untertitel konnte nicht verarbeitet werden: {exc}")
+                    ok = False
                 self.log.emit("  ✅ OK" if ok else "  ❌ Fehler")
                 self.progress.emit(idx + 1, total)
             self.done.emit()

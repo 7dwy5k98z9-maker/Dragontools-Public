@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1416,
-    total_lines=228935,
-    code_lines=193475,
+    python_files=1419,
+    total_lines=229673,
+    code_lines=194127,
     test_package_files=430,
     test_files=424,
-    static_tests=3766,
+    static_tests=3772,
     dynamic=False,
 )
 
@@ -147,9 +147,10 @@ def build_about_html(root: str | Path | None = None) -> str:
         "Modulares Medienwerkzeug für Konvertierung, Remux, Analyse und automatisierte Nachbearbeitung in einer PyQt6-Oberfläche.<br><br>"
         "<b>Video &amp; HDR</b><br>"
         "H.264 · H.265/HEVC · AV1 · NVENC · QSV · AMF · CPU/x265 · SVT-AV1<br>"
-        "Dolby Vision · HDR10+ · HLG · SDR · frühe Quell-RPU-Prüfung vor dem Encode mit einstellbarem Datei-Fallback · Auto-Crop · IMAX · Downscale und optionales SDR→HDR-Enhancement<br><br>"
+        "Dolby Vision · HDR10+ auch bei geeigneter DV8-Quelle · HLG · SDR · frühe Quell-RPU-Prüfung vor dem Encode mit einstellbarem Datei-Fallback · Auto-Crop · IMAX · Downscale und optionales SDR→HDR-Enhancement<br><br>"
         "<b>Untertitel &amp; Batch-Steuerung</b><br>"
         "Untertitel automatisch neben Videos finden · Deutsch/Englisch · frei editierbare Spurtitel<br>"
+        "SRT → ASS mit globalen Stilvorgaben · MKV-Spur oder MP4/MOV-Sidecar · .default und .forced beim Einfügen<br>"
         "Zehn Schnellschalter in einer Zeile inklusive PGS/Text → SRT, NFO und Trickplay<br>"
         "Worker-Anzahl 1–8 während eines Laufs ändern · einzelne Worker per Rechtsklick pausieren und fortsetzen<br>"
         "Asynchrone, abbrechbare Quellbildprüfung · automatische TheTVDB-Token-Erneuerung<br><br>"

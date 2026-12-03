@@ -207,14 +207,14 @@ def test_strip_preview_keeps_burn_candidate_as_subtitle(container):
     assert [s['index'] for s in preview['subtitles']['stream_copy_candidates']] == [2]
 
 
-def test_strip_preview_never_promises_new_hdr10plus_generation():
+def test_strip_preview_plans_hdr10plus_generation_for_compatible_source():
     mi = _media()
     mi.is_hdr = True
     mi.video_streams[0].color_transfer = 'smpte2084'
     mi.video_streams[0].color_primaries = 'bt2020'
     preview = build_rules_preview(mi.path, media_info=mi, file_override={'processing_mode': 'strip_only'},
         hdr10plus_generator_enabled=True, hdr10plus_generator_available=True)
-    assert preview['generate_hdr10plus'] is False
+    assert preview['generate_hdr10plus'] is True
 
 
 def test_write_probe_collision_preserves_foreign_file(tmp_path, monkeypatch):

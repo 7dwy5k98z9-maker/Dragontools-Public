@@ -1,6 +1,6 @@
-# DragonTools V9.9.7
+# DragonTools V9.9.8
 
-Aktualisierung 9.9.7 vom 03.12.2026. Über das Rechtsklickmenü lassen sich einzelne oder markierte Dateien ohne Encode verschieben. Der allgemeine Renamer speichert benannte Text- und Regex-Regelsätze und kann protokollierte Umbenennungen nach einer Vorschau rückgängig machen. Der abbrechbare Regel-/Profil-Simulator prüft Quelle und geplante Ausgabe. Der Qualitätstester vergleicht Zielbitrate, Clipgröße, Encodezeit und VMAF.
+Version 9.9.8 vom 03.12.2026 ergänzt globale ASS-Formatierung für ausgewählte SRT-Spuren. MKV übernimmt die formatierte Spur, zu MP4/MOV kommt sie als ASS-Sidecar. Beim Einfügen setzen Dateinamenszusätze die Standard- und Forced-Kennzeichen. Der HDR10+-Generator verarbeitet auch geeignete HDR10-Quellen mit Dolby Vision Profil 8.
 
 Aktualisierung 9.9.6 vom 01.12.2026. Fertige Dateien lassen sich nach jeder Datei, nach Abschluss des gesamten Laufs oder zu einer lokalen Uhrzeit verschieben. Bestätigte Transfers verschwinden sofort aus der Warteschlange. Die Medienanalyse nutzt gültige Ergebnisse erneut, und die automatische VMAF-Suche erhält ein Zeitlimit pro Datei. Bei einer einzigen erlaubten Audiospur bevorzugen die automatischen Regeln eine vorhandene gleichwertige Kopierspur. Der Regel-/Profil-Simulator prüft auch Dateien außerhalb der Warteschlange gegen Geräteprofile.
 
@@ -51,7 +51,7 @@ Externe Medienwerkzeuge sind nicht im Git-Repository oder im öffentlichen Windo
 - Windows 10 oder neuer
 - Python 3.12 oder 3.13
 
-Die CI prüft beide Python-Versionen unter Linux und Windows. Zusätzlich wird unter Windows eine eingefrorene `DragonToolsSmoke.exe` mit PyInstaller gebaut und über `--smoke-test` gestartet; HDRTVDM besitzt einen verpflichtenden CPU-Lifecycle-Test. Reale DV/HDR-Roundtrips laufen auf dem gelabelten self-hosted Windows-Runner bei `v*`-Release-Tags oder manuell.
+Die CI prüft beide Python-Versionen unter Linux und Windows. Zusätzlich wird unter Windows eine eingefrorene `DragonToolsSmoke.exe` mit PyInstaller gebaut und über `--smoke-test` gestartet; HDRTVDM besitzt einen verpflichtenden CPU-Lifecycle-Test. Reale DV/HDR-Roundtrips laufen auf dem gelabelten self-hosted Windows-Runner bei `v*`-Release-Tags oder manuell, sobald `DRAGONTOOLS_MEDIA_RUNNER_ENABLED=true` für das Repository gesetzt ist. Ohne diesen Runner erfolgt die native Freigabeprüfung lokal.
 - Git zum Klonen und Aktualisieren des Projekts
 - FFmpeg und FFprobe für die grundlegende Medienanalyse und -verarbeitung
 - weitere Werkzeuge abhängig von den verwendeten Funktionen

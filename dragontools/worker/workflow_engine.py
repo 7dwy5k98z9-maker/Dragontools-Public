@@ -113,6 +113,7 @@ class WorkflowContext:
     output_path: str | None = None
     final_output_path: str | None = None
     sidecar_paths: list[str] | None = None
+    styled_ass_embedded: int = 0
     error_report_path: str | None = None
 
     expected_media_contract: Any = None
@@ -248,6 +249,10 @@ class ConversionWorkflowRunner:
                     "preset": ctx.effective_preset,
                     "quality": ctx.effective_crf,
                     "repair_method": ctx.duration_repair_method if ctx.duration_repair_attempted else "",
+                    "styled_ass_embedded": getattr(ctx, "styled_ass_embedded", 0),
+                    "ass_sidecars": [
+                        str(path) for path in (ctx.sidecar_paths or ()) if str(path).lower().endswith(".ass")
+                    ],
                 })
 
     def analyze(self, ctx: WorkflowContext) -> None:

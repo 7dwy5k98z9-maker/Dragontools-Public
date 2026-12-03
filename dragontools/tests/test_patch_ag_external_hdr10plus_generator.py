@@ -92,6 +92,28 @@ def test_pq_without_hdr10plus_is_accepted_but_existing_hdr10plus_is_not_regenera
     assert existing.eligible is False and existing.code == "HDR10PLUS_PRESENT"
 
 
+@pytest.mark.parametrize("dv", (False, True))
+@pytest.mark.parametrize("strip_only", (False, True))
+def test_mediainfo_color_family_does_not_hide_hdr10plus_generation(dv, strip_only):
+    from dragontools.core.rules_preview import build_rules_preview
+
+    media = _media(transfer="PQ", primaries="BT.2020", dv=dv, dv_profile=8 if dv else None)
+    media.primary_video.color_space = "YUV"
+    media.matrix_coefficients = "BT.2020 non-constant"
+    preview = build_rules_preview(
+        media.path, codec="h264" if strip_only else "h265", media_info=media,
+        tools=SimpleNamespace(ffprobe=""), global_strip_only=strip_only,
+        hdr10plus_generator_enabled=True, hdr10plus_generator_available=True,
+    )
+    assert preview["hdr10plus_generation_code"] == "ELIGIBLE"
+    assert preview["generate_hdr10plus"] is True
+    assert preview["dv_preserved"] is dv
+
+    media.matrix_coefficients = "BT.2020 constant"
+    decision = decide_hdr10plus_generation(media, target_codec="h265", enabled=True, tool_available=True)
+    assert decision.code == "SOURCE_MATRIX_UNEXPECTED"
+
+
 def test_pq_classifier_does_not_use_generic_is_hdr_flag():
     hlg = _media(transfer="arib-std-b67")
     hlg.is_hdr = True

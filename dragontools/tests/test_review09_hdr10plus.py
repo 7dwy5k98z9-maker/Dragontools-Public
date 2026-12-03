@@ -18,7 +18,7 @@ from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClie
 from dragontools.worker.hdr10plus_workflow_policy import should_postprocess_generated_hdr10plus
 from dragontools.worker.hdrplus_conversion import HDRPlusConversionHelper
 from dragontools.worker.hdrplus_pipeline_coordinator import HDRPlusPipelineCoordinator, HDRPlusPipelineHooks
-from dragontools.worker.hdrplus_runtime_models import HDRPlusEncoderConfig, HDRPlusExecutionContext
+from dragontools.worker.hdrplus_runtime_models import HDRPlusEncoderConfig, HDRPlusExecutionContext, HDRPlusPipelineOutcome
 from dragontools.worker.hdrplus_stream_service import HDRPlusStreamService
 from dragontools.worker.tool_runner import ToolRunResult
 from dragontools.worker.workflow_models import PipelineExecutionRequest
@@ -514,8 +514,27 @@ def test_postprocess_success_replaces_original_only_after_verification(tmp_path)
     assert events == ["extract", "generate", "inject", "mux", "verify"]
 
 
-def test_conversion_helper_exposes_workflow_postprocess_method():
-    assert callable(getattr(HDRPlusConversionHelper, "generate_and_inject_existing_output", None))
+def test_strip_only_postprocess_uses_the_copied_codec_without_an_encode_plan(monkeypatch):
+    helper = HDRPlusConversionHelper(
+        tools=SimpleNamespace(ffmpeg="ffmpeg", ffprobe="ffprobe", hdr10plus_tool="hdr10plus_tool"),
+        log=lambda *_args: None, codec="h264", crf=23, preset="fast", encoder_options={},
+        progress_runner=lambda *_args: 0, temp_state=DVTempState(),
+    )
+
+    def generate(context, _hooks, *, sidecar_paths):
+        assert context.encoder.codec == "h265"
+        assert context.generate_hdr10plus
+        return HDRPlusPipelineOutcome(True, verified_hdr10plus=True, sidecar_paths=sidecar_paths)
+
+    monkeypatch.setattr(helper._pipeline, "postprocess_existing_output", generate)
+    request = PipelineExecutionRequest(
+        pipeline="hdrplus", input_path="in.mkv", output_path="out.mkv", container="mkv",
+        media_info=_media(), plan=None, override={}, strip_only=True, duration_ms=1000,
+        codec="h264", crf=23, preset="fast", generate_hdr10plus_postprocess=True,
+    )
+    result = helper.generate_and_inject_existing_output(request, sidecar_paths=("out.srt",))
+    assert result.success and result.verified_hdr10plus
+    assert result.sidecar_paths == ("out.srt",)
 
 
 class _Tools:

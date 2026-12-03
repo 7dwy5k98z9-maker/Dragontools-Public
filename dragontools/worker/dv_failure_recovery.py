@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..core.path_safety import is_safe_subpath, safe_unlink
+from ..core.windows_file_retry import retry_windows_file_operation
 from .log_dispatch import dispatch_log
 
 
@@ -306,7 +307,7 @@ class DVFailureRecovery:
             return None, persistent
 
         try:
-            os.replace(str(staging), str(bundle))
+            retry_windows_file_operation(lambda: os.replace(str(staging), str(bundle)))
         except OSError as exc:
             self._log(
                 f"⚠️ [DV+HDR10+] Diagnosearchiv konnte nicht atomar committed werden: {exc}. "

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dragontools.subtitle.sidecar_matcher import find_injection_subtitle
+from dragontools.subtitle.sidecar_matcher import find_injection_subtitle, subtitle_filename_flags
 
 
 def make_files(tmp_path, *names):
@@ -33,6 +33,28 @@ def test_ambiguous_files_are_not_arbitrarily_selected(tmp_path):
     make_files(tmp_path, "Serie.S01E02.de.srt", "Serie.S01E02.deu.ass")
     with pytest.raises(ValueError, match="Mehrere passende"):
         find_injection_subtitle(tmp_path / "Serie.S01E02.mkv")
+
+
+def test_forced_lookup_prefers_one_marked_subtitle_without_guessing(tmp_path):
+    video = tmp_path / "Serie.S01E02.mkv"
+    make_files(tmp_path, "Serie.S01E02.de.srt", "Serie.S01E02.de.forced.srt")
+    assert find_injection_subtitle(video, prefer_forced=True).name == "Serie.S01E02.de.forced.srt"
+    with pytest.raises(ValueError, match="Mehrere passende"):
+        find_injection_subtitle(video)
+    make_files(tmp_path, "Serie.S01E02.de.forced.1.srt")
+    with pytest.raises(ValueError, match="Mehrere passende"):
+        find_injection_subtitle(video, prefer_forced=True)
+
+
+@pytest.mark.parametrize(("filename", "expected"), [
+    ("Film.de.forced.srt", {"forced"}),
+    ("Film.de.DEFAULT.srt", {"default"}),
+    ("Film.de.forced.default.2.srt", {"default", "forced"}),
+    ("Film.Forced.S01E02.de.srt", set()),
+    ("Film.de.unforced.srt", set()),
+])
+def test_flags_are_read_from_the_subtitle_suffix(filename, expected):
+    assert subtitle_filename_flags(filename) == expected
 
 
 def test_exact_basename_preferred_over_episode_fallback(tmp_path):
@@ -74,7 +96,7 @@ def test_metadata_applied_to_new_track(tmp_path, backend):
 def test_worker_automatic_lookup_skips_missing_episode(tmp_path):
     pytest.importorskip("PyQt6")
     from dragontools.gui import subtitle_widget_workers as workers
-    make_files(tmp_path, "Serie.S01E02.de.srt")
+    make_files(tmp_path, "Serie.S01E02.de.default.forced.srt")
     tools = SimpleNamespace(mkvmerge="mkvmerge", ffmpeg="ffmpeg", ffprobe="ffprobe")
     worker = workers._InjectWorker([str(tmp_path / "Serie.S01E02.mkv"), str(tmp_path / "Serie.S01E03.mkv")], "", "deu", False, tools, title="Custom")
     logs, progress = [], []
@@ -84,7 +106,8 @@ def test_worker_automatic_lookup_skips_missing_episode(tmp_path):
          patch.object(workers, "inject_with_mkvmerge", return_value=True) as mux:
         worker.run()
     assert mux.call_count == 1
-    assert Path(mux.call_args.args[1]).name == "Serie.S01E02.de.srt"
+    assert Path(mux.call_args.args[1]).name == "Serie.S01E02.de.default.forced.srt"
+    assert mux.call_args.args[4] is True and mux.call_args.kwargs["default"] is True
     assert mux.call_args.kwargs["title"] == "Custom"
     assert any("Übersprungen" in text for text in logs)
     assert progress == [(1, 2), (2, 2)]

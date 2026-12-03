@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .dv_workflow_pipeline_adapter import DVPipelineExecutorAdapter
+from .styled_subtitles import StyledSubtitleService
 from .workflow_models import WorkflowConfig
 from .workflow_output_commit import WorkflowOutputCommitCoordinator
 from .workflow_pipeline_executor import WorkflowPipelineExecutor
@@ -85,4 +86,7 @@ def build_workflow_services(
         cleanup_service=services.cleanup,
         result_service=services.result,
         abort_check=abort_check,
+        styled_subtitles=StyledSubtitleService(
+            tools=services.tools, rules=config.subtitle_rules, worker=getattr(services.postprocess, "worker", None),
+        ),
     )

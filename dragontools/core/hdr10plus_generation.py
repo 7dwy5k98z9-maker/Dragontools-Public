@@ -36,7 +36,10 @@ _HLG_TRANSFERS = {
     "aribstdb67hlg",
 }
 _BT2020_PRIMARIES = {"bt2020", "rec2020"}
-_BT2020_MATRICES = {"bt2020", "bt2020nc", "bt2020ncl", "rec2020", "rec2020nc"}
+_BT2020_MATRICES = {
+    "bt2020", "bt2020nc", "bt2020ncl", "bt2020nonconstant",
+    "bt2020nonconstantluminance", "rec2020", "rec2020nc",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,11 +65,12 @@ def media_primaries(media_info) -> str:
 
 def media_matrix(media_info) -> str:
     video = getattr(media_info, "primary_video", None)
-    return str(
-        getattr(video, "color_space", None)
-        or getattr(media_info, "matrix_coefficients", None)
-        or ""
-    ).strip()
+    matrix = str(getattr(video, "color_space", None) or "").strip()
+    if _norm(matrix) not in {"", "yuv", "ycbcr"}:
+        return matrix
+    # MediaInfo reports the pixel family separately from the matrix coefficients.
+    coefficients = str(getattr(media_info, "matrix_coefficients", None) or "").strip()
+    return coefficients or matrix
 
 
 def is_pq_transfer(value: object) -> bool:

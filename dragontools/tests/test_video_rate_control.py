@@ -79,7 +79,7 @@ def test_normal_workflow_uses_budget_with_the_same_audio_as_preview(tmp_path, mo
     ffprobe.write_bytes(b"probe fingerprint")
     audio = AudioStream(1, "deu", False, None, "aac", 2, bitrate=bitrate)
     media = MediaInfo(path, [audio], [], [VideoStream(0, "h264", 640, 360)], duration_s=60)
-    override = {"audio_mode": "custom", "audio_tracks": [{"index": 1, "action": "copy"}]}
+    override = {"audio_mode": "custom", "audio_tracks": [{"index": 1, "mode": "custom", "codec": "copy"}]}
     opts = {"encoder": "cpu", "output_size_target_mib": 10, "quality_target_enabled": True}
     logger, runner = Mock(), Mock()
     packet_result = {"packets": [{"stream_index": 1, "size": "320", "duration_time": "0.020"}]}

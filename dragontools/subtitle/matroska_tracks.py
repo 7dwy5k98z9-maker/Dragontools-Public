@@ -1,6 +1,8 @@
 """Map FFprobe subtitle indices to independently identified Matroska IDs."""
 
 import json
+
+from ..worker.output_probe import is_attached_picture
 from .output_safety import valid_stream_indices
 
 
@@ -30,20 +32,28 @@ def resolve_subtitle_track_id(probe_text, identify_text, stream_index):
     return tracks[indices.index(stream_index)]["id"]
 
 
-def injection_track_options(tracks, source_streams):
-    """Preserve flags by type/ordinal only after validating inventory sizes."""
+def injection_track_options(tracks, source_streams, *, new_default=False):
+    """Apply flags by type and ordinal after validating inventory sizes."""
     args = []
     for kind, mkv_kind in [
         ("video", "video"),
         ("audio", "audio"),
         ("subtitle", "subtitles"),
     ]:
-        source = [row for row in source_streams if row["codec_type"] == kind]
+        source = [
+            row for row in source_streams
+            if row["codec_type"] == kind and not is_attached_picture(row)
+        ]
         actual = [row for row in tracks if row.get("type") == mkv_kind]
         if len(source) != len(actual):
-            raise ValueError("MKVToolNix- und FFprobe-Inventar stimmen nicht überein.")
+            raise ValueError(
+                f"MKVToolNix- und FFprobe-Inventar stimmen nicht überein "
+                f"({kind}, {len(actual)} gegenüber {len(source)} Spuren)."
+            )
         for row, track in zip(source, actual):
             flags = row.get("disposition") or {}
+            if kind == "subtitle" and new_default:
+                flags = dict(flags, default=False)
             for key, option in [
                 ("default", "--default-track-flag"),
                 ("forced", "--forced-display-flag"),

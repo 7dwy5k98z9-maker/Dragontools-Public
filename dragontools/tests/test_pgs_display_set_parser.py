@@ -15,6 +15,12 @@ from dragontools.core.pgs_display_set import (
 from dragontools.worker.bitmap_subtitle_ocr_service import BitmapSubtitleOcrService
 
 
+def _assert_cue_times(parsed, *expected_times):
+    assert len(parsed.cues) == len(expected_times)
+    for cue, times in zip(parsed.cues, expected_times):
+        assert (cue.start_s, cue.end_s) == pytest.approx(times)
+
+
 def _segment(pts_s: float, seg_type: int, payload: bytes = b"", *, dts_s: float | None = None) -> bytes:
     pts = int(round(pts_s * 90_000)) & 0xFFFFFFFF
     dts = int(round((pts_s if dts_s is None else dts_s) * 90_000)) & 0xFFFFFFFF
@@ -64,7 +70,7 @@ def test_visible_pcs_until_clear_becomes_exact_cue() -> None:
     )
     parsed = parse_pgs_sup_bytes(raw)
 
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx([(1.0, 3.25)])
+    _assert_cue_times(parsed, (1.0, 3.25))
     assert parsed.stats.display_sets == 2
     assert parsed.stats.complete_display_sets == 2
     assert parsed.stats.visible_events == 1
@@ -80,9 +86,7 @@ def test_visible_replacement_closes_previous_cue_and_starts_new_one() -> None:
     )
     parsed = parse_pgs_sup_bytes(raw)
 
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx(
-        [(1.0, 2.0), (2.0, 4.0)]
-    )
+    _assert_cue_times(parsed, (1.0, 2.0), (2.0, 4.0))
 
 
 def test_fragmented_ods_inside_display_set_does_not_change_visibility_timing() -> None:
@@ -107,7 +111,7 @@ def test_parser_resynchronizes_after_garbage_instead_of_losing_following_display
     )
     parsed = parse_pgs_sup_bytes(raw)
 
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx([(10.0, 12.0)])
+    _assert_cue_times(parsed, (10.0, 12.0))
     assert parsed.stats.resync_count == 1
     assert parsed.stats.malformed_segments >= 1
     assert parsed.warnings
@@ -127,7 +131,7 @@ def test_truncated_bogus_segment_recovers_at_next_pg_header() -> None:
     )
     parsed = parse_pgs_sup_bytes(raw)
 
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx([(20.0, 21.0)])
+    _assert_cue_times(parsed, (20.0, 21.0))
     assert parsed.stats.resync_count >= 1
     assert parsed.stats.malformed_segments >= 1
 
@@ -140,7 +144,7 @@ def test_missing_end_marks_display_set_incomplete_but_keeps_timing() -> None:
     )
     parsed = parse_pgs_sup_bytes(raw)
 
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx([(30.0, 32.0)])
+    _assert_cue_times(parsed, (30.0, 32.0))
     assert parsed.stats.incomplete_display_sets == 1
     assert any("ohne END" in warning for warning in parsed.warnings)
 
@@ -270,7 +274,7 @@ def test_resync_ignores_pg_bytes_that_are_not_plausible_segment_headers() -> Non
         52.0, visible=False, composition_number=2
     )
     parsed = parse_pgs_sup_bytes(raw)
-    assert [(cue.start_s, cue.end_s) for cue in parsed.cues] == pytest.approx([(50.0, 52.0)])
+    _assert_cue_times(parsed, (50.0, 52.0))
     assert parsed.stats.resync_count == 1
 
 

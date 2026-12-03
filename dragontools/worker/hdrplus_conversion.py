@@ -6,6 +6,7 @@ from copy import deepcopy
 from .log_dispatch import dispatch_log
 from typing import Callable
 
+from ..core.codec_utils import normalize_target_codec
 from .dv_runtime_models import DVTempState
 from .hdrplus_helper_compat import HDRPlusCompatibilityMixin
 from .hdrplus_helper_services import build_hdrplus_helper_services
@@ -170,7 +171,7 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
         *,
         sidecar_paths: tuple[str, ...] = (),
     ) -> PipelineExecutionResult:
-        """Generiert HDR10+ fuer einen bereits erfolgreichen Standardoutput.
+        """Generiert HDR10+ für einen bereits erfolgreichen Encode oder Remux.
 
         Der Coordinator arbeitet transaktional auf einem Kandidaten. Bei jedem
         Fehler bleibt der zuvor erfolgreiche Medienoutput erhalten und wird als
@@ -178,8 +179,7 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
         entfernt zu werden.
         """
 
-        plan = request.plan
-        if plan is None:
+        if request.plan is None and not request.strip_only:
             return PipelineExecutionResult(
                 success=False,
                 sidecar_paths=tuple(sidecar_paths),
@@ -191,8 +191,12 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
         self.last_final_hdr10plus_verified = False
         self.last_sidecar_paths = list(sidecar_paths)
         self._temp_state.reset_diagnostics()
+        codec = request.codec
+        if request.strip_only:
+            video = getattr(request.media_info, "primary_video", None)
+            codec = normalize_target_codec(getattr(video, "codec", None), strict=False)
         encoder = HDRPlusEncoderConfig.create(
-            codec=request.codec,
+            codec=codec,
             crf=request.crf,
             preset=request.preset,
             encoder_options=request.encoder_options,

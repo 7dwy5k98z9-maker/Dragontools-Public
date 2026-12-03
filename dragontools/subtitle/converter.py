@@ -91,7 +91,10 @@ def _ass_ts_to_srt(t: str) -> str:
 
 
 
-def build_ass_style(font_family: str = "Arial", font_size: int = 22) -> str:
+def build_ass_style(
+    font_family: str = "Arial", font_size: int = 22, *, alignment: int = 2,
+    margin: int = 10, outline: int = 2, shadow: int = 2, bold: bool = False, italic: bool = False,
+) -> str:
     """Build a safe ASS Default style for 1080p script coordinates."""
     family = re.sub(r"[\x00-\x1f,]", " ", str(font_family or "Arial")).strip() or "Arial"
     try:
@@ -101,7 +104,8 @@ def build_ass_style(font_family: str = "Arial", font_size: int = 22) -> str:
     size = max(8, min(200, size))
     return (
         f"Style: Default,{family},{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-        "0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1"
+        f"{-int(bold)},{-int(italic)},0,0,100,100,0,0,1,"
+        f"{outline},{shadow},{alignment},{margin},{margin},{margin},1"
     )
 
 def _ass_header(style: str | None = None) -> str:

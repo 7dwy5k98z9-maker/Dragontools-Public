@@ -9,6 +9,7 @@ from ..subtitle.output_safety import (
     stopped,
 )
 from ..subtitle.media_verification import verify_subtitle_export
+from ..subtitle.converter import srt_to_ass
 from ..subtitle.matroska_tracks import resolve_subtitle_track_id
 from .subtitle_export_models import SubtitleExportFailure
 
@@ -35,6 +36,7 @@ class SubtitleSidecarExporter:
         stage = output.with_name(
             f".{output.stem}.dragontools-{uuid.uuid4().hex}{output.suffix}"
         )
+        extracted = stage.with_suffix(".srt") if target.ass_style else stage
         verified = False
         try:
             if (
@@ -59,7 +61,7 @@ class SubtitleSidecarExporter:
                     "-map",
                     f"0:{stream.index}",
                     *target.codec_args,
-                    str(stage),
+                    str(extracted),
                 ],
                 label=f"Untertitel-Sidecar #{stream.index}",
                 timeout_s=300,
@@ -77,6 +79,8 @@ class SubtitleSidecarExporter:
                     raise ValueError(
                         f"Export fehlgeschlagen (rc={completed.returncode}): {completed.stderr or completed.stdout}"
                     )
+            if target.ass_style:
+                srt_to_ass(extracted, stage, target.ass_style)
             if not stage.is_file() or stage.stat().st_size <= 0:
                 raise ValueError("Export fehlgeschlagen: keine Ausgabedatei.")
             verify_subtitle_export(
@@ -109,6 +113,9 @@ class SubtitleSidecarExporter:
                 ),
                 aborted,
             )
+        finally:
+            if extracted != stage:
+                extracted.unlink(missing_ok=True)
 
     def pgs_fallback(self, input_path, stream, out_file):
         tools = getattr(self.worker, "tools", None)

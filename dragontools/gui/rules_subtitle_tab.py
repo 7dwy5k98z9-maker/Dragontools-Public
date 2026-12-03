@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
 from .info_button import InfoButton
 from .rules_dialog_storage import _load
 from .rules_language_editor import _LanguagePriorityEditor
+from .rules_subtitle_ass_editor import SubtitleAssEditor
 from .rules_subtitle_default_editor import _SubtitleDefaultEditor
 from ..core.lang_codes import LANGUAGE_CHOICES, canonical_lang
 from ..rules.subtitle_rules import DEFAULT_PREFERRED_SUBTITLE_FORMATS
@@ -179,6 +180,8 @@ class _SubtitleTab(QWidget):
         row_mp4.addStretch()
         mp4_l.addLayout(row_mp4)
         v.addWidget(mp4_grp)
+        self.ass_style = SubtitleAssEditor(self._data.get("srt_to_ass"))
+        v.addWidget(self.ass_style)
 
         sidecar_grp = QGroupBox("Zusätzliche Sidecars"); sidecar_l = QVBoxLayout(sidecar_grp)
         self.additional_sidecars = QCheckBox("Ausgewählte Untertitel zusätzlich als Sidecar speichern")
@@ -281,6 +284,7 @@ class _SubtitleTab(QWidget):
                 "keep_english_fallback": self.ks.isChecked() and has_english_fallback,
             },
             "mp4_sidecars_enabled": self.mp4_sidecars.isChecked(),
+            "srt_to_ass": self.ass_style.data(),
             "additional_sidecars_enabled": self.additional_sidecars.isChecked(),
             "text_to_srt_sidecar_enabled": self.text_to_srt_sidecar.isChecked(),
             "pgs_to_srt_enabled": self.pgs_to_srt.isChecked(),

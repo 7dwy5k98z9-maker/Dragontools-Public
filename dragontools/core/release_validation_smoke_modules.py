@@ -8,6 +8,7 @@ def _module_paths(package: str, names: str) -> tuple[Path, ...]:
 
 
 REFACTOR_SMOKE_MODULES = (
+    *_module_paths("worker", "styled_subtitles"),
     *_module_paths('core', 'renamer_file_commit renamer_identity_review'),
     *_module_paths('gui', 'qt_receiver_state movie_renamer_browser_mapping movie_renamer_browser_runtime movie_renamer_resolve_runtime'),
     *_module_paths(
@@ -33,7 +34,7 @@ REFACTOR_SMOKE_MODULES = (
     ),
     *_module_paths(
         "gui",
-        "update_checker windows_restart_guard windows_restart_native rules_subtitle_default_editor "
+        "update_checker windows_restart_guard windows_restart_native rules_subtitle_default_editor rules_subtitle_ass_editor "
         "media_library_dialog_contracts media_library_dialog_options "
         "media_library_status_tab media_library_mapping_tab media_library_search_tab media_library_sql_tab media_library_import_worker "
         "drop_path_files drop_path_decode drop_path_windows "
@@ -51,7 +52,7 @@ REFACTOR_SMOKE_MODULES = (
     *_module_paths(
         "rules",
         "pipeline_selector pipeline_capabilities pipeline_policy audio_plan audio_plan_policy "
-        "subtitle_default_config subtitle_default_policy",
+        "subtitle_default_config subtitle_default_policy subtitle_ass_style",
     ),
     *_module_paths(
         "worker",

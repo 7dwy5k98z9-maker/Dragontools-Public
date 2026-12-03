@@ -33,6 +33,8 @@ def planned_playback_details(preview):
         "subtitles": [(track["index"], _subtitle_codec(container, track["codec"])) for track in subtitles],
     }
     if strip_only:
+        if preview.get("generate_hdr10plus"):
+            out["hdr10plus"] = True
         return out
 
     rate = preview.get("video_rate_plan") or {}

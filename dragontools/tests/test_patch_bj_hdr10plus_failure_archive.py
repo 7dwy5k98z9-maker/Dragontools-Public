@@ -73,7 +73,21 @@ def test_failed_hdr10plus_proof_archives_video_json_and_rpu(tmp_path):
     assert str(bundle / "Film.mkv") in artifacts
 
 
-def test_failed_hdr10plus_proof_keeps_best_hevc_when_final_mux_missing(tmp_path):
+def test_failed_hdr10plus_proof_keeps_best_hevc_when_final_mux_missing(tmp_path, monkeypatch):
+    from dragontools.worker import dv_failure_recovery as module
+
+    original_replace = module.os.replace
+    attempts = []
+
+    def replace_after_sharing_violation(source, target):
+        attempts.append(source)
+        if len(attempts) == 1:
+            error = PermissionError("Temporary Windows sharing violation")
+            error.winerror = 32
+            raise error
+        original_replace(source, target)
+
+    monkeypatch.setattr(module.os, "replace", replace_after_sharing_violation)
     state = _state(tmp_path, with_output=False)
     recovery = DVFailureRecovery(log=lambda *_args, **_kwargs: None)
 
@@ -84,6 +98,7 @@ def test_failed_hdr10plus_proof_keeps_best_hevc_when_final_mux_missing(tmp_path)
     )
 
     assert bundle is not None
+    assert len(attempts) >= 2
     assert (bundle / "Film.injected.hevc").read_bytes() == b"dv-hdr10plus-stream"
     assert (bundle / "Film.hdr10plus.json").exists()
     assert (bundle / "Film.rpu").exists()

@@ -182,6 +182,10 @@ def _decision_reasons(preview: dict[str, Any], fs_info: dict[str, Any] | None = 
     return reasons
 
 def _append_subtitle_sidecar_reasons(reasons: list[str], subs: dict[str, Any], sub_prefix: str) -> None:
+    for key, target in (("styled_ass_internal", "eingebettet"), ("styled_ass_external", "als Sidecar")):
+        styled = list(subs.get(key) or ())
+        if styled:
+            reasons.append(f"SRT → ASS ({target}): {_stream_list_label(styled)}.")
     native = [dict(entry) for entry in subs.get("native_sidecar_candidates") or []]
     text_srt = [dict(entry) for entry in subs.get("text_to_srt_candidates") or []]
     additional_enabled = bool(subs.get("additional_sidecars_enabled"))

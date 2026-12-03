@@ -76,11 +76,15 @@ def build_subtitle_preview(
     native = list(selection.normal_streams)
     text_srt = list(selection.ass_srt_streams)
     pgs_srt = list(selection.pgs_srt_streams)
+    styled_internal = _styled_ass_entries(internal, subtitle_rules)
+    styled_external = _styled_ass_entries(native, subtitle_rules)
     return {
         **common,
         "burn_in_skipped": bool(strip_only and plan.burn_sub is not None),
         "container_copy_supported": True,
-        "stream_copy_candidates": subtitle_entries(internal),
+        "stream_copy_candidates": _subtitle_output_entries(internal, styled_internal),
+        "styled_ass_internal": styled_internal,
+        "styled_ass_external": styled_external,
         "copy_candidate_count": len(internal),
         "external_export_enabled": bool(native or text_srt or pgs_srt),
         "external_export_candidates": subtitle_entries(native),
@@ -97,6 +101,21 @@ def build_subtitle_preview(
         "text_to_srt_candidate_count": len(text_srt),
         "sidecar_export_enabled": bool(native or text_srt or pgs_srt),
     }
+
+
+def _styled_ass_entries(streams, rules):
+    from ..rules.subtitle_ass_style import should_style_srt
+
+    return subtitle_entries(stream for stream in streams if should_style_srt(getattr(stream, "codec", None), rules))
+
+
+def _subtitle_output_entries(streams, styled):
+    indices = {entry["index"] for entry in styled}
+    entries = subtitle_entries(streams)
+    for entry in entries:
+        if entry["index"] in indices:
+            entry["codec"] = "ass"
+    return entries
 
 
 def _burn_fields(mi, plan, burn_sub) -> dict[str, Any]:

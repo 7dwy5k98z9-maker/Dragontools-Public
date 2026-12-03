@@ -1,7 +1,8 @@
 """Actual stream inventories and subtitle mux contracts; all probes are owned."""
 
 import json
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..core.lang_codes import mkv_language_tags
@@ -16,6 +17,7 @@ from ..worker.output_contract_tracks import (
     compare_audio_tracks,
     compare_subtitle_tracks,
 )
+from ..worker.output_probe import is_attached_picture
 from ..worker.tool_runner import run_tool
 from .output_safety import stopped, valid_stream_indices
 
@@ -69,6 +71,10 @@ def _of_type(rows, kind):
     return [row for row in rows if row["codec_type"] == kind]
 
 
+def _playable_videos(rows):
+    return [row for row in _of_type(rows, "video") if not is_attached_picture(row)]
+
+
 def _audio(row):
     tags, flags = row.get("tags") or {}, row.get("disposition") or {}
     return ExpectedAudioTrack(
@@ -108,6 +114,7 @@ def build_injection_plan(
     language,
     forced,
     title,
+    default=False,
     subtitle_codec=None,
     map_existing_subtitles=True,
     existing_subtitle_count=None,
@@ -124,7 +131,7 @@ def build_injection_plan(
         raise ValueError(
             "Die zusätzliche Datei muss genau eine Untertitelspur und keine Audio-/Videospur enthalten."
         )
-    videos = _of_type(source, "video")
+    videos = _playable_videos(source)
     if not videos:
         raise ValueError("Die Quelle enthält keine Videospur.")
     old_subs = _of_type(source, "subtitle") if map_existing_subtitles else []
@@ -139,15 +146,18 @@ def build_injection_plan(
         _subtitle_codec_family(subtitle_codec or subtitles[0]["codec_name"]),
         mkv_language_tags(language)[0],
         bool(forced),
-        False,
+        bool(default),
         title,
     )
+    existing = tuple(_subtitle(row) for row in old_subs)
+    if default:
+        existing = tuple(replace(track, default=False) for track in existing)
     contract = ExpectedMediaContract(
         Path(output_path).suffix.lower().lstrip("."),
         videos[0]["codec_name"],
         len(videos),
         tuple(_audio(row) for row in _of_type(source, "audio")),
-        tuple(_subtitle(row) for row in old_subs) + (new,),
+        existing + (new,),
     )
     return SubtitleInjectionPlan(tuple(source), contract, len(old_subs))
 
@@ -168,15 +178,19 @@ def _video_signature(row):
 def verify_injection(stage, plan, *, ffprobe, worker=None, logger=None):
     rows = probe_streams(stage, ffprobe=ffprobe, worker=worker, logger=logger)
     source_videos = [
-        _video_signature(row) for row in _of_type(plan.source_streams, "video")
+        _video_signature(row) for row in _playable_videos(plan.source_streams)
     ]
-    actual_videos = [_video_signature(row) for row in _of_type(rows, "video")]
+    actual_videos = [_video_signature(row) for row in _playable_videos(rows)]
     errors = compare_audio_tracks(plan.contract, _of_type(rows, "audio"))
     errors.extend(compare_subtitle_tracks(plan.contract, _of_type(rows, "subtitle")))
     if source_videos != actual_videos:
         errors.append(
             "Videoanzahl, Codec, Geometrie oder HDR-Eigenschaften wurden verändert."
         )
+    expected_covers = Counter(_video_signature(row) for row in plan.source_streams if is_attached_picture(row))
+    actual_covers = Counter(_video_signature(row) for row in rows if is_attached_picture(row))
+    if expected_covers != actual_covers:
+        errors.append("Eingebettete Coverbilder wurden verändert oder fehlen.")
     for kind in ("attachment", "data"):
         if len(_of_type(rows, kind)) != len(_of_type(plan.source_streams, kind)):
             errors.append(f"{kind}-Spuren wurden verändert.")

@@ -44,6 +44,7 @@ class WorkflowServices:
         cleanup_service,
         result_service,
         abort_check=None,
+        styled_subtitles=None,
     ) -> None:
         self._config = config
         self._temp_state = temp_state
@@ -56,6 +57,7 @@ class WorkflowServices:
         self._cleanup_service = cleanup_service
         self._result_service = result_service
         self._abort_check = abort_check or (lambda: False)
+        self._styled_subtitles = styled_subtitles
 
     @property
     def _strip_only(self) -> bool:
@@ -201,6 +203,7 @@ class WorkflowServices:
                         crop_filter=getattr(ctx, "effective_crop_filter", None),
                         externalized_subtitle_stream_indices=externalized_subs,
                     )
+            self._apply_styled_subtitles(ctx, execution_override, externalized_subs)
             self._finalize_container_metadata(ctx)
             return
 
@@ -224,6 +227,17 @@ class WorkflowServices:
         if detail:
             message += f": {detail}"
         raise RuntimeError(message)
+
+    def _apply_styled_subtitles(self, ctx, override, externalized):
+        service = getattr(self, "_styled_subtitles", None)
+        try:
+            embedded = service.apply(ctx, override, externalized) if service is not None else 0
+        except (OSError, ValueError, RuntimeError):
+            ctx.keep_failed_output = True
+            raise
+        if embedded:
+            ctx.styled_ass_embedded = embedded
+            self._logger.info(f"SRT → ASS: {embedded} formatierte Spur(en) eingebettet.")
 
     @staticmethod
     def _finalize_container_metadata(ctx) -> None:

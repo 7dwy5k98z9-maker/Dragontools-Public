@@ -15,7 +15,7 @@ def test_parse_mediainfo_speed(entered, expected):
 
 def test_dialog_saves_reordered_attempts_and_empty_list(qtbot, tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
-    from PyQt6.QtWidgets import QPushButton, QTableWidget, QComboBox
+    from PyQt6.QtWidgets import QMessageBox, QPushButton, QTableWidget, QComboBox
     from dragontools.gui import settings_dialog
 
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
@@ -24,15 +24,18 @@ def test_dialog_saves_reordered_attempts_and_empty_list(qtbot, tmp_path, monkeyp
     assert read_mediainfo_probe_settings(settings) == DEFAULT_MEDIAINFO_PROBES
     monkeypatch.setattr(settings_dialog, "QSettings", lambda *args: settings)
     monkeypatch.setattr(settings_dialog, "log_qsettings_changes", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda _parent, _title, message: pytest.fail(message))
+    monkeypatch.setattr(QMessageBox, "critical", lambda _parent, _title, message: pytest.fail(message))
     dialog = settings_dialog.SettingsDialog(visible_sections=("media_analysis",))
     qtbot.addWidget(dialog)
-    table = dialog.findChild(QTableWidget)
+    section = dialog._section_widgets["media_analysis"]
+    table = section.findChild(QTableWidget)
     assert table.rowCount() == 3
-    dialog.findChild(QComboBox).setCurrentIndex(1)
+    section.findChild(QComboBox).setCurrentIndex(1)
     table.item(2, 0).setText("0,35")
     table.item(2, 1).setText("4")
     table.setCurrentCell(2, 0)
-    buttons = {button.text(): button for button in dialog.findChildren(QPushButton)}
+    buttons = {button.text(): button for button in section.findChildren(QPushButton)}
     buttons["Nach oben"].click()
     buttons["Nach oben"].click()
     dialog._save()

@@ -1,8 +1,8 @@
-# Dragon Tools – Patchprotokoll bis Version 9.9.7
+# Dragon Tools – Patchprotokoll bis Version 9.9.8
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 9.9.7
+**Zielversion / aktueller Stand:** Dragon Tools 9.9.8
 **Status:** laufende Entwicklung  
 **Letzte Aktualisierung:** 03.12.2026
 
@@ -46,6 +46,14 @@ Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde b
 11. **Main, Public und Releases veröffentlichen (mittel).** Den geprüften Main-Stand als Basis verwenden, den Public-Arbeitsordner anonymisiert abgleichen und die neue Version im Releases-Arbeitsordner unter `artifacts` ergänzen. Die drei Git-Projekte jeweils committen und auf ihre vorgesehenen Remotes pushen. Abnahme mit Versionsabgleich, Datenschutzprüfung für Public und die Release-Artefakte sowie Kontrolle der veröffentlichten Git-Stände.
 
 ## Umgesetzte Patches
+
+### Version 9.9.8 – 03.12.2026
+
+- Unter Regeln → Untertitel lässt sich SRT → ASS global aktivieren. Voreinstellungen sowie Schrift, Größe, Position, Rand, Kontur und Schatten sind konfigurierbar.
+- MKV ersetzt die ausgewählte SubRip-Spur durch formatiertes ASS. Bei MP4/MOV liegt die ASS-Datei neben dem Video. Der Konverter verschiebt sie zusammen mit dem Video.
+- Untertitel → Einfügen erkennt .default und .forced. MKV erhält bei der Übernahme zusätzliche Coveranhänge. Sprache, Titel und gewählte Kennzeichen bleiben bei der neuen Spur erhalten.
+- HDR10+-Generierung erkennt geeignete HDR10-Quellen mit Dolby Vision Profil 8 und zusätzlicher MediaInfo-Farbbeschreibung. Strip-Only kann HDR10+ beim Remux ergänzen. Die Vorschau zeigt Sperrgründe.
+- GitHub Actions installiert die Qt-Systembibliotheken unter Linux und PyInstaller in der Windows-Testumgebung. Die Tests protokollieren blockierte Aufrufe und berücksichtigen die aktuellen pytest-Vergleichsregeln.
 
 ### Version 9.9.7 – 03.12.2026
 

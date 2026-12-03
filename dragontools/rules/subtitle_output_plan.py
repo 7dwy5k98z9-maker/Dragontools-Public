@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable, Iterable
+from .subtitle_ass_style import should_style_srt
 
 
 TEXT_TO_SRT_CODECS = {
@@ -135,6 +136,7 @@ def select_sidecar_streams(
     ass_srt_streams = [
         stream for stream in selected
         if text_srt_enabled and str(getattr(stream, "codec", "") or "").lower() in TEXT_TO_SRT_CODECS
+        and not should_style_srt(getattr(stream, "codec", None), subtitle_rules)
     ]
     return SidecarSelection(
         plan=plan,

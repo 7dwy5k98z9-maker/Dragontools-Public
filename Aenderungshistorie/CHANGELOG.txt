@@ -1,5 +1,12 @@
-DragonTools V9.9.7 · Stand 03.12.2026
+DragonTools V9.9.8 · Stand 03.12.2026
 - Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Diese Übersicht beschreibt die Entwicklung der Funktionen nach Fachbereichen.
+
+Neu in 9.9.8
+- Unter Regeln → Untertitel lässt sich SRT → ASS global aktivieren. Voreinstellungen sowie Schrift, Größe, Position, Rand, Kontur und Schatten sind konfigurierbar.
+- MKV ersetzt die ausgewählte SubRip-Spur durch formatiertes ASS. Bei MP4/MOV liegt die ASS-Datei neben dem Video. Der Konverter verschiebt sie zusammen mit dem Video.
+- Untertitel → Einfügen erkennt .default und .forced. MKV erhält bei der Übernahme zusätzliche Coveranhänge. Sprache, Titel und gewählte Kennzeichen bleiben bei der neuen Spur erhalten.
+- HDR10+-Generierung erkennt geeignete HDR10-Quellen mit Dolby Vision Profil 8 und zusätzlicher MediaInfo-Farbbeschreibung. Strip-Only kann HDR10+ beim Remux ergänzen. Die Vorschau zeigt Sperrgründe.
+- GitHub Actions installiert die Qt-Systembibliotheken unter Linux und PyInstaller in der Windows-Testumgebung. Die Tests protokollieren blockierte Aufrufe und berücksichtigen die aktuellen pytest-Vergleichsregeln.
 
 Neu in 9.9.7
 - Über „Nur verschieben …“ im Rechtsklickmenü wird eine einzelne Datei oder die markierte Auswahl mit Zielvorschau verschoben. Die übrige Warteschlange bleibt erhalten.

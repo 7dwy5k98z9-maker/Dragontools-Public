@@ -162,7 +162,7 @@ def _video_requirements(
     )
     if strip_only:
         require_dv = source_has_dv
-        require_hdr10plus = source_has_hdr10plus
+        require_hdr10plus = source_has_hdr10plus or (target_codec == "hevc" and bool(generate_hdr10plus))
         require_hdr = bool(getattr(media_info, "is_hdr", False)) or require_dv or require_hdr10plus
         source_depth = getattr(primary, "bit_depth", None)
         return require_hdr, require_dv, require_hdr10plus, int(source_depth) if source_depth else None

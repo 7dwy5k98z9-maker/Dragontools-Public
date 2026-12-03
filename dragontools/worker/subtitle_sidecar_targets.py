@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
+from ..rules.subtitle_ass_style import render_ass_style, should_style_srt
 from .subtitle_sidecar_plan import TEXT_TO_SRT_CODECS, dedupe_stream_objects
 
 
@@ -20,6 +21,7 @@ class SidecarTarget:
     codec_args: tuple[str, ...]
     output_codec: str
     variant: str = "native"
+    ass_style: str = ""
 
 
 def _stream_index_set(streams: Iterable[object]) -> set[int]:
@@ -69,9 +71,11 @@ def _append_native_target(
     base: Path,
     filename_builder: Callable[[Path, str, bool, str, int | None], str],
     codec_resolver: Callable[[str], tuple[str, list[str]] | tuple[str, tuple[str, ...]] | None],
+    subtitle_rules: dict | None = None,
 ) -> None:
     codec = str(getattr(stream, "codec", "") or "").lower()
-    codec_result = codec_resolver(codec)
+    styled = should_style_srt(codec, subtitle_rules)
+    codec_result = (".ass", ("-c:s", "srt")) if styled else codec_resolver(codec)
     if codec_result is None:
         unsupported.append((stream, language, codec))
         return
@@ -92,7 +96,9 @@ def _append_native_target(
             number=number,
             output_path=output_path,
             codec_args=tuple(str(arg) for arg in codec_args),
-            output_codec=codec,
+            output_codec="ass" if styled else codec,
+            variant="srt_to_ass" if styled else "native",
+            ass_style=render_ass_style(subtitle_rules["srt_to_ass"]) if styled else "",
         )
     )
 
@@ -130,6 +136,7 @@ def build_sidecar_targets(
     language_tag: Callable[[str | None], str],
     filename_builder: Callable[[Path, str, bool, str, int | None], str],
     codec_resolver: Callable[[str], tuple[str, list[str]] | tuple[str, tuple[str, ...]] | None],
+    subtitle_rules: dict | None = None,
 ) -> tuple[list[SidecarTarget], list[tuple[object, str, str]]]:
     """Build deterministic names; unsupported codecs are returned separately."""
     normal_streams = dedupe_stream_objects(streams)
@@ -160,6 +167,7 @@ def build_sidecar_targets(
                 base=Path(str(output_base)),
                 filename_builder=filename_builder,
                 codec_resolver=codec_resolver,
+                subtitle_rules=subtitle_rules,
             )
         if int(stream.index) in ass_srt_indices:
             _append_text_to_srt_target(

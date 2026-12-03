@@ -123,6 +123,7 @@ class SubtitleSidecarService:
             language_tag=lambda value: safe_lang_tag(lang_iso_tag(value)),
             filename_builder=sidecar_filename,
             codec_resolver=sub_codec_to_ext_and_args,
+            subtitle_rules=self._subtitle_rules,
         )
         planned = (
             tuple(int(target.stream.index) for target in targets)

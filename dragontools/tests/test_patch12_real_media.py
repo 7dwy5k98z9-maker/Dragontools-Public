@@ -138,17 +138,125 @@ def video(path, tools, sub=None, *, mp4=False):
     return path
 
 
+STYLED_SRT_RULES = {
+    "srt_to_ass": {"enabled": True, "preset": "shaded", "font_size": 17},
+    "mp4_sidecars_enabled": False,
+    "additional_sidecars_enabled": True,
+    "text_to_srt_sidecar_enabled": True,
+}
+
+
+def _keep_one_subtitle(index):
+    return {"subtitle_mode": "custom", "subtitle_tracks": [{"index": index, "keep": True, "burn_in": False}]}
+
+
+def _assert_shaded_ass(path):
+    content = path.read_text(encoding="utf-8-sig")
+    style = next(line for line in content.splitlines() if line.startswith("Style: Default,"))
+    fields = style.split(",")
+    assert fields[1:3] == ["Arial", "17"]
+    assert fields[17:19] == ["2", "2"]  # Shadow and bottom-centered alignment.
+    assert "Hallo Welt" in content
+
+
+def test_styled_srt_replaces_selected_mkv_subtitle_with_ass(tmp_path, tools):
+    from dataclasses import replace
+    from dragontools.subtitle.media_verification import _audio
+    from dragontools.worker.media_contract import build_expected_media_contract
+    from dragontools.worker.styled_subtitles import StyledSubtitleService
+
+    srt = text_subtitle(tmp_path / "source.srt")
+    output = video(tmp_path / "encode.mkv", tools, sub=srt)
+    analysis = analyze_media(str(output), tools)
+    before = probe(output, tools)["streams"]
+    override = _keep_one_subtitle(analysis.subtitle_streams[0].index)
+    contract = build_expected_media_contract(
+        media_info=analysis, file_override=override, container="mkv", pipeline="standard",
+        strip_only=True, effective_codec="h264", effective_preserve_hdrplus=False,
+        subtitle_rules=STYLED_SRT_RULES,
+        audio_plan=[],
+    )
+    contract = replace(contract, audio_tracks=tuple(_audio(row) for row in before if row["codec_type"] == "audio"))
+    ctx = NS(container="mkv", analysis=analysis, strip_only=True, output_path=str(output),
+             expected_media_contract=contract)
+    service = StyledSubtitleService(tools=tools, rules=STYLED_SRT_RULES)
+    assert service.apply(ctx, override, ()) == 1
+    after = probe(output, tools)["streams"]
+    assert [row["codec_name"] for row in after] == ["h264", "aac", "ass"]
+    assert [s.get("extradata_hash") for s in before[:2]] == [s.get("extradata_hash") for s in after[:2]]
+    assert after[2]["tags"]["title"] == "Existing"
+    assert after[2]["disposition"]["default"] == 1
+    assert ctx.expected_media_contract.subtitle_tracks[0].codec == "ass"
+    ass = tmp_path / "extracted.ass"
+    run([tools.ffmpeg, "-v", "error", "-i", str(output), "-map", "0:s:0", "-c", "copy", str(ass)])
+    _assert_shaded_ass(ass)
+
+
+def test_styled_srt_is_mp4_sidecar_without_duplicate_srt(tmp_path, tools):
+    srt = text_subtitle(tmp_path / "source.srt")
+    source = video(tmp_path / "source.mkv", tools, sub=srt)
+    media = analyze_media(str(source), tools)
+    track = media.subtitle_streams[0]
+    track.language = "deu"
+    track.forced = True
+    service = SubtitleSidecarService(
+        ffmpeg_path=tools.ffmpeg, subtitle_rules=STYLED_SRT_RULES,
+        log=lambda *_: None, worker=NS(tools=tools, abort_requested=False, abort_type=None),
+    )
+    result = service.export_sidecars_result(
+        input_path=str(source), output_base=tmp_path / "result", media_info=media,
+        file_override=_keep_one_subtitle(track.index), container="mp4",
+    )
+    assert result.complete, result.failure_summary()
+    assert [Path(path).name for path in result.exported_paths] == ["result.de.default.forced.ass"]
+    _assert_shaded_ass(Path(result.exported_paths[0]))
+    assert not list(tmp_path.glob("result.*.srt"))
+
+
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tools, qapp, container):
+    from dragontools.gui.subtitle_widget_workers import _InjectWorker
+
+    source = video(tmp_path / f"Clip.{container}", tools)
+    srt = text_subtitle(tmp_path / "Clip.de.default.forced.srt")
+    worker = _InjectWorker(
+        [str(source)], str(srt), "deu", False, tools, "Styled German",
+        subtitle_rules=STYLED_SRT_RULES,
+    )
+    logs = []
+    worker.log.connect(logs.append)
+    worker.run()
+    assert any("✅ OK" in line for line in logs), logs
+    if container == "mp4":
+        _assert_shaded_ass(tmp_path / "Clip.de.default.forced.ass")
+        assert sorted(path.name for path in tmp_path.glob("Clip*")) == [
+            "Clip.de.default.forced.ass", "Clip.de.default.forced.srt", "Clip.mp4",
+        ]
+    else:
+        output = tmp_path / "Clip_sub.mkv"
+        tracks = probe(output, tools)["streams"]
+        ass = next(row for row in tracks if row["codec_type"] == "subtitle")
+        assert ass["codec_name"] == "ass"
+        assert ass["tags"]["title"] == "Styled German"
+        assert ass["disposition"]["forced"] == ass["disposition"]["default"] == 1
+        extracted = tmp_path / "extracted.ass"
+        run([tools.ffmpeg, "-v", "error", "-i", str(output), "-map", "0:s:0", "-c", "copy", str(extracted)])
+        _assert_shaded_ass(extracted)
+
+
 @pytest.mark.parametrize(
-    "backend,codec,container",
+    "backend,codec,container,flag_suffix",
     [
-        ("ffmpeg", "srt", "mkv"),
-        ("mkvmerge", "srt", "mkv"),
-        ("ffmpeg", "ass", "mkv"),
-        ("ffmpeg", "srt", "mp4"),
+        ("ffmpeg", "srt", "mkv", ".default.forced"),
+        ("mkvmerge", "srt", "mkv", ".default"),
+        ("mkvmerge", "srt", "mkv", ".forced"),
+        ("ffmpeg", "ass", "mkv", ""),
+        ("ffmpeg", "srt", "mp4", ".forced"),
+        ("ffmpeg", "srt", "mp4", ".forced.default"),
     ],
 )
 def test_real_injection_preserves_existing_tracks_and_adds_only_one_subtitle(
-    tmp_path, tools, backend, codec, container
+    tmp_path, tools, backend, codec, container, flag_suffix,
 ):
     if backend == "mkvmerge" and not tools.mkvmerge:
         pytest.skip("mkvmerge unavailable")
@@ -156,13 +264,13 @@ def test_real_injection_preserves_existing_tracks_and_adds_only_one_subtitle(
     source = video(
         tmp_path / f"Quelle ä.{container}", tools, old, mp4=container == "mp4"
     )
-    new = text_subtitle(tmp_path / f"neu ü.{codec}", codec)
+    new = text_subtitle(tmp_path / f"neu ü.de{flag_suffix}.{codec}", codec)
     output = tmp_path / f"Ausgabe ü.{container}"
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     logs = []
     kwargs = dict(
         language="de",
-        forced=True,
+        forced=None if flag_suffix else True,
         title="Deutsch Neu",
         logger=logs.append,
         ffprobe=tools.ffprobe,
@@ -186,10 +294,12 @@ def test_real_injection_preserves_existing_tracks_and_adds_only_one_subtitle(
     assert sum(row["codec_type"] == "audio" for row in rows) == 1
     subs = [row for row in rows if row["codec_type"] == "subtitle"]
     assert len(subs) == 2 and subs[0]["tags"]["language"] == "eng"
-    assert (
-        canonical_lang(subs[1]["tags"]["language"]) == canonical_lang("de")
-        and subs[1]["disposition"]["forced"] == 1
-    )
+    expected_default = int(".default" in flag_suffix)
+    expected_forced = int(not flag_suffix or ".forced" in flag_suffix)
+    assert canonical_lang(subs[1]["tags"]["language"]) == canonical_lang("de")
+    assert subs[1]["disposition"]["forced"] == expected_forced
+    assert subs[1]["disposition"]["default"] == expected_default
+    assert subs[0]["disposition"]["default"] == 1 - expected_default
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
 
 
@@ -481,7 +591,7 @@ def test_real_vobsub_sidecar_preserves_bitmap_and_palette(tmp_path, tools):
     run(
         [
             tools.ffmpeg,
-            "-y",
+            "-y", "-nostdin",
             "-v",
             "error",
             "-i",
@@ -490,11 +600,11 @@ def test_real_vobsub_sidecar_preserves_bitmap_and_palette(tmp_path, tools):
             str(output),
             "-ss",
             "0.7",
-            "-filter_complex",
+            "-filter_complex_threads", "1", "-filter_complex",
             "[0:v:0][1:s:0]overlay[out]",
             "-map",
             "[out]",
-            "-frames:v",
+            "-threads:v", "1", "-frames:v",
             "1",
             str(rendered),
         ]

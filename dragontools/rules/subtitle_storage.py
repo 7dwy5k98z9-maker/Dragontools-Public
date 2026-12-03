@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ..core.models import SubtitleStream
 from ..core.type_utils import _safe_bool
+from .subtitle_ass_style import should_style_srt
 from .subtitle_plan_models import MP4SubtitleStoragePlan, SubtitlePlan
 from .subtitle_rule_config import IMAGE_SUBTITLE_CODECS, TEXT_SUBTITLE_CODECS
 from .subtitle_selection import _dedupe_streams
@@ -108,7 +109,7 @@ def build_mp4_subtitle_storage_plan(
     external: list[SubtitleStream] = []
     for stream in selected:
         codec = str(getattr(stream, "codec", "") or "").strip().lower()
-        if codec in IMAGE_SUBTITLE_CODECS:
+        if codec in IMAGE_SUBTITLE_CODECS or should_style_srt(codec, subtitle_rules):
             external.append(stream)
         elif codec in TEXT_SUBTITLE_CODECS:
             internal.append(stream)

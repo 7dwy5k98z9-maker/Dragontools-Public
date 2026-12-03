@@ -1,4 +1,4 @@
-"""Font attachments without a codec must not block verified subtitle muxing."""
+"""Font attachments and embedded cover pictures survive verified subtitle muxing."""
 import json
 import hashlib
 from pathlib import Path
@@ -57,7 +57,7 @@ def test_media_validation_error_does_not_claim_tool_start_failure():
 
 @pytest.mark.media_integration
 @pytest.mark.parametrize("backend", ["mkvmerge", "ffmpeg"])
-def test_real_font_ttf_attachment_survives_subtitle_injection(tmp_path, backend):
+def test_real_font_and_cover_survive_subtitle_injection(tmp_path, backend):
     from dragontools.tests.test_patch12_real_media import run, video, text_subtitle, probe
     from dragontools.tests.ci_requirements import external_media_environment, _resolve_tool
     from types import SimpleNamespace
@@ -74,10 +74,15 @@ def test_real_font_ttf_attachment_survives_subtitle_injection(tmp_path, backend)
     if font is None:
         pytest.skip("No system font available")
     plain = video(tmp_path / "plain.mkv", tools, text_subtitle(tmp_path / "old.srt"))
+    cover = tmp_path / "cover.jpg"
+    run([tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=118x90",
+         "-frames:v", "1", str(cover)])
     source = tmp_path / "with-font.mkv"
     run([merge, "-o", str(source), str(plain), "--attachment-mime-type", "font/ttf",
-         "--attachment-name", "font.ttf", "--attach-file", str(font)])
-    subtitle = text_subtitle(tmp_path / "new.ass", "ass")
+         "--attachment-name", "font.ttf", "--attach-file", str(font),
+         "--attachment-mime-type", "image/jpeg",
+         "--attachment-name", "cover.jpg", "--attach-file", str(cover)])
+    subtitle = text_subtitle(tmp_path / "with-font.de.forced.ass", "ass")
     output = tmp_path / "injected.mkv"
     before = probe(source, tools)["streams"]
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -92,5 +97,14 @@ def test_real_font_ttf_attachment_survives_subtitle_injection(tmp_path, backend)
                 for row in rows if row["codec_type"] == "attachment"]
     assert attachments(before) == attachments(after)
     assert len(attachments(after)) == 1
-    assert sum(row["codec_type"] == "subtitle" for row in after) == 2
+    subtitle_rows = [row for row in after if row["codec_type"] == "subtitle"]
+    assert len(subtitle_rows) == 2 and subtitle_rows[-1]["disposition"]["forced"] == 1
+    cover_rows = [row for row in after if row["disposition"]["attached_pic"]]
+    assert len(cover_rows) == 1
+    assert sum(row["codec_type"] == "video" for row in after) == 2
+    assert cover_rows[0]["tags"]["filename"] == "cover.jpg"
+    verified = tmp_path / "verified-cover.jpg"
+    run([tools.ffmpeg, "-v", "error", "-i", str(output), "-map", f"0:{cover_rows[0]['index']}",
+         "-c", "copy", "-frames:v", "1", "-f", "data", str(verified)])
+    assert verified.read_bytes() == cover.read_bytes()
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest

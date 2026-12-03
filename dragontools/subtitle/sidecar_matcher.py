@@ -7,6 +7,20 @@ from pathlib import Path
 from .formats import SUBTITLE_SIDECAR_EXTENSIONS
 
 _EPISODE = re.compile(r"(?i)(?<![a-z0-9])(?:s(\d{1,3})[ ._-]*e(\d{1,3})|(\d{1,3})x(\d{1,3}))(?!\d)")
+_TRACK_FLAGS = frozenset({"default", "forced"})
+
+
+def subtitle_filename_flags(path: str | Path) -> set[str]:
+    """Read consecutive flag suffixes, including before an export counter."""
+    tokens = Path(path).stem.casefold().split(".")[1:]
+    if tokens and tokens[-1].isdigit():
+        tokens.pop()
+    flags = set()
+    for token in reversed(tokens):
+        if token not in _TRACK_FLAGS:
+            break
+        flags.add(token)
+    return flags
 
 
 def _normalize(name: str) -> str:
@@ -27,10 +41,11 @@ def _is_vobsub_data_file_with_index(path: Path) -> bool:
     return path.suffix.casefold() == ".sub" and path.with_suffix(".idx").is_file()
 
 
-def find_injection_subtitle(video_path: str | Path, language: str = "deu") -> Path:
+def find_injection_subtitle(video_path: str | Path, language: str = "deu", *, prefer_forced: bool = False) -> Path:
     """Prefer a matching basename; otherwise require matching series and episode.
 
-    Never choose arbitrarily between multiple candidates. Search only the
+    An explicit forced request breaks ties when exactly one match is marked
+    forced. Search only the
     video's own directory, using a dot-delimited language token.  All supported
     subtitle sidecar families are considered; a VobSub ``.idx/.sub`` pair is
     represented by its ``.idx`` control file so it is not reported twice.
@@ -61,5 +76,9 @@ def find_injection_subtitle(video_path: str | Path, language: str = "deu") -> Pa
     if not matches:
         raise ValueError(f"Keine passenden Untertitel für {video.name} ({language}) gefunden.")
     if len(matches) > 1:
+        if prefer_forced:
+            forced = [path for path in matches if "forced" in subtitle_filename_flags(path)]
+            if len(forced) == 1:
+                return forced[0]
         raise ValueError("Mehrere passende Untertitel: " + ", ".join(p.name for p in matches) + ". Bitte eine Datei auswählen.")
     return matches[0]

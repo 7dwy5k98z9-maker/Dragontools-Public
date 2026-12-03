@@ -69,7 +69,8 @@ def resolve_preview_pipeline(mi, ov, encoder_settings, *,
         bool(hdr10plus_generator_available),
     )
     pipeline_codec = str(encoder_settings["codec"])
-    if ov.get("processing_mode") == "strip_only":
+    strip_only = ov.get("processing_mode") == "strip_only"
+    if strip_only:
         primary = getattr(mi, "primary_video", None)
         source_codec = normalize_target_codec(getattr(primary, "codec", ""), strict=False)
         if source_codec in SUPPORTED_TARGET_CODECS:
@@ -86,8 +87,8 @@ def resolve_preview_pipeline(mi, ov, encoder_settings, *,
         hdr10plus_generator_enabled=effective_generator_enabled,
         hdr10plus_generator_available=effective_generator_available,
     )
-    if ov.get("processing_mode") == "strip_only":
+    if strip_only and source_codec != "h265" and pipeline_ctx["generate_hdr10plus"]:
         pipeline_ctx["generate_hdr10plus"] = False
-        pipeline_ctx["hdr10plus_generation_code"] = "STRIP_ONLY"
-        pipeline_ctx["hdr10plus_generation_reason"] = "Strip-Only übernimmt den vorhandenen Videostream unverändert."
+        pipeline_ctx["hdr10plus_generation_code"] = "STRIP_ONLY_NOT_HEVC"
+        pipeline_ctx["hdr10plus_generation_reason"] = "HDR10+-Erzeugung im Strip-Only-Modus benötigt HEVC als Quellcodec."
     return pipeline_ctx
