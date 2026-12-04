@@ -71,7 +71,6 @@ jobs:
   pyinstaller-smoke:
     name: Frozen main-app smoke (Windows)
     runs-on: windows-latest
-    needs: pytest
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -92,7 +91,17 @@ jobs:
         run: |
           $pythonRoot = python -c "import sys; print(sys.base_prefix)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:DRAGONTOOLS_OPENSSL_DIR = Join-Path $pythonRoot DLLs
+          $pythonDlls = Join-Path $pythonRoot DLLs
+          $env:DRAGONTOOLS_OPENSSL_DIR = Join-Path $env:RUNNER_TEMP 'dragontools-openssl'
+          New-Item -ItemType Directory -Force $env:DRAGONTOOLS_OPENSSL_DIR | Out-Null
+          foreach ($library in 'libcrypto', 'libssl') {
+            # CPython's Windows installer uses -3.dll. Qt also looks for the x64 names.
+            $source = Join-Path $pythonDlls "$library-3.dll"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+              $source = Join-Path $pythonDlls "$library-3-x64.dll"
+            }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $env:DRAGONTOOLS_OPENSSL_DIR "$library-3-x64.dll")
+          }
           $env:DRAGONTOOLS_OPENSSL_VERSION = python -c "import os; from pathlib import Path; from extras.release_native_environment import OPENSSL_NAMES, binary_version; path = Path(os.environ['DRAGONTOOLS_OPENSSL_DIR']) / OPENSSL_NAMES[0]; print('.'.join(map(str, binary_version(path)[:3])))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m extras.release_pyinstaller `
