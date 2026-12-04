@@ -1,5 +1,12 @@
-DragonTools V9.9.8 · Stand 03.12.2026
+DragonTools V10.0.0 · Stand 04.12.2026
 - Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Diese Übersicht beschreibt die Entwicklung der Funktionen nach Fachbereichen.
+
+Neu in 10.0.0
+- Die Updateprüfung meldet stabile GitHub-Releases mit vollständig hochgeladenem Windows-ZIP und zugehöriger SHA-256-Datei. Sie zeigt die Paketgröße und öffnet die Downloadseite.
+- Der Regel-/Profil-Simulator und der Batch-Preflight halten bis zu 1.024 gültige Quellanalysen für die anschließende Verarbeitung bereit. Änderungen an Quelle, Werkzeugen oder Probe-Einstellungen lösen eine neue Analyse aus.
+- Die Speicherprüfung berücksichtigt beim Einbetten formatierter ASS-Spuren die temporäre zweite MKV. Mehrere SRT-Spuren werden in einem FFmpeg-Lauf extrahiert.
+- Der Auftragsverlauf filtert Fehler und offene Nachbearbeitung, zeigt gespeicherte Protokolle an und reiht fehlgeschlagene Konvertierungen mit ihren Dateivorgaben und dem gespeicherten Encoderprofil erneut ein.
+- Die automatischen Tests decken die Qt-Einstellungen unter Python 3.12 und das native Publizieren von Verschiebedateien auf Windows und Linux ab.
 
 Neu in 9.9.8
 - Unter Regeln → Untertitel lässt sich SRT → ASS global aktivieren. Voreinstellungen sowie Schrift, Größe, Position, Rand, Kontur und Schatten sind konfigurierbar.

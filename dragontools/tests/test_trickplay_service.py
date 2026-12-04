@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 
 def test_trickplay_uses_jellyfin_default_folder_and_ffmpeg_tile_filter(tmp_path):
     from dragontools.worker.trickplay_service import (
@@ -212,7 +214,6 @@ def test_trickplay_uses_cuda_download_retry_before_cpu_fallback(tmp_path, monkey
 
 
 def test_trickplay_overwrite_commit_failure_restores_previous_root(tmp_path, monkeypatch):
-    from dragontools.core import move_transaction
     from dragontools.worker.trickplay_service import TrickplayGenerator, TrickplaySettings
 
     video = tmp_path / "Film.mkv"
@@ -228,15 +229,13 @@ def test_trickplay_overwrite_commit_failure_restores_previous_root(tmp_path, mon
         (partial / "0.jpg").write_bytes(b"new")
         return True
 
-    real_replace = move_transaction.os.rename
 
     def fail_partial_commit(src, dst):
         if ".__partial__" in str(src) and str(dst).endswith("Film.trickplay"):
             raise OSError("replace failed")
-        return real_replace(src, dst)
 
     monkeypatch.setattr(TrickplayGenerator, "_run", fake_run)
-    monkeypatch.setattr(move_transaction.os, "rename", fail_partial_commit)
+    before_staged_publish(monkeypatch, fail_partial_commit)
     messages: list[str] = []
     generator = TrickplayGenerator(ffmpeg_path="ffmpeg", log=messages.append)
 
@@ -248,7 +247,6 @@ def test_trickplay_overwrite_commit_failure_restores_previous_root(tmp_path, mon
 
 
 def test_trickplay_rollback_failure_keeps_old_backup(tmp_path, monkeypatch):
-    from dragontools.core import move_transaction
     from dragontools.worker.trickplay_service import TrickplayGenerator, TrickplaySettings
 
     video = tmp_path / "Film.mkv"
@@ -264,7 +262,6 @@ def test_trickplay_rollback_failure_keeps_old_backup(tmp_path, monkeypatch):
         (partial / "0.jpg").write_bytes(b"new")
         return True
 
-    real_replace = move_transaction.os.rename
     calls = 0
 
     def fail_commit_and_rollback(src, dst):
@@ -272,10 +269,9 @@ def test_trickplay_rollback_failure_keeps_old_backup(tmp_path, monkeypatch):
         calls += 1
         if calls in {2, 3}:
             raise OSError("commit failed" if calls == 2 else "rollback failed")
-        return real_replace(src, dst)
 
     monkeypatch.setattr(TrickplayGenerator, "_run", fake_run)
-    monkeypatch.setattr(move_transaction.os, "rename", fail_commit_and_rollback)
+    before_staged_publish(monkeypatch, fail_commit_and_rollback)
     messages: list[str] = []
     generator = TrickplayGenerator(ffmpeg_path="ffmpeg", log=messages.append)
 

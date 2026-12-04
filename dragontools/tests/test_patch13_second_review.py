@@ -8,6 +8,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 from dragontools.worker.workflow_engine import WorkflowVerifyResult
 
 
@@ -36,19 +38,21 @@ def test_archive_conflict_never_overwrites_foreign_bytes(tmp_path, monkeypatch, 
     source, candidate = tmp_path/'source.mkv', tmp_path/'candidate.mkv'
     source.write_bytes(b'SOURCE')
     candidate.write_bytes(b'CANDIDATE')
-    rename, replace = os.rename, os.replace
+    replace = os.replace
     occupied = []
-    def raced(fn):
-        def operation(src, dst, *args, **kwargs):
-            target = Path(dst)
-            if 'Archiv' in target.parts and not target.name.startswith('.'):
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(b'FOREIGN')
-                occupied.append(target)
-            return fn(src, dst, *args, **kwargs)
-        return operation
-    monkeypatch.setattr(os, 'rename', raced(rename))
-    monkeypatch.setattr(os, 'replace', raced(replace))
+    def occupy_target(_src, dst):
+        target = Path(dst)
+        if 'Archiv' in target.parts and not target.name.startswith('.'):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b'FOREIGN')
+            occupied.append(target)
+
+    def raced_replace(src, dst, *args, **kwargs):
+        occupy_target(src, dst)
+        return replace(src, dst, *args, **kwargs)
+
+    before_staged_publish(monkeypatch, occupy_target)
+    monkeypatch.setattr(os, 'replace', raced_replace)
     runtime = NS(log=lambda *_: None, replace_file=lambda src,dst: os.replace(src,dst),
                  safe_unlink=lambda p: Path(p).unlink(missing_ok=True))
     try:
@@ -98,14 +102,17 @@ def test_container_commit_conflict_keeps_source_and_verified_stage(tmp_path, mon
     from dragontools.core import output_replace
     source, stage, target = [tmp_path/name for name in ['source.mkv','stage.mp4','source.mp4']]
     source.write_bytes(b'SOURCE'); stage.write_bytes(b'VERIFIED')
-    rename, replace = os.rename, os.replace
-    def raced(fn):
-        def operation(src, dst, *a, **kw):
-            if Path(dst) == target:
-                target.write_bytes(b'FOREIGN')
-            return fn(src, dst, *a, **kw)
-        return operation
-    monkeypatch.setattr(os, 'rename', raced(rename)); monkeypatch.setattr(os, 'replace', raced(replace))
+    replace = os.replace
+    def occupy_target(_src, dst):
+        if Path(dst) == target:
+            target.write_bytes(b'FOREIGN')
+
+    def raced_replace(src, dst, *args, **kwargs):
+        occupy_target(src, dst)
+        return replace(src, dst, *args, **kwargs)
+
+    before_staged_publish(monkeypatch, occupy_target)
+    monkeypatch.setattr(os, 'replace', raced_replace)
     with pytest.raises((OSError, RuntimeError)):
         output_replace.commit_staged_output(source=source, staging=stage, destination=target,
             journal_root=tmp_path, log=lambda *_: None)

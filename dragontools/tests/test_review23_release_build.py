@@ -15,16 +15,16 @@ def test_update_stable_release_supersedes_same_core_prerelease():
     assert is_newer_version("9.8.7+build.2", "9.8.7+build.1") is False
 
 
-def test_release_response_preserves_prerelease_semantics():
+def test_latest_release_response_rejects_prerelease_tag():
     from dragontools.core.update_check import parse_release_response
 
     payload = json.dumps({"tag_name": "v9.8.7-rc.3"})
     result = parse_release_response(payload, "9.8.7-rc.2")
 
-    assert result.ok is True
-    assert result.release is not None
-    assert result.release.version == "9.8.7-rc.3"
-    assert result.update_available is True
+    assert result.ok is False
+    assert result.release is None
+    assert not result.update_available
+    assert "stabile Freigabe" in result.error
 
 
 def test_public_source_zip_rejects_hardcoded_python_secret(tmp_path):

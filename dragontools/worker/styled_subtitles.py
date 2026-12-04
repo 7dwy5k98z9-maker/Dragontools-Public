@@ -1,6 +1,7 @@
 """Install styled subtitle tracks in an already muxed Matroska output."""
 
 import os
+from shutil import disk_usage
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,6 +45,8 @@ class StyledSubtitleService:
 
         output = Path(ctx.output_path)
         receipt = move_path_receipt(output)
+        if disk_usage(output.parent).free < output.stat().st_size:
+            raise OSError("SRT → ASS: Zu wenig freier Speicher für die temporäre MKV-Ausgabe.")
         inventory = probe_streams(output, ffprobe=self.tools.ffprobe, worker=self.worker)
         subtitles = [row for row in inventory if row["codec_type"] == "subtitle"]
         contract = ctx.expected_media_contract
@@ -88,16 +91,18 @@ class StyledSubtitleService:
         maps = []
         covers = [row for row in inventory if is_attached_picture(row)]
         target_inputs = {}
+        extract = ["-i", str(output)]
+        subtitle_files = []
         for input_index, stream_index in enumerate(targets, start=1):
             srt = directory / f"{stream_index}.srt"
             ass = directory / f"{stream_index}.ass"
-            self._checked(
-                ["-i", str(output), "-map", f"0:{stream_index}", "-c:s", "srt", str(srt)],
-                "SRT-Spur extrahieren",
-            )
-            srt_to_ass(srt, ass, style)
+            extract += ["-map", f"0:{stream_index}", "-c:s", "srt", str(srt)]
+            subtitle_files.append((srt, ass))
             inputs += ["-i", str(ass)]
             target_inputs[stream_index] = f"{input_index}:s:0"
+        self._checked(extract, "SRT-Spuren extrahieren")
+        for srt, ass in subtitle_files:
+            srt_to_ass(srt, ass, style)
 
         # Map by the source order so existing relative subtitle ordinals are preserved.
         for row in inventory:

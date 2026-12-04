@@ -23,6 +23,7 @@ class ReleaseInfo:
     notes: str
     page_url: str
     published_at: str
+    windows_zip_size: int = 0
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,28 @@ def is_newer_version(candidate: str, current: str) -> bool:
     return _version_key(candidate) > _version_key(current)
 
 
+def _windows_package_size(data: dict, tag: str, version: str) -> int:
+    assets = data.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError("Für dieses Release fehlen das Windows-ZIP und seine SHA-256-Datei.")
+    archive = f"DragonToolsV{version}-win64.zip"
+    sizes = {}
+    for name in (archive, f"{archive}.sha256"):
+        matches = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == name]
+        if len(matches) != 1:
+            raise ValueError(f"Für dieses Release fehlt eine eindeutige Datei {name}.")
+        asset = matches[0]
+        size = asset.get("size")
+        url = urlsplit(str(asset.get("browser_download_url") or ""))
+        path = f"/{UPDATE_REPOSITORY}/releases/download/{tag}/{name}"
+        if (asset.get("state") != "uploaded" or type(size) is not int or size <= 0
+                or url.scheme != "https" or url.netloc.casefold() != "github.com"
+                or unquote(url.path) != path or url.query or url.fragment):
+            raise ValueError(f"Die Release-Datei {name} ist nicht vollständig verfügbar.")
+        sizes[name] = size
+    return sizes[archive]
+
+
 def parse_release_response(payload: bytes | str, current_version: str) -> UpdateCheckResult:
     """Validiert die Antwort von GitHubs ``releases/latest``-Schnittstelle."""
     try:
@@ -86,10 +109,10 @@ def parse_release_response(payload: bytes | str, current_version: str) -> Update
         if not isinstance(data, dict):
             raise ValueError("Die Release-Antwort ist kein JSON-Objekt.")
 
-        if data.get("draft") not in (None, False) or data.get("prerelease") not in (None, False):
-            raise ValueError("Die Latest-Release-Antwort ist keine öffentliche stabile Freigabe.")
         tag_name = str(data.get("tag_name") or "").strip()
-        version_tuple(tag_name)
+        if (data.get("draft") not in (None, False) or data.get("prerelease") not in (None, False)
+                or _parse_version(tag_name)[1] is not None):
+            raise ValueError("Die Latest-Release-Antwort ist keine öffentliche stabile Freigabe.")
         page_url = str(data.get("html_url") or UPDATE_RELEASES_URL).strip()
         url = urlsplit(page_url)
         expected_path = f"/{UPDATE_REPOSITORY}/releases/tag/{tag_name}"
@@ -97,17 +120,20 @@ def parse_release_response(payload: bytes | str, current_version: str) -> Update
                 or unquote(url.path).casefold() != expected_path.casefold() or url.query or url.fragment):
             page_url = UPDATE_RELEASES_URL
 
+        version = tag_name.lstrip("vV")
+        available = is_newer_version(version, current_version)
         release = ReleaseInfo(
-            version=tag_name.lstrip("vV"),
+            version=version,
             tag_name=tag_name,
             title=str(data.get("name") or tag_name).strip(),
             notes=str(data.get("body") or "").strip(),
             page_url=page_url,
             published_at=str(data.get("published_at") or "").strip(),
+            windows_zip_size=_windows_package_size(data, tag_name, version) if available else 0,
         )
         return UpdateCheckResult(
             ok=True,
-            update_available=is_newer_version(release.version, current_version),
+            update_available=available,
             release=release,
         )
     except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:

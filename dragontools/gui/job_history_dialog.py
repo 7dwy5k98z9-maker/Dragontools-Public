@@ -5,11 +5,15 @@ from pathlib import Path
 
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PyQt6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QHeaderView, QMessageBox,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHeaderView, QMessageBox,
     QPlainTextEdit, QTableView, QVBoxLayout,
 )
 
-from ..core.job_history import export_job_history, history_conversion_label, history_move_label, load_job_history
+from ..core.job_history import (
+    export_job_history, history_conversion_label, history_has_failed, history_has_open_postprocess,
+    history_move_label, history_retry_plan, load_job_history,
+)
+from .tool_diagnostics_dialog import show_tool_diagnostics_dialog
 from .ui_helpers import install_persistent_window_geometry
 
 
@@ -20,6 +24,11 @@ class JobHistoryTable(QAbstractTableModel):
     def __init__(self, rows, parent):
         super().__init__(parent)
         self.rows = rows
+
+    def set_rows(self, rows):
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.rows)
@@ -80,35 +89,117 @@ def _details(row):
 
 
 class JobHistoryDialog(QDialog):
-    def __init__(self, parent=None, *, root=None):
+    def __init__(self, parent=None, *, root=None, requeue=None):
         super().__init__(parent)
         self.setWindowTitle("Auftragsverlauf")
         self.resize(980, 600)
         self.rows = load_job_history(root)
+        self._requeue = requeue
         layout = QVBoxLayout(self)
-        table = QTableView(self)
-        table.setModel(JobHistoryTable(self.rows, table))
-        table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(table, 2)
+        self.filter = QComboBox(self)
+        self.filter.addItems(["Alle Aufträge", "Fehlgeschlagene Aufträge", "Nachbearbeitung offen"])
+        layout.addWidget(self.filter)
+        self.table = QTableView(self)
+        self.model = JobHistoryTable(self.rows, self.table)
+        self.table.setModel(self.model)
+        self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 2)
         self.details = QPlainTextEdit(self)
         self.details.setReadOnly(True)
         layout.addWidget(self.details, 1)
-        table.selectionModel().currentRowChanged.connect(self._select)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        export = buttons.addButton("Exportieren …", QDialogButtonBox.ButtonRole.ActionRole)
-        export.setEnabled(bool(self.rows))
-        export.clicked.connect(self._export)
+        self.export = buttons.addButton("Exportieren …", QDialogButtonBox.ButtonRole.ActionRole)
+        self.retry = buttons.addButton("Erneut einreihen …", QDialogButtonBox.ButtonRole.ActionRole)
+        self.log_button = buttons.addButton("Protokoll anzeigen", QDialogButtonBox.ButtonRole.ActionRole)
+        self.export.clicked.connect(self._export)
+        self.retry.clicked.connect(self._retry)
+        self.log_button.clicked.connect(self._show_log)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        if self.rows:
-            table.selectRow(0)
-        else:
-            self.details.setPlainText("Es sind noch keine Aufträge gespeichert.")
+        self.table.selectionModel().currentRowChanged.connect(self._select)
+        self.filter.currentIndexChanged.connect(self._filter_rows)
+        self._filter_rows(0)
         install_persistent_window_geometry(self, "job_history")
 
+    def _filter_rows(self, index):
+        if index == 1:
+            rows = [row for row in self.rows if history_has_failed(row)]
+        elif index == 2:
+            rows = [row for row in self.rows if history_has_open_postprocess(row)]
+        else:
+            rows = self.rows
+        self.model.set_rows(rows)
+        self.export.setEnabled(bool(rows))
+        if rows:
+            self.table.selectRow(0)
+        else:
+            self._select(QModelIndex(), QModelIndex())
+
+    def _current_row(self):
+        current = self.table.currentIndex()
+        return self.model.rows[current.row()] if current.isValid() else {}
+
     def _select(self, current, previous):
-        self.details.setPlainText(_details(self.rows[current.row()]) if current.isValid() else "")
+        row = self._current_row()
+        self.details.setPlainText(_details(row) if row else "Keine Aufträge für diese Auswahl.")
+        self.retry.setEnabled(bool(self._requeue and row and history_retry_plan(row)))
+        self.log_button.setEnabled(bool(self._log_path(row)))
+
+    @staticmethod
+    def _log_path(row):
+        moves = row.get("moves") or []
+        if moves and moves[-1].get("status") in {"error", "warn"} and moves[-1].get("log_file"):
+            return moves[-1]["log_file"]
+        return row.get("log_file") or (moves[-1].get("log_file") if moves else "")
+
+    def _show_log(self):
+        path = Path(self._log_path(self._current_row()))
+        if path.suffix.casefold() not in {".log", ".txt"}:
+            QMessageBox.information(self, "Protokoll", "Kein Textprotokoll gespeichert.")
+            return
+        try:
+            limit = 512 * 1024
+            with path.open("rb") as handle:
+                size = handle.seek(0, 2)
+                handle.seek(max(0, size - limit))
+                content = handle.read(limit).decode("utf-8-sig", errors="replace")
+            if size > limit:
+                content = "Letzte 512 KiB des Protokolls\n\n" + content
+        except OSError as exc:
+            QMessageBox.warning(self, "Protokoll nicht verfügbar", str(exc))
+            return
+        show_tool_diagnostics_dialog(self, title=path.name, text=content)
+
+    def _retry(self):
+        row = self._current_row()
+        plan = history_retry_plan(row)
+        if plan is None or self._requeue is None:
+            return
+        settings = "Gespeichertes Encoderprofil und Dateivorgaben werden übernommen."
+        if not row.get("encoder_profile"):
+            settings = "Dateivorgaben werden übernommen. Für weitere Encoderwerte gelten die aktuellen Einstellungen."
+        if QMessageBox.question(
+            self, "Erneut einreihen",
+            f"{Path(row['input_path']).name}\n\n{settings}\n"
+            "Für globale Regeln und den Umgang mit dem Original gelten die aktuellen Einstellungen.\n\n"
+            "Datei in die Warteschlange aufnehmen?",
+            defaultButton=QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        result = self._requeue(plan)
+        if result and result["added"]:
+            self.accept()
+        else:
+            reason = "Der Konverter ist belegt oder konnte nicht geöffnet werden."
+            if result and result["missing"]:
+                reason = "Die ursprüngliche Datei wurde am gespeicherten Pfad nicht gefunden."
+            elif result and result["duplicate"]:
+                reason = "Die Datei befindet sich bereits in der Warteschlange."
+            elif result and result["invalid"]:
+                reason = "Die gespeicherte Datei ist keine unterstützte Videodatei."
+            QMessageBox.information(self, "Erneut einreihen", reason)
 
     def _export(self):
         filename, selected = QFileDialog.getSaveFileName(
@@ -125,6 +216,6 @@ class JobHistoryDialog(QDialog):
             ) != QMessageBox.StandardButton.Yes:
                 return
         try:
-            export_job_history(self.rows, path)
+            export_job_history(self.model.rows, path)
         except (OSError, ValueError, TypeError) as exc:
             QMessageBox.warning(self, "Export nicht möglich", str(exc))

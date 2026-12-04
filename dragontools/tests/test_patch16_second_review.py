@@ -90,7 +90,9 @@ def test_invalid_shutdown_delay_never_calls_os(monkeypatch, delay):
 def test_shutdown_permission_covers_requested_delay(monkeypatch):
     from dragontools.core import system_shutdown as module
     from dragontools.core import windows_restart_policy as policy
+    from types import SimpleNamespace
     stamp = [100.0]
+    monkeypatch.setattr(module, "os", SimpleNamespace(name="nt", environ=module.os.environ))
     monkeypatch.setattr(policy.time, "monotonic", lambda: stamp[0])
     monkeypatch.setattr(policy, "_USER_SHUTDOWN_ALLOWED_UNTIL", 0.0)
     monkeypatch.setattr(module.subprocess, "run", lambda *a, **kw: None)

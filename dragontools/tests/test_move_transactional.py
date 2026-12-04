@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 pytest.importorskip("PyQt6")
 
 
@@ -160,7 +162,6 @@ def test_directory_overwrite_copy_failure_keeps_old_destination(tmp_path, monkey
 
 
 def test_directory_overwrite_commit_failure_restores_old_destination(tmp_path, monkeypatch):
-    from dragontools.worker import move_thread as move_module
     from dragontools.core import move_directory_transfer
     import errno
 
@@ -175,14 +176,12 @@ def test_directory_overwrite_commit_failure_restores_old_destination(tmp_path, m
 
     thread = _bare_move_thread()
     thread.conflict_mode = "overwrite"
-    real_replace = move_module.os.rename
 
     def failing_commit(src, dst):
         if ".__dragontools_partial__" in Path(src).name and Path(dst) == destination:
             raise OSError("simulierter Commit-Fehler")
-        return real_replace(src, dst)
 
-    monkeypatch.setattr(move_module.os, "rename", failing_commit)
+    before_staged_publish(monkeypatch, failing_commit)
     def require_copy(src, dst):
         raise OSError(errno.EXDEV, "simulierte Datenträgergrenze")
 
@@ -236,18 +235,15 @@ def _make_trickplay_pair(tmp_path):
 
 
 def test_trickplay_overwrite_commit_failure_restores_old_target(tmp_path, monkeypatch):
-    from dragontools.worker import move_thread as move_module
 
     source, destination = _make_trickplay_pair(tmp_path)
     service = _trickplay_service("overwrite")
-    real_replace = move_module.os.rename
 
     def failing_commit(src, dst):
         if ".__dragontools_partial__" in Path(src).name and Path(dst) == destination:
             raise OSError("simulierter Trickplay-Commit-Fehler")
-        return real_replace(src, dst)
 
-    monkeypatch.setattr(move_module.os, "rename", failing_commit)
+    before_staged_publish(monkeypatch, failing_commit)
 
     ok, _result = service.move_trickplay(source, destination)
 
@@ -261,18 +257,15 @@ def test_trickplay_overwrite_commit_failure_restores_old_target(tmp_path, monkey
 
 
 def test_trickplay_backup_commit_failure_restores_original_name(tmp_path, monkeypatch):
-    from dragontools.worker import move_thread as move_module
 
     source, destination = _make_trickplay_pair(tmp_path)
     service = _trickplay_service("backup")
-    real_replace = move_module.os.rename
 
     def failing_commit(src, dst):
         if ".__dragontools_partial__" in Path(src).name and Path(dst) == destination:
             raise OSError("simulierter Trickplay-Commit-Fehler")
-        return real_replace(src, dst)
 
-    monkeypatch.setattr(move_module.os, "rename", failing_commit)
+    before_staged_publish(monkeypatch, failing_commit)
 
     ok, _result = service.move_trickplay(source, destination)
 

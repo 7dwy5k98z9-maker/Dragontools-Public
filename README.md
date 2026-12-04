@@ -1,6 +1,8 @@
-# DragonTools V9.9.8
+# DragonTools V10.0.0
 
-Version 9.9.8 vom 03.12.2026 ergänzt globale ASS-Formatierung für ausgewählte SRT-Spuren. MKV übernimmt die formatierte Spur, zu MP4/MOV kommt sie als ASS-Sidecar. Beim Einfügen setzen Dateinamenszusätze die Standard- und Forced-Kennzeichen. Der HDR10+-Generator verarbeitet auch geeignete HDR10-Quellen mit Dolby Vision Profil 8.
+Version 10.0.0 vom 04.12.2026 beschleunigt Stapelanalysen, berücksichtigt den Temp-Speicher beim ASS-Einbetten und erweitert den Auftragsverlauf. Die Updateprüfung meldet vollständig bereitgestellte Windows-Pakete.
+
+Aktualisierung 9.9.8 vom 03.12.2026 ergänzt globale ASS-Formatierung für ausgewählte SRT-Spuren. MKV übernimmt die formatierte Spur, zu MP4/MOV kommt sie als ASS-Sidecar. Beim Einfügen setzen Dateinamenszusätze die Standard- und Forced-Kennzeichen. Der HDR10+-Generator verarbeitet auch geeignete HDR10-Quellen mit Dolby Vision Profil 8.
 
 Aktualisierung 9.9.6 vom 01.12.2026. Fertige Dateien lassen sich nach jeder Datei, nach Abschluss des gesamten Laufs oder zu einer lokalen Uhrzeit verschieben. Bestätigte Transfers verschwinden sofort aus der Warteschlange. Die Medienanalyse nutzt gültige Ergebnisse erneut, und die automatische VMAF-Suche erhält ein Zeitlimit pro Datei. Bei einer einzigen erlaubten Audiospur bevorzugen die automatischen Regeln eine vorhandene gleichwertige Kopierspur. Der Regel-/Profil-Simulator prüft auch Dateien außerhalb der Warteschlange gegen Geräteprofile.
 

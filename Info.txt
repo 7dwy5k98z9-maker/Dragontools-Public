@@ -1,4 +1,4 @@
-Dragon Tools V9.9.8 - Build-Hinweise
+Dragon Tools V10.0.0 - Build-Hinweise
 =====================================
 
 Diese Hinweise gelten für den aktuellen DragonTools-Quellstand unter Windows 10/11.
@@ -44,7 +44,7 @@ und danach lokal gecacht.
 
 Das fertige Programm liegt anschließend unter:
 
-   dist\DragonToolsV9.9.8\
+   dist\DragonToolsV10.0.0\
 
 Prüfung vor einer Veröffentlichung
 ----------------------------------

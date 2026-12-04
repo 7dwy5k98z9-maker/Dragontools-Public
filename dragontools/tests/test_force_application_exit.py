@@ -71,12 +71,15 @@ def test_force_exit_is_bounded_and_always_uses_hard_exit(monkeypatch, taskkill_f
     monkeypatch.setattr(emergency.sys, 'platform', 'win32')
     monkeypatch.setattr(emergency.os, 'getpid', lambda: 12345)
     monkeypatch.setattr(emergency.os, '_exit', hard_exit)
-    monkeypatch.setattr(emergency.subprocess, 'run', run)
+    no_window = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+    monkeypatch.setattr(emergency, 'subprocess', SimpleNamespace(
+        run=run, DEVNULL=subprocess.DEVNULL, CREATE_NO_WINDOW=no_window,
+    ))
     with pytest.raises(Exited):
         emergency.force_application_exit()
     assert run.call_args.args[0][1:] == ['/PID', '12345', '/T', '/F']
     assert run.call_args.kwargs['timeout'] == 3
-    assert run.call_args.kwargs['creationflags'] == subprocess.CREATE_NO_WINDOW
+    assert run.call_args.kwargs['creationflags'] == no_window
 
 
 def test_emergency_exit_escapes_a_stuck_python_thread(tmp_path):

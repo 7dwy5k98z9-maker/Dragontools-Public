@@ -129,7 +129,7 @@ def test_latest_stable_update_rejects_draft_and_prerelease_payload(flag):
 def test_update_link_is_bound_to_the_configured_repository():
     from dragontools.core.update_check import parse_release_response,UPDATE_RELEASES_URL
     value=parse_release_response(json.dumps({'tag_name':'v10.0.0',
-        'html_url':'https://github.com/unrelated/downloads/releases/tag/v10.0.0'}),'9.9.0')
+        'html_url':'https://github.com/unrelated/downloads/releases/tag/v10.0.0'}),'10.0.0')
     assert value.release.page_url==UPDATE_RELEASES_URL
 
 

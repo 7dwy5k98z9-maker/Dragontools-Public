@@ -149,7 +149,8 @@ class MainWindowHelpActionsMixin:
             "DragonTools-Update verfügbar",
             f"Eine neue Version ist verfügbar.\n\n"
             f"Installiert: {APP_VERSION}\n"
-            f"Verfügbar: {release.version}"
+            f"Verfügbar: {release.version}\n"
+            f"Windows-ZIP: {release.windows_zip_size / 1024**2:.1f} MiB mit SHA-256-Prüfdatei"
             f"{details}\n\n"
             "Möchtest du die Downloadseite jetzt öffnen?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

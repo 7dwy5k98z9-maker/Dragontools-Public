@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1419,
-    total_lines=229673,
-    code_lines=194127,
-    test_package_files=430,
+    python_files=1420,
+    total_lines=230279,
+    code_lines=194637,
+    test_package_files=431,
     test_files=424,
-    static_tests=3772,
+    static_tests=3781,
     dynamic=False,
 )
 
@@ -159,12 +159,15 @@ def build_about_html(root: str | Path | None = None) -> str:
         "Dateien aller Typen umbenennen mit Text-/Regex-Regelsätzen, Vorschau und Rücknahme<br>"
         "VMAF-Untergrenze je Ausschnitt, Dateigrößenziel, Video-Spitzenbitrate und SVT-AV1-Filmkorn<br>"
         "Qualitätstester mit Clipgröße, Ziel-/Ist-Bitrate, Encodezeit und VMAF<br><br>"
+        "<b>Auftragsverlauf &amp; Updates</b><br>"
+        "Fehler und offene Nachbearbeitung filtern · Protokolle anzeigen · Konvertierungen mit gespeichertem Profil erneut einreihen<br>"
+        "Quellanalysen aus großen Stapeln wiederverwenden · stabile Windows-Releases mit ZIP und SHA-256-Datei anzeigen<br><br>"
         "<b>Projektumfang (DragonTools + Dragon HDR10+ Generator)</b><br>"
         f"{_fmt_int(stats.python_files)} Python-Dateien/Programme · "
         f"{_fmt_int(stats.total_lines)} Gesamtzeilen · "
         f"{_fmt_int(stats.code_lines)} Codezeilen ({source_note})<br>"
         f"Testbestand: {stats.test_files} Testdateien · {_fmt_int(stats.static_tests)} statisch erkannte Testfunktionen<br>"
-        "Versionsstand 03.12.2026<br><br>"
+        "Versionsstand 04.12.2026<br><br>"
         "<b>Integrierte Zusatzkomponente</b><br>"
         "Dragon HDR10+ Generator (separate EXE/CLI, im Projektumfang enthalten)<br><br>"
         "<b>Externe Werkzeuge &amp; optionale Komponenten</b><br>"

@@ -117,6 +117,22 @@ def test_batch_storage_checks_separate_move_volumes_using_estimates(monkeypatch)
     assert "geschätzten Bedarfs mit Reserve" in rows[0]["warnings"][0]
 
 
+def test_styled_mkv_subtitles_reserve_space_for_second_container_only_on_output_volume():
+    from dragontools.core.batch_preflight_storage import _planned_storage
+
+    mib = 1024**2
+    preview = _base_preview(
+        video_rate_plan={"size_mib": 1000}, subtitles={"styled_ass_internal": [{"index": 2}]},
+    )
+    storage = _planned_storage(preview, 800 * mib)
+    assert storage["output_required_bytes"] == 2050 * mib
+    assert storage["move_required_bytes"] == 1050 * mib
+
+    storage = _planned_storage(dict(preview, video_rate_plan={}), 800 * mib)
+    assert storage["output_required_bytes"] == 1600 * mib
+    assert storage["move_required_bytes"] == 800 * mib
+
+
 def test_batch_preflight_marks_clean_file_as_ok():
     def fake_preview(path, **kwargs):
         return _base_preview(

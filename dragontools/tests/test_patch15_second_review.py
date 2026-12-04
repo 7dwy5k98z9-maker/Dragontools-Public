@@ -394,7 +394,7 @@ def test_move_worker_plan_is_detached_from_gui_and_getter(tmp_path):
 
 def test_move_journal_case_variant_does_not_create_second_row(tmp_path):
     from dragontools.core.move_journal import MoveJournal
-    source = str(tmp_path / 'Episode.mkv')
+    source = r'C:\Series\Episode.mkv'
     journal = MoveJournal.start(files=[source], root=tmp_path)
     journal.set_destination(source.upper(), target_dir=str(tmp_path), dest_path=str(tmp_path / 'final.mkv'))
     assert len(journal.data['files']) == 1

@@ -12,14 +12,29 @@ from .type_utils import _safe_bool, _safe_float, _safe_int
 _LOG = logging.getLogger(__name__)
 
 
+def _copy_setting_value(value):
+    # QSettings stores window geometry as QByteArray. Copy the Qt value directly
+    # to avoid its pickle reducer, which can fail under Python 3.12.
+    value_type = type(value)
+    if value_type.__module__ == "PyQt6.QtCore" and value_type.__name__ == "QByteArray":
+        return value_type(value)
+    if value_type is dict:
+        return {key: _copy_setting_value(item) for key, item in value.items()}
+    if value_type is list:
+        return [_copy_setting_value(item) for item in value]
+    if value_type is tuple:
+        return tuple(_copy_setting_value(item) for item in value)
+    return deepcopy(value)
+
+
 class SettingsSnapshot:
     """Read-only QSettings-compatible values, safe to pass into a worker."""
 
     def __init__(self, settings):
-        self._values = {key: deepcopy(settings.value(key)) for key in settings.allKeys()}
+        self._values = raw_settings_snapshot(settings)
 
     def value(self, key, default=None, *, type=None):
-        value = deepcopy(self._values.get(key, default))
+        value = _copy_setting_value(self._values.get(key, default))
         if type is bool:
             return _safe_bool(value, bool(default))
         return type(value) if type is not None and value is not None else value
@@ -51,7 +66,7 @@ def raw_settings_snapshot(settings) -> dict[str, Any]:
     if settings is None:
         return {}
     return {
-        str(key): deepcopy(settings.value(key))
+        str(key): _copy_setting_value(settings.value(key))
         for key in settings.allKeys()
     }
 
@@ -75,7 +90,7 @@ def restore_raw_settings_snapshot(
     """Restore an exact in-memory settings snapshot without secret re-encoding."""
     settings.clear()
     for key, value in snapshot.items():
-        settings.setValue(str(key), deepcopy(value))
+        settings.setValue(str(key), _copy_setting_value(value))
     if sync:
         sync_settings_checked(settings)
 

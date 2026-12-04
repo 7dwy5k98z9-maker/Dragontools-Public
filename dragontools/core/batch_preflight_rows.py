@@ -9,6 +9,7 @@ from .batch_preflight_formatting import (
     _audio_summary, _hdr_summary, _pipeline_summary, _profile_summary,
     _subtitle_summary, _target_resolution_summary, _target_summary, _text, _video_summary,
 )
+from .source_analysis_cache import retain_source_batch
 
 PreviewBuilder = Callable[..., dict[str, Any]]
 PROBLEM_SEVERITIES = {"warn", "error"}
@@ -190,6 +191,9 @@ def build_batch_preflight_rows(
     if preview_builder is None:
         from .rules_preview import build_rules_preview as preview_builder
 
+    if is_cancelled and is_cancelled():
+        return []
+    retain_source_batch(files)
     overrides = file_overrides or {}
     targets = planned_targets or {}
     rows: list[dict[str, Any]] = []

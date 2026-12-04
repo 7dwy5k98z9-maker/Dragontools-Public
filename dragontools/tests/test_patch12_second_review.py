@@ -7,6 +7,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 from dragontools.subtitle import extractor, injector
 from dragontools.core.bitmap_subtitle_ocr import (
     BitmapOcrCue,
@@ -60,18 +62,18 @@ def test_stopped_probe_is_not_success(monkeypatch, flag):
 
 
 def install_race(monkeypatch, target):
-    rename, replace = os.rename, os.replace
+    replace = os.replace
 
-    def raced(operation):
-        def call(src, dst, *args, **kwargs):
-            if Path(dst) == target:
-                target.write_bytes(b"FOREIGN")
-            return operation(src, dst, *args, **kwargs)
+    def occupy_target(_src, dst):
+        if Path(dst) == target:
+            target.write_bytes(b"FOREIGN")
 
-        return call
+    def raced_replace(src, dst, *args, **kwargs):
+        occupy_target(src, dst)
+        return replace(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(os, "rename", raced(rename))
-    monkeypatch.setattr(os, "replace", raced(replace))
+    before_staged_publish(monkeypatch, occupy_target)
+    monkeypatch.setattr(os, "replace", raced_replace)
 
 
 def test_injection_commit_cannot_replace_a_last_instant_destination(

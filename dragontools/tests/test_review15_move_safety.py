@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 from dragontools.core.move_file_service import MoveFileService
 from dragontools.core.move_journal_recovery import recover_interrupted_backups
 from dragontools.core.move_sidecars import MoveSidecarService
@@ -102,7 +104,6 @@ def test_late_file_collision_is_not_overwritten_by_copy_commit(tmp_path, monkeyp
 
 
 def test_cross_volume_trickplay_copy_failure_keeps_source_and_no_partial_target(tmp_path, monkeypatch):
-    import dragontools.core.move_sidecars as sidecars_mod
     import dragontools.core.move_transaction as tx_mod
 
     source = tmp_path / "source" / "Episode.trickplay"
@@ -111,14 +112,12 @@ def test_cross_volume_trickplay_copy_failure_keeps_source_and_no_partial_target(
     destination.parent.mkdir(parents=True)
     (source / "0001.jpg").write_bytes(b"frame")
 
-    real_rename = sidecars_mod.os.rename
 
     def exdev_for_initial_move(src, dst):
         if Path(src) == source and Path(dst) == destination:
             raise OSError(errno.EXDEV, "cross-device")
-        return real_rename(src, dst)
 
-    monkeypatch.setattr(sidecars_mod.os, "rename", exdev_for_initial_move)
+    before_staged_publish(monkeypatch, exdev_for_initial_move)
 
     def failing_copytree(_src, dst, *args, **kwargs):
         partial = Path(dst)

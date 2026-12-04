@@ -57,12 +57,13 @@ class ConvertWidgetRecoveryService:
         companion_resume_sources: dict | None = None,
         file_overrides: dict[str, dict] | None = None,
     ) -> dict[str, int]:
-        label = "Move-Wiederaufnahme" if context == "move" else "Job-Wiederaufnahme"
+        label = {"move": "Move-Wiederaufnahme", "history": "Auftragsverlauf"}.get(context, "Job-Wiederaufnahme")
         if bool(getattr(self.state, "start_reserved", False)) or self.active_worker():
             self.log(f"{label} ist während laufender Verarbeitung gesperrt.", "warn")
             return self.empty_result()
 
         result = self.empty_result()
+        added = []
         for raw_path in paths or []:
             path = str(raw_path or "")
             if not path:
@@ -78,14 +79,15 @@ class ConvertWidgetRecoveryService:
                 continue
             if self.file_list.add_path(path):
                 result["added"] += 1
+                added.append(path)
             else:
                 result["duplicate"] += 1
 
         if context == "job" and journal_path:
             self.state.restored_job_journal_path = str(journal_path)
 
-        if context == "job" and isinstance(file_overrides, dict):
-            existing_paths = list(self.file_list.get_paths())
+        if context in {"job", "history"} and isinstance(file_overrides, dict):
+            existing_paths = added if context == "history" else list(self.file_list.get_paths())
             for raw_path, override in file_overrides.items():
                 if not isinstance(override, dict):
                     continue

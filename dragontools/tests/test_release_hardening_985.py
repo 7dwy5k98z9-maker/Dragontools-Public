@@ -10,11 +10,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_release_manifest_matches_985() -> None:
+def test_release_manifest_matches_app_version() -> None:
     from dragontools.core.version import APP_VERSION
 
     manifest = json.loads((ROOT / "release_manifest.json").read_text(encoding="utf-8"))
-    assert re.fullmatch(r"9\.\d+\.\d+", APP_VERSION)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", APP_VERSION)
     assert manifest["app_version"] == APP_VERSION
     assert APP_VERSION in manifest["help_policy"]
 

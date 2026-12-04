@@ -83,6 +83,10 @@ def publish_staged_no_replace(staging: str | Path, destination: str | Path) -> N
     if dst.exists() or dst.is_symlink():
         raise FileExistsError(f"Move-Ziel wurde zwischenzeitlich belegt: {dst}")
 
+    _publish_staged_on_platform(stage, dst, stage_stat)
+
+
+def _publish_staged_on_platform(stage: Path, dst: Path, stage_stat: os.stat_result) -> None:
     if os.name == "nt":
         identity = (stage_stat.st_dev, stage_stat.st_ino)
 

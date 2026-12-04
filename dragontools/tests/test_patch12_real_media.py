@@ -159,7 +159,8 @@ def _assert_shaded_ass(path):
     assert "Hallo Welt" in content
 
 
-def test_styled_srt_replaces_selected_mkv_subtitle_with_ass(tmp_path, tools):
+@pytest.mark.parametrize("track_count", [1, 2])
+def test_styled_srt_replaces_selected_mkv_subtitle_with_ass(tmp_path, tools, track_count):
     from dataclasses import replace
     from dragontools.subtitle.media_verification import _audio
     from dragontools.worker.media_contract import build_expected_media_contract
@@ -167,9 +168,21 @@ def test_styled_srt_replaces_selected_mkv_subtitle_with_ass(tmp_path, tools):
 
     srt = text_subtitle(tmp_path / "source.srt")
     output = video(tmp_path / "encode.mkv", tools, sub=srt)
+    if track_count == 2:
+        single = output
+        output = tmp_path / "dual.mkv"
+        run([
+            tools.ffmpeg, "-v", "error", "-i", str(single), "-i", str(srt),
+            "-map", "0", "-map", "1:s:0", "-c", "copy", "-metadata:s:s:1", "language=eng",
+            "-metadata:s:s:1", "title=English forced", "-disposition:s:1", "forced", str(output),
+        ])
     analysis = analyze_media(str(output), tools)
     before = probe(output, tools)["streams"]
     override = _keep_one_subtitle(analysis.subtitle_streams[0].index)
+    if track_count == 2:
+        override["subtitle_tracks"].append(
+            {"index": analysis.subtitle_streams[1].index, "keep": True, "burn_in": False}
+        )
     contract = build_expected_media_contract(
         media_info=analysis, file_override=override, container="mkv", pipeline="standard",
         strip_only=True, effective_codec="h264", effective_preserve_hdrplus=False,
@@ -180,12 +193,15 @@ def test_styled_srt_replaces_selected_mkv_subtitle_with_ass(tmp_path, tools):
     ctx = NS(container="mkv", analysis=analysis, strip_only=True, output_path=str(output),
              expected_media_contract=contract)
     service = StyledSubtitleService(tools=tools, rules=STYLED_SRT_RULES)
-    assert service.apply(ctx, override, ()) == 1
+    assert service.apply(ctx, override, ()) == track_count
     after = probe(output, tools)["streams"]
-    assert [row["codec_name"] for row in after] == ["h264", "aac", "ass"]
+    assert [row["codec_name"] for row in after] == ["h264", "aac"] + ["ass"] * track_count
     assert [s.get("extradata_hash") for s in before[:2]] == [s.get("extradata_hash") for s in after[:2]]
     assert after[2]["tags"]["title"] == "Existing"
     assert after[2]["disposition"]["default"] == 1
+    if track_count == 2:
+        assert after[3]["tags"]["title"] == "English forced"
+        assert after[3]["disposition"]["forced"] == 1
     assert ctx.expected_media_contract.subtitle_tracks[0].codec == "ass"
     ass = tmp_path / "extracted.ass"
     run([tools.ffmpeg, "-v", "error", "-i", str(output), "-map", "0:s:0", "-c", "copy", str(ass)])

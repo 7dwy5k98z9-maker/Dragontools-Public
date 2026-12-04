@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -66,6 +67,8 @@ def _conversion_rows(runs):
                 "finished_at": row.get("finished_at", ""), "conversion_status": row.get("status", ""),
                 "message": row.get("message", ""), "log_file": run.get("log_file", ""),
                 "report": _mapping(row.get("report")), "artifacts": _mapping(row.get("artifacts")),
+                "file_override": _mapping(_mapping(run.get("file_overrides")).get(source)),
+                "encoder_profile": _mapping(run.get("encoder_profile")),
                 "moves": [],
             }
 
@@ -124,6 +127,40 @@ def history_conversion_label(row):
     return _CONVERSION_LABELS.get(status, status)
 
 
+def history_has_failed(row):
+    return row.get("conversion_status") == "error" or (
+        bool(row["moves"]) and row["moves"][-1].get("status") == "error"
+    )
+
+
+def history_has_open_postprocess(row):
+    artifacts = row.get("artifacts") or {}
+    return any(
+        isinstance(item, dict) and item.get("status") in {"error", "warn", "queued", "running", "pending"}
+        for item in artifacts.get("postprocess") or []
+    ) or bool(row["moves"] and row["moves"][-1].get("status") == "warn")
+
+
+def history_retry_plan(row):
+    codec = row.get("codec")
+    if (row.get("mode") != "convert" or row.get("conversion_status") != "error"
+            or codec not in {"h265", "h264", "av1"} or row.get("output_path")):
+        return None
+    source = row["input_path"]
+    override = deepcopy(row.get("file_override") or {})
+    profile = row.get("encoder_profile") or {}
+    if profile:
+        assigned = _mapping(override.get("encoder_profile"))
+        base_options = _mapping(profile.get("encoder_options"))
+        assigned_options = _mapping(assigned.get("encoder_options"))
+        if assigned_options.get("encoder", base_options.get("encoder")) != base_options.get("encoder"):
+            base_options = {}
+        override["encoder_profile"] = {
+            **deepcopy(profile), **assigned, "encoder_options": {**base_options, **assigned_options},
+        }
+    return {"files": [source], "file_overrides": {source: override}, "codec": codec}
+
+
 def _spreadsheet_value(value):
     if isinstance(value, (dict, list)):
         value = json.dumps(value, ensure_ascii=False)
@@ -150,7 +187,8 @@ def _csv_cells(row):
 def export_job_history(rows, destination):
     path = Path(destination)
     if path.suffix.casefold() == ".json":
-        atomic_write_json(path, {"format": "DragonToolsJobHistory", "version": 1, "files": rows})
+        files = [{k: v for k, v in row.items() if k not in {"file_override", "encoder_profile"}} for row in rows]
+        atomic_write_json(path, {"format": "DragonToolsJobHistory", "version": 1, "files": files})
         return
     temp = None
     try:

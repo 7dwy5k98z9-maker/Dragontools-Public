@@ -13,14 +13,20 @@ def _show_scheduled_moves(window, ensure_converter):
     scheduled_move_recovery_for(window, ensure_converter).show()
 
 
-def _show_job_history(window):
+def _show_job_history(window, ensure_converter):
     from PyQt6.QtWidgets import QMessageBox
 
     from .dialog_ownership import exec_owned_dialog
     from .job_history_dialog import JobHistoryDialog
 
+    def requeue(plan):
+        converter = ensure_converter(plan["codec"])
+        if converter is None:
+            return None
+        return converter.restore_job_files(plan["files"], file_overrides=plan["file_overrides"], context="history")
+
     try:
-        dialog = JobHistoryDialog(window)
+        dialog = JobHistoryDialog(window, requeue=requeue)
     except (OSError, ValueError) as exc:
         QMessageBox.warning(window, "Auftragsverlauf nicht verfügbar", str(exc))
         return
@@ -54,7 +60,7 @@ class MainWindowMenuMixin:
         fm.addAction(QAction("🕒 Geplante Verschiebeaufträge", self,
                              triggered=lambda: _show_scheduled_moves(self, self._ensure_converter_widget)))
         fm.addAction(QAction("📋 Auftragsverlauf", self,
-                             triggered=lambda: _show_job_history(self)))
+                             triggered=lambda: _show_job_history(self, self._ensure_converter_widget)))
         fm.addSeparator()
         fm.addAction(QAction("❌ Beenden", self,
                              triggered=self.close,
@@ -257,7 +263,7 @@ class MainWindowMenuMixin:
         hm.addAction(QAction("📖 Hilfe  [F1]", self, triggered=self._open_help))
         hm.addAction(QAction("📘 PDF-Handbuch öffnen  [F2]", self, triggered=self._open_handbook))
         hm.addAction(QAction("⌨️ Shortcuts", self, triggered=self._open_shortcuts))
-        hm.addAction(QAction("📝 Änderungshistorie V9  [F12]", self, triggered=self._open_changelog))
+        hm.addAction(QAction("📝 Änderungshistorie  [F12]", self, triggered=self._open_changelog))
         hm.addAction(QAction("🕘 Änderungshistorie Legacy V8  [F11]", self, triggered=self._open_legacy_changelog))
         hm.addSeparator()
         hm.addAction(QAction("🔄 Nach Updates suchen", self, triggered=self._check_for_updates))

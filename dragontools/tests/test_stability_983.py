@@ -213,24 +213,18 @@ def test_mp4_abort_after_sidecar_commit_restores_old_sidecar(tmp_path):
 
 @pytest.mark.parametrize('same_path', [True, False])
 def test_abort_during_first_rename_keeps_original(tmp_path, monkeypatch, same_path):
-    import dragontools.core.output_replace as module
+    from dragontools.core import move_transaction
     source, stage = tmp_path/'in.mkv', tmp_path/'stage.mp4'
     source.write_bytes(b'original')
     stage.write_bytes(b'converted')
     dest = source if same_path else tmp_path/'in.mp4'
     aborted = [False]
-    original_replace = module.os.rename
-    def replace(src, dst):
-        original_replace(src, dst)
-        if Path(src) == (source if same_path else stage):
+    publish = move_transaction._publish_staged_on_platform
+    def publish_then_abort(src, dst, stage_stat):
+        publish(src, dst, stage_stat)
+        if src == (source if same_path else stage):
             aborted[0] = True
-    monkeypatch.setattr(module.os, 'rename', replace)
-    if not same_path:
-        publish = module.publish_staged_no_replace
-        def publish_then_abort(src, dst):
-            publish(src, dst)
-            aborted[0] = True
-        monkeypatch.setattr(module, 'publish_staged_no_replace', publish_then_abort)
+    monkeypatch.setattr(move_transaction, '_publish_staged_on_platform', publish_then_abort)
     with pytest.raises(RuntimeError, match='Abgebrochen'):
         commit_staged_output(source=source, staging=stage, destination=dest,
             log=lambda *a: None, journal_root=tmp_path, abort_check=lambda: aborted[0])

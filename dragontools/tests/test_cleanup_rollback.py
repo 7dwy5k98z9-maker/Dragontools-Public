@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 
 def test_cleanup_removes_failed_output_and_sidecars(tmp_path):
     from dragontools.worker.cleanup_service import CleanupService
@@ -99,7 +101,6 @@ def test_replace_same_path_rolls_original_back_on_failure(tmp_path, monkeypatch)
     monkeypatch.setitem(sys.modules, "PyQt6.QtCore", qtcore)
 
     import dragontools.worker.replace_service as module
-    import dragontools.core.move_transaction as transaction_module
     from dragontools.worker.replace_service import ReplaceService
 
     source = tmp_path / "film.mkv"
@@ -114,13 +115,11 @@ def test_replace_same_path_rolls_original_back_on_failure(tmp_path, monkeypatch)
         lambda **_kwargs: (True, None),
     )
 
-    real_replace = transaction_module.os.rename
     def fake_replace(src, dst):
         if Path(src) == output and Path(dst) == source:
             raise OSError("simulierter Replace-Fehler")
-        return real_replace(src, dst)
 
-    monkeypatch.setattr(transaction_module.os, "rename", fake_replace)
+    before_staged_publish(monkeypatch, fake_replace)
     logs = []
     service = ReplaceService(
         overwrite_original=True,

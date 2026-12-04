@@ -289,6 +289,7 @@ class ConversionWorkerLifecycle:
     def start_job_journal(self, worker, *, mode: str, files: list[str]) -> bool:
         try:
             from ..core.job_journal import JobJournal, JobJournalWriteError
+            from ..core.encoder_profile_override import encoder_profile_snapshot
 
             self._state.job_journal = JobJournal.start(
                 files=list(files or getattr(worker, "files", []) or []),
@@ -296,6 +297,7 @@ class ConversionWorkerLifecycle:
                 mode=mode,
                 log_file=getattr(worker, "log_file_path", "") or "",
                 encoder=str(self._collect_encoder_options().get("encoder", "")),
+                encoder_profile=encoder_profile_snapshot(getattr(worker, "config", None)) if mode == "convert" else None,
                 file_overrides=with_planned_metadata(self._state.file_overrides,
                     getattr(self._state, 'planned_targets', {})),
                 on_write_error=lambda msg: self._log(

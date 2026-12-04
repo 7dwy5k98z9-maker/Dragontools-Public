@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from dragontools.tests.staged_publish_helpers import before_staged_publish
+
 
 def test_same_path_commit_journal_failure_restores_original_and_staging(tmp_path: Path, monkeypatch) -> None:
     """A post-install journal failure must not leave a failed commit visible."""
@@ -155,7 +157,7 @@ def test_cross_volume_directory_move_failure_removes_partial_destination(tmp_pat
     def cross_volume(*_args):
         raise OSError(errno.EXDEV, 'different volumes')
 
-    monkeypatch.setattr(module.os, "rename", cross_volume)
+    before_staged_publish(monkeypatch, cross_volume)
     monkeypatch.setattr(transaction_module.shutil, "copytree", partial_then_fail)
     executor = module.MoveTransferExecutor(
         log=lambda *_args: None,

@@ -32,6 +32,21 @@ _BACKEND_OPTIONS = frozenset({
 })
 
 
+def encoder_profile_snapshot(config) -> dict | None:
+    if config is None:
+        return None
+    return {
+        "label": "Auftragsverlauf",
+        "codec": config.codec,
+        "crf": config.crf,
+        "preset": config.preset,
+        "scale": config.scale_mode,
+        "encoder_options": {
+            key: value for key, value in (config.encoder_options or {}).items() if key in _BACKEND_OPTIONS
+        },
+    }
+
+
 def _merge_encoder_options(current: dict, incoming: dict, *, encoder: str | None = None) -> dict:
     active = str(current.get("encoder") or "cpu").strip().lower()
     selected = str(encoder or incoming.get("encoder") or active).strip().lower()

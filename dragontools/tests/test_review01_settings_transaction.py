@@ -72,6 +72,35 @@ def test_settings_dialog_uses_transactional_save_helper():
     assert "for section in self._active_sections():\n            section.build(layout)" in source
 
 
+def test_geometry_snapshot_copies_qt_values_without_pickling(tmp_path, monkeypatch):
+    qt = pytest.importorskip("PyQt6.QtCore")
+    from dragontools.core import settings_access as module
+
+    settings = qt.QSettings(str(tmp_path / "geometry.ini"), qt.QSettings.Format.IniFormat)
+    settings.setValue("main/geometry", qt.QByteArray(b"geometry"))
+    settings.setValue("nested", {"data": [qt.QByteArray(b"header")]})
+    original_copy = module.deepcopy
+
+    def reject_qt_reducer(value):
+        if isinstance(value, qt.QByteArray):
+            raise SystemError("PY_SSIZE_T_CLEAN macro must be defined for '#' formats")
+        return original_copy(value)
+
+    monkeypatch.setattr(module, "deepcopy", reject_qt_reducer)
+    snapshot = module.worker_settings_snapshot(settings)
+    snapshot.value("main/geometry").clear()
+    snapshot.value("nested")["data"][0].clear()
+    assert snapshot.value("main/geometry") == qt.QByteArray(b"geometry")
+    assert snapshot.value("nested")["data"][0] == qt.QByteArray(b"header")
+
+    def reject_save():
+        settings.setValue("main/geometry", qt.QByteArray(b"changed"))
+        return False
+
+    assert module.save_settings_transaction(settings, (reject_save,)) is False
+    assert settings.value("main/geometry") == qt.QByteArray(b"geometry")
+
+
 def test_timeout_seconds_to_minutes_really_rounds_up_without_importing_qt():
     source_path = Path(__file__).resolve().parents[1] / "gui" / "timeout_settings_dialog.py"
     tree = ast.parse(source_path.read_text(encoding="utf-8"))

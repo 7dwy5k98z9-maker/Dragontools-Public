@@ -16,9 +16,13 @@ _MIB = 1024**2
 
 
 def _planned_storage(preview, source_size):
+    staged_ass = bool((preview.get("subtitles") or {}).get("styled_ass_internal"))
     size_mib = (preview.get("video_rate_plan") or {}).get("size_mib")
     if not isinstance(size_mib, int) or size_mib <= 0 or preview_uses_strip_only(preview):
-        return {"output_required_bytes": source_size, "move_required_bytes": source_size}
+        return {
+            "output_required_bytes": source_size + (source_size if staged_ass else 0),
+            "move_required_bytes": source_size,
+        }
 
     estimated = size_mib * _MIB
     sidecar_allowance = max(16 * _MIB, estimated // 20)
@@ -29,7 +33,9 @@ def _planned_storage(preview, source_size):
         workspace_allowance = source_size + 2 * estimated
     return {
         "estimated_output_bytes": estimated,
-        "output_required_bytes": estimated + sidecar_allowance + workspace_allowance,
+        "output_required_bytes": estimated + sidecar_allowance + max(
+            workspace_allowance, estimated if staged_ass else 0,
+        ),
         "move_required_bytes": estimated + sidecar_allowance,
     }
 

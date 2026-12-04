@@ -1,10 +1,10 @@
-# Dragon Tools – Patchprotokoll bis Version 9.9.8
+# Dragon Tools – Patchprotokoll bis Version 10.0.0
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 9.9.8
+**Zielversion / aktueller Stand:** Dragon Tools 10.0.0
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 03.12.2026
+**Letzte Aktualisierung:** 04.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
@@ -46,6 +46,14 @@ Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde b
 11. **Main, Public und Releases veröffentlichen (mittel).** Den geprüften Main-Stand als Basis verwenden, den Public-Arbeitsordner anonymisiert abgleichen und die neue Version im Releases-Arbeitsordner unter `artifacts` ergänzen. Die drei Git-Projekte jeweils committen und auf ihre vorgesehenen Remotes pushen. Abnahme mit Versionsabgleich, Datenschutzprüfung für Public und die Release-Artefakte sowie Kontrolle der veröffentlichten Git-Stände.
 
 ## Umgesetzte Patches
+
+### Version 10.0.0 – 04.12.2026
+
+- Die Updateprüfung meldet stabile GitHub-Releases mit vollständig hochgeladenem Windows-ZIP und zugehöriger SHA-256-Datei. Sie zeigt die Paketgröße und öffnet die Downloadseite.
+- Der Regel-/Profil-Simulator und der Batch-Preflight halten bis zu 1.024 gültige Quellanalysen für die anschließende Verarbeitung bereit. Änderungen an Quelle, Werkzeugen oder Probe-Einstellungen lösen eine neue Analyse aus.
+- Die Speicherprüfung berücksichtigt beim Einbetten formatierter ASS-Spuren die temporäre zweite MKV. Mehrere SRT-Spuren werden in einem FFmpeg-Lauf extrahiert.
+- Der Auftragsverlauf filtert Fehler und offene Nachbearbeitung, zeigt gespeicherte Protokolle an und reiht fehlgeschlagene Konvertierungen mit ihren Dateivorgaben und dem gespeicherten Encoderprofil erneut ein.
+- Die automatischen Tests decken die Qt-Einstellungen unter Python 3.12 und das native Publizieren von Verschiebedateien auf Windows und Linux ab.
 
 ### Version 9.9.8 – 03.12.2026
 

@@ -1,4 +1,4 @@
-DragonTools V9.9.8 - externe Werkzeuge
+DragonTools V10.0.0 - externe Werkzeuge
 ========================================
 
 Dieses Programmpaket enthaelt bewusst keine separat installierbaren externen Medienwerkzeuge.

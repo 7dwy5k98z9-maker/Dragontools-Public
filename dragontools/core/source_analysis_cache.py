@@ -9,9 +9,27 @@ from .media_analyzer_io import AnalysisStoppedError
 from .mediainfo_probe_settings import read_mediainfo_probe_settings
 
 _MAX_ENTRIES = 32
+_MAX_BATCH_ENTRIES = 1024
 _results = OrderedDict()
+_batch_paths = set()
+_batch_results = {}
 _condition = Condition()
 _in_flight = {}
+
+
+def retain_source_batch(paths):
+    """Keep probes for the last preview batch until its files are processed."""
+    selected = set()
+    for path in paths:
+        selected.add(str(path))
+        if len(selected) == _MAX_BATCH_ENTRIES:
+            break
+    with _condition:
+        _batch_paths.clear()
+        _batch_paths.update(selected)
+        for path in tuple(_batch_results):
+            if path not in selected:
+                del _batch_results[path]
 
 
 class _SourceProbe:
@@ -111,21 +129,32 @@ def _run_source_probe(key, flight, analyze, is_current, on_probe, is_cancelled):
             flight.result = snapshot
             flight.done = True
             if cacheable:
-                _results[key] = snapshot
-                _results.move_to_end(key)
-                if len(_results) > _MAX_ENTRIES:
-                    _results.popitem(last=False)
+                _cache_result(key, snapshot)
             del _in_flight[key]
             _condition.notify_all()
+
+
+def _cache_result(key, snapshot):
+    path = key[0]
+    if path in _batch_paths:
+        _batch_results[path] = (key, snapshot)
+    _results[key] = snapshot
+    _results.move_to_end(key)
+    if len(_results) > _MAX_ENTRIES:
+        _results.popitem(last=False)
 
 
 def share_source_analysis(key, analyze, *, is_current, on_probe, is_cancelled):
     while True:
         require_analysis_running(is_cancelled)
         with _condition:
+            batch_key, batch_result = _batch_results.get(key[0], (None, None))
+            if batch_key == key:
+                cached = batch_result
+                break
             cached = _results.get(key)
             if cached is not None:
-                _results.move_to_end(key)
+                _cache_result(key, cached)
                 break
             flight = _in_flight.get(key)
             owns_probe = flight is None

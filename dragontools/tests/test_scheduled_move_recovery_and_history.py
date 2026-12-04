@@ -435,6 +435,39 @@ def test_restart_waits_for_local_deadline_and_links_move_to_conversion(tmp_path,
     assert table.model().data(table.model().index(0, 3)) == "Verschoben"
 
 
+def test_history_filters_and_requeues_failed_conversion_with_saved_profile(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+    from dragontools.gui.job_history_dialog import JobHistoryDialog
+
+    failed = str(tmp_path / "failed.mkv")
+    pending = str(tmp_path / "pending.mkv")
+    journal = JobJournal.start(
+        files=[failed, pending], root=tmp_path, codec="h265", mode="convert",
+        encoder_profile={"codec": "h265", "crf": 18, "encoder_options": {"encoder": "cpu"}},
+        file_overrides={failed: {"processing_mode": "strip_only"}},
+    )
+    journal.finish_file(failed, status="error")
+    journal.finish_file(pending, status="ok", artifacts={"postprocess": [{"kind": "nfo", "status": "error"}]})
+    received = []
+    dialog = JobHistoryDialog(
+        root=tmp_path, requeue=lambda plan: received.append(plan) or {"added": 1},
+    )
+    qtbot.addWidget(dialog)
+    dialog.filter.setCurrentIndex(2)
+    assert dialog.model.rowCount() == 1
+    assert dialog.model.rows[0]["input_path"] == pending
+    assert not dialog.retry.isEnabled()
+    dialog.filter.setCurrentIndex(1)
+    assert dialog.model.rowCount() == 1
+    assert dialog.retry.isEnabled()
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
+    dialog.retry.click()
+    plan, = received
+    assert plan["files"] == [failed]
+    assert plan["file_overrides"][failed]["encoder_profile"]["crf"] == 18
+    assert plan["file_overrides"][failed]["processing_mode"] == "strip_only"
+
+
 def _read_move_journals(root):
     from dragontools.core.move_journal_storage import read_active_move_journals
 

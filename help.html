@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V9.9.8 – Hilfe</title>
+<title>Dragon Tools V10.0.0 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -105,7 +105,7 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V9.9.8</h1>
+<h1>🐉 Dragon Tools V10.0.0</h1>
 <p>Stand 01.12.2026. Die Hilfe beschreibt die Zeitsteuerung beim Verschieben, die automatische Audiospurauswahl, Medienanalyse, VMAF-Zielsuche und den Geräteprofil-Simulator.</p>
 <p>DragonTools unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
 <p style="text-align:center;color:#64748b;">
@@ -235,7 +235,7 @@ Jede erfolgreich verschobene Datei verschwindet sofort aus der Liste. Fehlgeschl
 </div>
 </div>
 <!-- QUEUE -->
-<a name="queue"></a><h2 id="queue"><span style="color:#64748b;font-size:.85em;margin-right:6px;">5.</span>🧠 Queue &amp; Live-Steuerung</h2>
+<a name="queue"></a><h2 id="queue"><span style="color:#64748b;font-size:.85em;margin-right:6px;">5.</span>🧠 Queue &amp; Live-Steuerung</h2><div class="panel"><h3>Auftragsverlauf</h3><p>Unter Datei → Auftragsverlauf kannst du fehlgeschlagene Aufträge und offene Nachbearbeitung filtern, das Protokoll lesen und die sichtbaren Zeilen exportieren. Fehlerhafte Konvertierungen ohne übernommene Ausgabe lassen sich mit den Dateivorgaben erneut einreihen. Bei Aufträgen ab Version 10.0.0 wird auch das gespeicherte Encoderprofil übernommen. Globale Regeln und die Entscheidung zum Überschreiben kommen aus den aktuellen Einstellungen. Den Auftrag startest du anschließend aus der Warteschlange.</p><p>Der Regel-/Profil-Simulator und der Batch-Preflight halten für den zuletzt geprüften Stapel bis zu 1.024 gültige Medienanalysen bereit.</p></div>
 <div class="panel"><h3>Laufsteuerung und Übergabe</h3><p>Der Start-Lock bleibt beim Übergang von Konvertierung zu Verschieben aktiv; auch Move-Only besitzt einen Doppelstartschutz. Aktive Ergebnis- und Recovery-Zustände bleiben beim Bearbeiten der Queue erhalten. Fehlgeschlagene Workerstarts lösen reservierte Zustände kontrolliert auf. Logging- und Benachrichtigungsfehler dürfen ein verifiziertes Medienergebnis nicht in einen falschen Abschlusszustand versetzen. Pause steuert auch den aktiven Move-Worker.</p></div>
 <div class="panel"><h3>Watch Folder und parallele Queue</h3><p>Watch-Intake und Live-Queue ordnen Dateien und Profile eindeutig zu und verhindern Doppelstarts. Bereits manuell eingereihte Dateien werden nicht nachträglich als Watch-Aufträge übernommen. Geänderte Worker-Limits starten nur zulässige wartende Jobs; bei Pause und Abbruch kommen keine neuen hinzu. Journale und Wiederaufnahme behalten den richtigen Auftrag und den tatsächlichen Bearbeitungszustand. Bei mehreren aktiven Workern öffnet ein Rechtsklick auf die laufende Videodatei „Worker pausieren“ beziehungsweise „Worker fortsetzen“. Nur der zugehörige Worker wird angehalten; andere Worker laufen weiter. Die pausierte Datei belegt ihren Worker-Platz weiter. Eine globale Pause hat Vorrang, und alte Menüaktionen können keinen neuen Auftrag steuern.</p></div>
 <div class="panel"><h3>Auftragsbesitz und Abschluss der Nachbearbeitung</h3><p>Die asynchrone Nachbearbeitung gilt erst als abgeschlossen, wenn auch ihre registrierten terminalen Rückmeldungen abgearbeitet sind. Gleichzeitig Wartende sehen denselben Abschluss beziehungsweise Fehler. Defaults und Dateioptionen werden vor externen Erkennungen tief aufgenommen. Metadatenanwendung, Geometrieplanung und Move-Ergebnis besitzen klare gemeinsame Grenzen; die dokumentierten Architekturgrenzen wurden nicht zur Umgehung von Prüfungen erhöht.</p></div>
@@ -1261,7 +1261,7 @@ Der Pfad wird beim ersten Aufruf automatisch gesucht oder manuell gewählt und g
 </div>
 </div>
 <!-- TROUBLESHOOTING -->
-<a name="toolsupdate"></a><h2 id="toolsupdate"><span style="color:#64748b;font-size:.85em;margin-right:6px;">27.</span>🔄 Tools &amp; Updates</h2>
+<a name="toolsupdate"></a><h2 id="toolsupdate"><span style="color:#64748b;font-size:.85em;margin-right:6px;">27.</span>🔄 Tools &amp; Updates</h2><div class="panel"><h3>DragonTools aktualisieren</h3><p>Unter Hilfe → Nach Updates suchen fragt DragonTools die neueste stabile GitHub-Freigabe ab. Die Meldung erscheint bei einem vollständig hochgeladenen Windows-ZIP und seiner SHA-256-Datei. Öffne die Downloadseite und entpacke das neue Paket vollständig in einen eigenen Ordner.</p></div>
 <div class="panel">
 <div class="callout ok"><strong>Werkzeugpfade ohne Schließen testen:</strong> Ein neu eingetragener Pfad kann direkt mit <strong>✅ Eingaben prüfen</strong> kontrolliert werden. Die Prüfung verwendet den aktuellen Feldinhalt, schreibt ihn aber erst mit dem normalen Speichern dauerhaft in die Einstellungen. Für <code>faster-whisper</code> gibt es keinen künstlichen <code>whisper.exe</code>-Pfad: geprüft werden Python/CTranslate2-Runtime und optional der lokale Modellordner.</div><p>Dragon Tools steuert den Ablauf, greift für die eigentliche Medienarbeit aber auf spezialisierte Werkzeuge wie FFmpeg/ffprobe, MediaInfo, MKVToolNix, dovi_tool, hdr10plus_tool und MP4Box zurück. Diese Tools kannst du unabhängig von Dragon Tools aktualisieren, solange ihre Kommandozeilen-Schnittstellen kompatibel bleiben.</p>
 <div class="callout">
@@ -1713,7 +1713,7 @@ WHERE upper(ni.severity) = 'ERROR';</code></pre>
 <div class="panel">
 <p>TMDB und TheTVDB können getrennt oder gemeinsam verwendet werden. Bei <strong>Beide</strong> ist die Provider-Präferenz nur ein Tie-Breaker bei gleicher Match-Qualität; sie blendet den zweiten Provider nicht aus.</p>
 <table class="table" style="border-collapse:collapse;">
-<tr><th>Bereich</th><th>Verhalten in V9.9.8</th></tr>
+<tr><th>Bereich</th><th>Verhalten in V10.0.0</th></tr>
 <tr><td>Nur ein Provider</td><td>Bis zu 6 gültige Kandidaten.</td></tr>
 <tr><td>TMDB + TheTVDB</td><td>Bis zu 6 Kandidaten je Provider, also maximal 12.</td></tr>
 <tr><td>Serienkandidaten</td><td>Mehrere echte Serienresultate werden geprüft. Existiert SxxExx beim Provider, wird der Episodentreffer verwendet. Ist die Episode noch nicht angelegt, kann ein eindeutiger Serientreffer mit <code>Folge XX</code> als abgesenktem Fallback weiterverwendet werden.</td></tr>
@@ -1979,7 +1979,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle V9-Historie einschließlich Version 9.9.8 und die getrennten Historien der älteren Entwicklungsstände. Der V9-Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
+<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.0 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -2168,7 +2168,7 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
 <div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
 <div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V9.9.8</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.0</span></div>
 </div>
 </body>
 </html>

@@ -58,6 +58,7 @@ class JobJournal:
         mode: str,
         log_file: str | None = None,
         encoder: str | None = None,
+        encoder_profile: dict | None = None,
         file_overrides: dict[str, dict] | None = None,
         root: str | Path | None = None,
         on_write_error: Callable[[str], None] | None = None,
@@ -112,6 +113,8 @@ class JobJournal:
                 for path in unique_files
             },
         }
+        if encoder_profile is not None:
+            journal.data["encoder_profile"] = deepcopy(encoder_profile)
         journal._write()
         return journal
 

@@ -76,6 +76,34 @@ def test_preliminary_callback_cannot_change_final_probe_data(source):
     assert details.media_info.primary_video.width == 128
 
 
+def test_preflight_batch_probes_survive_same_order_conversion_and_source_change(source):
+    from dragontools.core.batch_preflight import build_batch_preflight_rows
+    from dragontools.worker.media_analysis_service import MediaAnalysisService
+
+    _, tools, state, first, _ = source
+    paths = []
+    for index in range(100):
+        path = first.with_name(f"batch-{index}.mkv")
+        path.write_bytes(b"media")
+        paths.append(str(path))
+
+    def preview(path, **_):
+        media_analyzer.analyze_source_media(path, tools)
+        return {}
+
+    build_batch_preflight_rows(paths, preview_builder=preview)
+    worker = MediaAnalysisService(tools=tools, probe_duration_ms=lambda _: None, log=lambda *_: None)
+    assert len(state.calls) == 100
+    for path in paths:
+        worker.analyze(path)
+    assert len(state.calls) == 100
+
+    first_batch_file = first.with_name("batch-0.mkv")
+    first_batch_file.write_bytes(b"updated")
+    worker.analyze(str(first_batch_file))
+    assert len(state.calls) == 101
+
+
 def test_file_tool_and_probe_settings_changes_each_trigger_a_new_analysis(source):
     file_path, tools, state, path, ffprobe = source
     analyze = media_analyzer.analyze_source_media
