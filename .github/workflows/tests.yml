@@ -134,7 +134,7 @@ jobs:
             --collect-data ctranslate2 `
             --copy-metadata faster-whisper `
             --copy-metadata ctranslate2 `
-            --add-data "dragontools/config;dragontools/config" `
+            --add-data "$PWD/dragontools/config;dragontools/config" `
             DragonToolsV9.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m dragontools.core.release_qt_icu "$PWD/dist-smoke/DragonToolsSmoke/Daten"
