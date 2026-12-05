@@ -53,6 +53,7 @@ def bootstrap_converter_thread(worker, files, config, *, shared_logger=None) -> 
         settings=worker.settings,
         log_file_path=config.log_file_path,
         gui_callback=worker.log_line.emit,
+        job_name="Konvertierung",
     )
     worker.log_file_path = str(worker._logger.log_file) if worker._logger.log_file else None
     worker._verbose_logger = create_verbose_logger(settings=worker.settings)

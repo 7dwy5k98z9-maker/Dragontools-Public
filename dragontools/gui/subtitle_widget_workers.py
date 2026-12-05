@@ -13,6 +13,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from ..core.exclusive_text import write_exclusive_text
 from ..core.lang_codes import lang_iso_tag
 from ..core.tool_paths import ToolPaths
+from ..core.transaction_identity import move_path_receipt
 from ..rules.subtitle_ass_style import render_ass_style, should_style_srt
 from ..worker.subtitle_export_models import safe_lang_tag, sidecar_filename
 from ..worker.subtitle_sidecar_targets import add_default_sidecar_flag
@@ -185,7 +186,7 @@ class _ExtractWorker(_SubWorker):
 class _InjectWorker(_SubWorker):
     def __init__(self, video_files: list[str], sub_file: str,
                  language: str, forced: bool, tools: ToolPaths, title: str = "Deutsch",
-                 *, subtitle_rules: dict | None = None):
+                 *, subtitle_rules: dict | None = None, replace_original: bool = False):
         super().__init__()
         self.video_files = video_files
         self.title       = title
@@ -193,10 +194,16 @@ class _InjectWorker(_SubWorker):
         self.language    = language
         self.forced      = forced
         self.subtitle_rules = subtitle_rules or {}
+        self.replace_original = replace_original
         self.tools       = tools
 
     def _output_path(self, video_path: str, *, force_mkv: bool = False) -> str:
         p = Path(video_path)
+        if self.replace_original:
+            if p.suffix.lower() not in {".mkv", ".mp4", ".m4v", ".mov"} or (force_mkv and p.suffix.lower() != ".mkv"):
+                raise ValueError("Für »Original nach Prüfung ersetzen« muss die Spur in den vorhandenen Container passen. "
+                                 "Für eine MKV-Ausgabe steht »Separate Datei mit _sub« zur Verfügung.")
+            return str(p)
         if force_mkv:
             candidate = p.with_name(p.stem + "_sub.mkv")
         elif p.suffix.lower() in {".mkv", ".mp4", ".m4v", ".mov"}:
@@ -218,11 +225,11 @@ class _InjectWorker(_SubWorker):
 
     def _inject(self, path, sub_file, subtitle_codec, forced, default):
         video_suffix = Path(path).suffix.lower()
+        replacement = {"source_receipt": move_path_receipt(path)} if self.replace_original else {}
         ok = False
 
-        # MP4/MOV können nicht alle Untertitelcodecs darstellen. Text wird
-        # wie bisher als mov_text eingefügt; Bitmap/binäre/ unbekannte Subs
-        # wechseln automatisch auf MKV statt die Spur zu verwerfen.
+        # MP4/MOV uses mov_text. The separate-output mode can remux into MKV
+        # for incompatible tracks, while replacement requires the original container.
         if video_suffix in {".mp4", ".m4v", ".mov"} and subtitle_codec_is_text(subtitle_codec):
             out = self._output_path(path)
             ok = inject_with_ffmpeg(
@@ -236,8 +243,9 @@ class _InjectWorker(_SubWorker):
                 default=default,
                 ffprobe=self.tools.ffprobe,
                 title=self.title,
+                **replacement,
             )
-            if not ok:
+            if not ok and not self.replace_original:
                 self.log.emit(
                     "  ↪️ MP4/MOV-Mux nicht möglich; versuche verlustfrei als MKV."
                 )
@@ -268,6 +276,7 @@ class _InjectWorker(_SubWorker):
                 ffprobe=self.tools.ffprobe,
                 title=self.title,
                 worker=self,
+                **replacement,
             )
             if not ok:
                 ok = inject_with_ffmpeg(
@@ -279,6 +288,7 @@ class _InjectWorker(_SubWorker):
                     default=default,
                     ffprobe=self.tools.ffprobe,
                     title=self.title,
+                    **replacement,
                 )
         return ok
 

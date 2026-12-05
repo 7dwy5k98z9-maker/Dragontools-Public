@@ -255,7 +255,7 @@ class VideoAnalysisSection(SettingsSection):
         ), next_sdr_hdr_row, 2)
         vl.addWidget(sdr_hdr_grp)
 
-        hdrgen_grp = QGroupBox("Dragon HDR10+ Generator")
+        hdrgen_grp = QGroupBox("Dragon HDR10+ Generator und Dolby Vision 8.1")
         d._section_widgets["hdr10plus_generator"] = hdrgen_grp
         hgg = QGridLayout(hdrgen_grp)
         d.hdr10plus_generator_enabled_cb = QCheckBox("HDR10+-Erzeugung für geeignete HDR-Ausgaben erlauben")
@@ -269,7 +269,42 @@ class VideoAnalysisSection(SettingsSection):
         hint = QLabel("Direkt erreichbar über Einstellungen → ✨ Dragon HDR10+ Generator. "
                      "Der ausführbare Generatorpfad wird unter Einstellungen → Werkzeugpfade definiert.")
         hint.setWordWrap(True)
-        hgg.addWidget(hint, 1, 0, 1, 3)
+        d.dv81_generator_cb = QCheckBox("Dolby Vision 8.1 für HEVC-Ausgaben erzeugen")
+        hgg.addWidget(d.dv81_generator_cb, 1, 0, 1, 2)
+        hgg.addWidget(InfoButton(
+            "Verwendet vorhandene HDR10+-Metadaten oder analysiert das fertige PQ-Video. "
+            "Bei aktivierter HDR10+-Erzeugung können beide Formate dieselbe Analyse nutzen. "
+            "Dolby Vision 8.1 wird nur bei aktiviertem Haken erzeugt."
+        ), 1, 2)
+        d.hdr10plus_analysis_combo = QComboBox()
+        d.hdr10plus_analysis_combo.addItem("Standard (256 Pixel)", 256)
+        d.hdr10plus_analysis_combo.addItem("Fein (512 Pixel)", 512)
+        hgg.addWidget(QLabel("Auflösung der Bildanalyse"), 2, 0)
+        hgg.addWidget(d.hdr10plus_analysis_combo, 2, 1)
+        hgg.addWidget(InfoButton(
+            "512 Pixel Analysebreite erfasst kleinere helle Bildbereiche. "
+            "Die Analyse benötigt mehr Rechenzeit. Die Auflösung des Ausgabevideos bleibt wie eingestellt."
+        ), 2, 2)
+        d.hdr10plus_profile_combo = QComboBox()
+        d.hdr10plus_profile_combo.addItem("Profil A · Szenenstatistik", "A")
+        d.hdr10plus_profile_combo.addItem("Profil B · Szenenstatistik und Tonwertkurve", "B")
+        d.hdr10plus_target_nits_spin = QSpinBox()
+        d.hdr10plus_target_nits_spin.setRange(1, 10000)
+        d.hdr10plus_target_nits_spin.setSingleStep(50)
+        d.hdr10plus_target_nits_spin.setSuffix(" Nits")
+        d.hdr10plus_target_nits_spin.setEnabled(False)
+        d.hdr10plus_profile_combo.currentIndexChanged.connect(
+            lambda _index: d.hdr10plus_target_nits_spin.setEnabled(d.hdr10plus_profile_combo.currentData() == "B")
+        )
+        hgg.addWidget(QLabel("Profil für neue HDR10+-Metadaten"), 3, 0)
+        hgg.addWidget(d.hdr10plus_profile_combo, 3, 1)
+        hgg.addWidget(QLabel("Referenzhelligkeit für Profil B"), 4, 0)
+        hgg.addWidget(d.hdr10plus_target_nits_spin, 4, 1)
+        hgg.addWidget(InfoButton(
+            "Profil B berechnet eine Tonwertkurve pro Szene für diese Referenzhelligkeit. "
+            "Der Standardwert ist 400 Nits."
+        ), 4, 2)
+        hgg.addWidget(hint, 5, 0, 1, 3)
         vl.addWidget(hdrgen_grp)
 
     def _build_comfyui_fields(self, grid: QGridLayout) -> int:
@@ -365,6 +400,14 @@ class VideoAnalysisSection(SettingsSection):
             cfg.DEFAULT_HDR10PLUS_GENERATOR_ENABLED,
             type=bool,
         )))
+        d.dv81_generator_cb.setChecked(s.value(cfg.SET_KEY_DV81_GENERATOR_ENABLED, False, type=bool))
+        idx = d.hdr10plus_analysis_combo.findData(s.value(cfg.SET_KEY_HDR10PLUS_ANALYSIS_WIDTH, 256, type=int))
+        d.hdr10plus_analysis_combo.setCurrentIndex(max(0, idx))
+        profile = cfg.settings_text(s, cfg.SET_KEY_HDR10PLUS_PROFILE, "A", allowed=("A", "B", "a", "b"))
+        d.hdr10plus_profile_combo.setCurrentIndex(d.hdr10plus_profile_combo.findData(profile.upper()))
+        d.hdr10plus_target_nits_spin.setValue(s.value(
+            cfg.SET_KEY_HDR10PLUS_TARGET_NITS, cfg.DEFAULT_HDR10PLUS_TARGET_NITS, type=int,
+        ))
 
     def save(self) -> bool:
         d, s = self.dialog, self.settings
@@ -411,6 +454,10 @@ class VideoAnalysisSection(SettingsSection):
             s.setValue(cfg.SET_KEY_COMFYUI_WORKFLOW_PATH, d.comfyui_workflow_path_edit.text().strip())
         if self.is_visible("hdr10plus_generator"):
             s.setValue(cfg.SET_KEY_HDR10PLUS_GENERATOR_ENABLED, d.hdr10plus_generator_enabled_cb.isChecked())
+            s.setValue(cfg.SET_KEY_DV81_GENERATOR_ENABLED, d.dv81_generator_cb.isChecked())
+            s.setValue(cfg.SET_KEY_HDR10PLUS_ANALYSIS_WIDTH, d.hdr10plus_analysis_combo.currentData())
+            s.setValue(cfg.SET_KEY_HDR10PLUS_PROFILE, d.hdr10plus_profile_combo.currentData())
+            s.setValue(cfg.SET_KEY_HDR10PLUS_TARGET_NITS, d.hdr10plus_target_nits_spin.value())
         return True
 
     def sync_autocrop_mode(self) -> None:

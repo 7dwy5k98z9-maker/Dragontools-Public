@@ -101,17 +101,21 @@ class ConvertWidgetQueueOverrideActionsMixin:
             self._log(f"Encoder-Profil für Datei entfernt: {Path(path).name}", "info")
 
     def _toggle_strip_only(self, paths: str | tuple[str, ...] | list[str]) -> None:
-        if not self._guard_queue_edit_allowed("Strip-Only-Override aendern"):
+        self._toggle_processing_mode(paths, "strip_only", "Strip-Only")
+
+    def _toggle_move_only(self, paths: str | tuple[str, ...] | list[str]) -> None:
+        self._toggle_processing_mode(paths, "move_only", "Nur verschieben")
+
+    def _toggle_processing_mode(self, paths, mode: str, label: str) -> None:
+        if not self._guard_queue_edit_allowed(f"{label} ändern"):
             return
         raw_paths = [paths] if isinstance(paths, str) else list(paths or ())
         selected = list(dict.fromkeys(str(path) for path in raw_paths if path))
         if not selected:
             return
 
-        # Gemischte Auswahl -> alles aktivieren. Nur wenn bereits alle markierten
-        # Dateien Strip-Only sind, schaltet die Aktion die gesamte Auswahl aus.
         all_enabled = all(
-            normalize_override_dict(self._state.file_overrides.get(path, {})).get("processing_mode") == "strip_only"
+            normalize_override_dict(self._state.file_overrides.get(path, {})).get("processing_mode") == mode
             for path in selected
         )
         enable = not all_enabled
@@ -120,8 +124,9 @@ class ConvertWidgetQueueOverrideActionsMixin:
 
         for path in selected:
             ov = deepcopy(self._state.file_overrides.get(path) or {})
+            ov.pop("strip_only", None)
             if enable:
-                ov["processing_mode"] = "strip_only"
+                ov["processing_mode"] = mode
             else:
                 ov.pop("processing_mode", None)
 
@@ -134,7 +139,6 @@ class ConvertWidgetQueueOverrideActionsMixin:
             if hasattr(self._controller, "persist_file_override"):
                 self._controller.persist_file_override(path, ov)
             getattr(self._state, "preflight_rows_by_path", {}).pop(path, None)
-            getattr(self._state, "preflight_rows_by_path", {}).pop(path, None)
             self.update_queue_label(path)
             applied.append(path)
 
@@ -144,7 +148,7 @@ class ConvertWidgetQueueOverrideActionsMixin:
                 detail = Path(applied[0]).name
             else:
                 detail = f"{len(applied)} markierte Dateien"
-            self._log(f"Strip-Only {state_text}: {detail}", "info")
+            self._log(f"{label} {state_text}: {detail}", "info")
 
         if rejected:
             preview = "\n".join(f"• {Path(path).name}" for path in rejected[:8])
@@ -152,7 +156,7 @@ class ConvertWidgetQueueOverrideActionsMixin:
             QMessageBox.warning(
                 self,
                 "Override teilweise abgelehnt",
-                "Strip-Only kann nur für noch nicht gestartete Dateien gesetzt werden.\n\n"
+                f"„{label}“ kann nur für noch nicht gestartete Dateien geändert werden.\n\n"
                 f"Nicht geändert:\n{preview}{more}",
             )
 

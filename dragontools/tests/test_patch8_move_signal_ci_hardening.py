@@ -213,7 +213,7 @@ def test_build_validator_requires_defusedxml_in_build_script(tmp_path):
         "-r requirements-runtime.txt\n-r requirements-optional.txt\nPyInstaller>=6\npyinstaller-hooks-contrib>=2025\n",
         encoding="utf-8",
     )
-    (tmp_path / "build_v9.bat").write_text(
+    (tmp_path / "build.bat").write_text(
         "python -c \"import PyInstaller, PyQt6, cryptography\"\n", encoding="utf-8"
     )
 

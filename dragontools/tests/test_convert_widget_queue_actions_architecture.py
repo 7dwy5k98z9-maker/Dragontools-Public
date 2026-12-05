@@ -64,7 +64,7 @@ def test_queue_action_collaborators_are_bounded_and_single_owner():
             assert method.name not in owners, f"{method.name} duplicated in {filename} and {owners[method.name]}"
             owners[method.name] = filename
 
-    assert len(owners) == 57
+    assert len(owners) == 59
 
 
 def test_queue_action_mixins_keep_unique_aggregation_surface():
@@ -109,6 +109,8 @@ def test_queue_action_mixins_keep_unique_aggregation_surface():
         "_encoder_profile_choices",
         "_assign_encoder_profile",
         "_toggle_strip_only",
+        "_toggle_move_only",
+        "_toggle_processing_mode",
         "_toggle_imax",
         "_edit_override",
         "update_queue_label",

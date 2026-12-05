@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from functools import partial
+
+from .converter_optional_runtime import configure_optional_file_runtime
 from .dv_workflow_pipeline_adapter import DVPipelineExecutorAdapter
+from .dv81_generation_service import HDRMetadataRemuxService
 from .styled_subtitles import StyledSubtitleService
 from .workflow_models import WorkflowConfig
 from .workflow_output_commit import WorkflowOutputCommitCoordinator
@@ -35,6 +39,7 @@ def build_workflow_services(
         subtitle_rules=dict(job.subtitle_rules or {}),
         corrupt_source_rpu_fallback=bool(corrupt_source_rpu_fallback),
     )
+    worker = getattr(services.postprocess, "worker", None)
     planning = WorkflowPlanningService(
         config=config,
         runtime_state=runtime_state,
@@ -46,6 +51,7 @@ def build_workflow_services(
         quality_target=services.quality_target,
         audio_language_recovery=audio_language_recovery,
         audio_rate_probe=audio_rate_probe,
+        configure_file_runtime=partial(configure_optional_file_runtime, worker, services.tools) if worker else None,
     )
     pipeline_executor = WorkflowPipelineExecutor(
         standard_pipeline=services.standard_pipeline,
@@ -87,6 +93,9 @@ def build_workflow_services(
         result_service=services.result,
         abort_check=abort_check,
         styled_subtitles=StyledSubtitleService(
-            tools=services.tools, rules=config.subtitle_rules, worker=getattr(services.postprocess, "worker", None),
+            tools=services.tools, rules=config.subtitle_rules, worker=worker,
+        ),
+        generated_dv=HDRMetadataRemuxService(
+            tools=services.tools, logger=logger, worker=worker,
         ),
     )

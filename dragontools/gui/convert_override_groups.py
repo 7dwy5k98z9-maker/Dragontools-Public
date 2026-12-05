@@ -19,13 +19,15 @@ class ConvertOverrideGroupBuilderMixin:
         processing_combo = QComboBox()
         processing_combo.addItem("Global / normaler Lauf", "auto")
         processing_combo.addItem("Nur remuxen (Strip-Only)", "strip_only")
-        processing_combo.setCurrentIndex(1 if processing_mode_value == "strip_only" else 0)
+        processing_combo.addItem("🚚 Nur verschieben", "move_only")
+        processing_combo.setCurrentIndex(processing_combo.findData(processing_mode_value))
         pl.addWidget(processing_combo, 0, 1)
         pl.addWidget(
             InfoButton(
                 "Global / normaler Lauf = die normalen Einstellungen des Starts gelten.\n"
                 "Nur remuxen = diese Datei nutzt den bestehenden Strip-Only-Modus: "
-                "Video wird kopiert, Audio und Untertitel folgen den Strip-Only-Regeln."
+                "Video wird kopiert, Audio und Untertitel folgen den Strip-Only-Regeln.\n"
+                "Nur verschieben = die Originaldatei wird ohne Konvertierung zum Verschieben bereitgestellt."
             ),
             0,
             2,

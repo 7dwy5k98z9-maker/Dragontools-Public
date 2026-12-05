@@ -126,6 +126,77 @@ def test_move_all_waits_for_conversion_and_uses_output_paths(run):
     run.regular.assert_called_once_with(["encoded.mkv"], worker)
 
 
+@pytest.mark.parametrize("timing", [MoveTiming.EACH, MoveTiming.ALL, MoveTiming.AT_TIME])
+def test_move_only_uses_original_and_companions_without_running_conversion(run, qtbot, tmp_path, monkeypatch, timing):
+    from dragontools.worker import converter_run_loop
+    from dragontools.worker.converter_config import ConverterConfig
+    from dragontools.worker.converter_thread import ConverterThread
+
+    path = tmp_path / "source.mkv"
+    path.write_bytes(b"untouched media")
+    subtitle = path.with_suffix(".de.srt")
+    subtitle.write_text("subtitle", encoding="utf-8")
+    source = str(path)
+    overrides = {source: {"processing_mode": "move_only"}}
+    run.state.file_overrides.update(overrides)
+    worker = ConverterThread([source], ConverterConfig("h265", 22, "medium", "original", True,
+                             strip_only=True, file_overrides=overrides))
+    monkeypatch.setattr(worker._runtime_builder, "initialize", Mock())
+    conversion = Mock(side_effect=AssertionError("conversion must not run"))
+    monkeypatch.setattr(worker._file_executor, "execute", conversion)
+    monkeypatch.setattr(converter_run_loop, "quick_video_resolution",
+                        Mock(side_effect=AssertionError("no per-file FFprobe")))
+    with qtbot.waitSignal(worker.file_result, timeout=5000) as completed:
+        worker.start()
+    assert worker.wait(5000)
+    assert completed.args == [source, source, "✅"]
+    conversion.assert_not_called()
+    assert path.read_bytes() == b"untouched media"
+    assert worker._sidecar_outputs[source] == [str(subtitle)]
+
+    _choose(run, timing)
+    # The GUI still owns the artifact snapshot while the other workers are active.
+    run.state.thread._sidecar_outputs = worker._sidecar_outputs
+    if timing is MoveTiming.AT_TIME:
+        run.service._move_schedule.deadline = datetime.now() + timedelta(hours=1)
+    run.service.on_file_result(*completed.args)
+    assert run.state.fertig == {source}
+    assert run.state.sidecar_outputs_by_video[source] == [str(subtitle)]
+    if timing is MoveTiming.EACH:
+        run.partial.assert_called_once_with([source])
+    else:
+        run.partial.assert_not_called()
+        if timing is MoveTiming.ALL:
+            conversion_thread = run.state.thread
+            run.service.on_finished()
+            run.regular.assert_called_once_with([source], conversion_thread)
+        else:
+            run.service._move_schedule.deadline = datetime.now() - timedelta(seconds=1)
+            run.service.on_move_schedule_tick()
+            run.partial.assert_called_once_with([source])
+
+
+def test_move_only_without_automatic_move_remains_ready_for_manual_move(run, tmp_path):
+    from dragontools.gui.conversion_run_finalizer import ConversionRunFinalizerMixin
+
+    run.ui.shut_cb = QCheckBox(run.owner)
+    run.owner.move_cb.setChecked(False)
+    run.service.begin_move_schedule()
+    source = str(tmp_path / "move-only.mkv")
+    run.ui.file_list.add_path(source)
+    run.state.file_overrides[source] = {"processing_mode": "move_only"}
+    run.service.finalize_run = ConversionRunFinalizerMixin.finalize_run.__get__(run.service)
+    run.service._show_run_summary_dialog = Mock(return_value=[])
+    run.service.on_file_result(source, source, "✅")
+    run.service.on_finished()
+
+    assert run.state.fertig == {source}
+    assert run.ui.file_list.get_paths() == [source]
+    run.partial.assert_not_called()
+    run.regular.assert_not_called()
+    run.service._clear.assert_not_called()
+
+
 def test_each_file_waits_for_pending_postprocessing_and_serializes_moves(run):
     from dragontools.core.result_status import POSTPROCESS_PENDING_STATUS
 

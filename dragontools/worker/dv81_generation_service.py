@@ -1,0 +1,427 @@
+"""Generate dynamic HDR metadata and verify its stream-copy remux."""
+
+import json
+import os
+import re
+from dataclasses import dataclass, replace
+from decimal import Decimal, InvalidOperation
+from filecmp import cmp
+from fractions import Fraction
+from math import isfinite
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ..core.lang_codes import canonical_lang
+from ..core.move_transaction import publish_staged_no_replace
+from ..core.transaction_identity import move_path_receipt, receipt_matches
+from ..core.windows_file_retry import retry_windows_file_operation
+from .dv_rpu_service import DVRpuService
+from .hdr_metadata_file_ownership import metadata_output_conflicts_with_sources
+from .hdr10plus_bitstream_service import HDR10PlusBitstreamService
+from .hdr10plus_generator_client import HDR10PlusGeneratorClient, generator_executable_available, hdr10plus_analysis_options
+from .log_dispatch import dispatch_log
+from .mp4_default_flags import finalize_mp4_defaults, mp4_chapter_track_ids
+from .tool_runner import run_tool
+from .verification_control import require_running
+
+
+def _main_video(inventory):
+    streams = [
+        row for row in inventory["streams"]
+        if row["codec_type"] == "video" and not row.get("disposition", {}).get("attached_pic")
+    ]
+    if len(streams) != 1:
+        raise ValueError("Die HDR-Metadaten-Erzeugung benötigt genau eine Videospur.")
+    return streams[0]
+
+
+def _video_format(video):
+    return tuple(video.get(key) for key in (
+        "codec_name", "pix_fmt", "color_transfer", "color_primaries", "color_space",
+        "color_range", "width", "height", "sample_aspect_ratio",
+    ))
+
+
+def _track_metadata(row):
+    tags = row.get("tags", {})
+    return (
+        row["codec_type"], row.get("codec_name"), row.get("channels"),
+        tuple(sorted(row.get("disposition", {}).items())),
+        canonical_lang(tags.get("language")) or "und",
+        tuple(tags.get(key, "") for key in ("title", "handler_name", "filename", "mimetype")),
+    )
+
+
+def _level6(side_data):
+    mastering = next((row for row in side_data if row["side_data_type"] == "Mastering display metadata"), {})
+    light = next((row for row in side_data if row["side_data_type"] == "Content light level metadata"), {})
+    maximum = round(Fraction(mastering.get("max_luminance", "1000")))
+    minimum = round(10000 * Fraction(mastering.get("min_luminance", "1/10000")))
+    return dict(
+        max_display_mastering_luminance=min(10000, max(1, maximum)),
+        min_display_mastering_luminance=min(65535, max(0, minimum)),
+        max_content_light_level=int(light.get("max_content", 0)),
+        max_frame_average_light_level=int(light.get("max_average", 0)),
+    )
+
+
+def _dolby_vision_config(video):
+    return next((row for row in video.get("side_data_list", [])
+                 if row.get("side_data_type") == "DOVI configuration record"), {})
+
+
+def _validate_remux_paths(source, output, *, hdr10plus, dv81, replace_original):
+    if not (hdr10plus or dv81):
+        raise ValueError("HDR10+ oder Dolby Vision 8.1 auswählen.")
+    if source.suffix.casefold() not in {".mkv", ".mp4"} or output.suffix.casefold() != source.suffix.casefold():
+        raise ValueError("Unterstützt werden HEVC-HDR-Dateien in MKV oder MP4 mit gleichem Ausgabecontainer.")
+    if replace_original:
+        if output.absolute() != source.absolute():
+            raise ValueError("Beim Ersetzen muss der Zielpfad dem Original entsprechen.")
+    elif metadata_output_conflicts_with_sources(output, source) or output.exists() or output.is_symlink():
+        raise FileExistsError(f"Ausgabe bereits belegt: {output}")
+
+
+def _source_hdr_metadata(video, frames, known_hdr10plus):
+    dovi = _dolby_vision_config(video)
+    has_dv81 = dovi.get("dv_profile") == 8 and dovi.get("dv_bl_signal_compatibility_id") == 1
+    side_data = [*video.get("side_data_list", []),
+                 *(row for frame in frames for row in frame.get("side_data_list", []))]
+    has_hdrplus = known_hdr10plus or any("2094-40" in row.get("side_data_type", "") for row in side_data)
+    if (dovi or any("Dolby Vision" in row.get("side_data_type", "") for row in side_data)) and not has_dv81:
+        raise ValueError("Die Datei enthält Dolby Vision außerhalb des unterstützten Profils 8.1.")
+    return has_hdrplus, has_dv81, side_data
+
+
+def _media_duration(inventory):
+    try:
+        duration = float(inventory.get("format", {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        return None
+    return duration if duration > 0 and isfinite(duration) else None
+
+
+def _verify_preserved_inventory(source, output, *, expect_dv):
+    before, after = _main_video(source), _main_video(output)
+    if _video_format(before) != _video_format(after):
+        raise ValueError("Metadaten-Remux hat das Videoformat verändert.")
+    if _track_metadata(before) != _track_metadata(after):
+        raise ValueError("Metadaten-Remux hat die Angaben der Videospur verändert.")
+    before_tracks = [_track_metadata(row) for row in source["streams"] if row is not before]
+    after_tracks = [_track_metadata(row) for row in output["streams"] if row is not after]
+    if before_tracks != after_tracks:
+        raise ValueError("Metadaten-Remux hat Begleitspuren verändert.")
+    chapter_keys = ("start_time", "end_time", "tags")
+    if (
+        [tuple(row.get(key) for key in chapter_keys) for row in source.get("chapters", [])]
+        != [tuple(row.get(key) for key in chapter_keys) for row in output.get("chapters", [])]
+    ):
+        raise ValueError("Metadaten-Remux hat Kapitel verändert.")
+    dovi = _dolby_vision_config(after)
+    if expect_dv:
+        if dovi.get("dv_profile") != 8 or dovi.get("dv_bl_signal_compatibility_id") != 1:
+            raise ValueError("Container meldet kein Dolby Vision 8.1.")
+    elif dovi:
+        raise ValueError("Der Container meldet unerwartete Dolby-Vision-Metadaten.")
+    return after
+
+
+@dataclass(frozen=True, slots=True)
+class HDRMetadataRemuxResult:
+    output: Path | None
+    has_hdr10plus: bool
+    has_dv81: bool
+    duration_s: float | None = None
+
+
+def hdr_metadata_output_path(source, *, hdr10plus, dv81):
+    source = Path(source)
+    tag = "_".join(label for enabled, label in ((hdr10plus, "hdr10plus"), (dv81, "dv81")) if enabled)
+    return source.with_stem(f"{source.stem}_{tag}")
+
+
+class HDRMetadataRemuxService:
+    def __init__(self, *, tools, logger, worker=None):
+        self.tools = tools
+        self.worker = worker
+        self.logger = logger
+        self.hdr = HDR10PlusBitstreamService(hdr10plus_tool_path=tools.hdr10plus_tool, log=self._log)
+        self.rpu = DVRpuService(dovi_tool_path=tools.dovi_tool, log=self._log)
+
+    def preflight(self, ctx):
+        copies_hdrplus = getattr(ctx.analysis, "has_hdrplus", False) and (
+            ctx.strip_only or (ctx.pipeline == "hdrplus" and ctx.effective_preserve_hdrplus)
+        )
+        required = [(self.tools.dovi_tool, "dovi_tool"), (self.tools.mkvmerge, "mkvmerge")]
+        if copies_hdrplus or ctx.dv81_add_hdr10plus:
+            required.append((self.tools.hdr10plus_tool, "hdr10plus_tool"))
+        if not copies_hdrplus:
+            required.append((self.tools.hdr10plus_generator, "Dragon HDR10+ Generator"))
+        missing = [name for path, name in required if not generator_executable_available(path)]
+        if missing:
+            raise RuntimeError(f"Dolby Vision 8.1 benötigt folgende Werkzeuge: {', '.join(missing)}.")
+
+    def apply(self, ctx):
+        output = Path(ctx.output_path)
+        result = self.remux(
+            output, output, hdr10plus=ctx.dv81_add_hdr10plus, dv81=True,
+            encoder_options=ctx.effective_encoder_options, replace_original=True,
+            known_hdr10plus=ctx.pipeline_verified_hdr10plus or (
+                ctx.strip_only and getattr(ctx.analysis, "has_hdrplus", False)
+            ),
+            expected_contract=ctx.expected_media_contract,
+        )
+        ctx.pipeline_verified_dolby_vision = result.has_dv81
+        ctx.pipeline_verified_hdr10plus = result.has_hdr10plus
+        ctx.pipeline_final_rpu_checked = result.output is not None
+        ctx.pipeline_final_rpu_present = result.has_dv81
+        ctx.pipeline_final_rpu_matches_injected = result.has_dv81 if result.output is not None else None
+        if ctx.expected_media_contract is not None:
+            ctx.expected_media_contract = replace(
+                ctx.expected_media_contract, require_hdr=True, require_dolby_vision=True,
+                expected_dolby_vision_profile=8, min_video_bit_depth=10,
+                require_hdr10plus=ctx.expected_media_contract.require_hdr10plus or result.has_hdr10plus,
+            )
+
+    def remux(
+        self, input_path, output_path, *, hdr10plus, dv81, encoder_options=None,
+        replace_original=False, known_hdr10plus=False, expected_contract=None,
+    ) -> HDRMetadataRemuxResult:
+        require_running(worker=self.worker)
+        input_path, output = Path(input_path), Path(output_path)
+        _validate_remux_paths(input_path, output, hdr10plus=hdr10plus, dv81=dv81, replace_original=replace_original)
+
+        receipt = move_path_receipt(input_path)
+        if receipt["kind"] != "file":
+            raise ValueError("Als Quelle ist eine reguläre Videodatei erforderlich.")
+        source = self._inventory(input_path)
+        duration_s = _media_duration(source)
+        video = _main_video(source)
+        if _video_format(video)[:6] != ("hevc", "yuv420p10le", "smpte2084", "bt2020", "bt2020nc", "tv"):
+            raise ValueError("Für die Metadaten-Erzeugung wird HEVC Main 10 mit PQ, BT.2020 und Limited Range benötigt.")
+        frames = self._probe(input_path, "-select_streams", "V:0", "-read_intervals", "%+#12",
+                             "-show_frames", "-show_entries", "frame=side_data_list").get("frames", [])
+        has_hdrplus, has_dv81, side_data = _source_hdr_metadata(video, frames, known_hdr10plus)
+        add_hdrplus = hdr10plus and not has_hdrplus
+        add_dv = dv81 and not has_dv81
+        if not (add_hdrplus or add_dv):
+            self._log("Die gewählten Metadaten sind bereits vorhanden.", "info")
+            return HDRMetadataRemuxResult(None, has_hdrplus, has_dv81, duration_s)
+
+        required = [(self.tools.mkvmerge, "mkvmerge")]
+        if has_hdrplus or add_hdrplus:
+            required.append((self.tools.hdr10plus_tool, "hdr10plus_tool"))
+        if has_dv81 or add_dv:
+            required.append((self.tools.dovi_tool, "dovi_tool"))
+        if not has_hdrplus:
+            required.append((self.tools.hdr10plus_generator, "Dragon HDR10+ Generator"))
+        missing = [name for path, name in required if not generator_executable_available(path)]
+        if missing:
+            raise RuntimeError(f"Für den Metadaten-Remux fehlen folgende Werkzeuge: {', '.join(missing)}.")
+
+        with TemporaryDirectory(prefix=".dragontools-hdr-", dir=output.parent) as temp:
+            directory = Path(temp)
+            timestamps = self._timestamps(input_path, directory / "base.pts")
+            raw = directory / "base.hevc"
+            self._extract_video(input_path, video["index"], raw)
+            metadata = directory / "metadata.json"
+            profile = self._metadata(
+                raw, metadata, has_hdrplus, len(timestamps),
+                hdr10plus_analysis_options(encoder_options, include_profile=add_hdrplus),
+            )
+            rpu = self._generate_rpu(directory, metadata, side_data, len(timestamps)) if add_dv else None
+            expected_rpu = rpu
+            if has_dv81:
+                expected_rpu = self._extract_rpu(raw, directory / "original.rpu")
+            with_hdrplus = has_hdrplus or add_hdrplus
+            stream = self._inject(directory, raw, metadata, rpu, add_hdrplus)
+            candidate = directory / output.name
+            self._mux(input_path, candidate, stream, source, video, timestamps, directory)
+            finalize_mp4_defaults(candidate, expected_contract, input_path=input_path)
+            self._verify(candidate, source, timestamps, expected_rpu, metadata if with_hdrplus else None, directory)
+
+            def commit():
+                require_running(worker=self.worker)
+                if not receipt_matches(input_path, receipt):
+                    raise OSError("Die Quelle wurde während der Metadaten-Erzeugung geändert.")
+                if replace_original:
+                    os.replace(candidate, output)
+                else:
+                    publish_staged_no_replace(candidate, output)
+
+            retry_windows_file_operation(commit)
+        if with_hdrplus:
+            action = "übernommen" if has_hdrplus else "erzeugt"
+            self._log(f"HDR10+ Profil {profile} {action} und im Remux geprüft.", "info")
+        if has_dv81 or add_dv:
+            action = "übernommen" if has_dv81 else "erzeugt"
+            self._log(f"Dolby Vision 8.1 {action} und im Remux geprüft.", "info")
+        self._log(f"Metadaten geprüft und gespeichert: {output.name}", "info")
+        return HDRMetadataRemuxResult(output, with_hdrplus, has_dv81 or add_dv, duration_s)
+
+    def _log(self, message, level):
+        dispatch_log(self.logger, message, level)
+
+    def _run(self, cmd, label, *, allow_error=False, stdout_file=None, success_codes=(0,)):
+        result = run_tool(
+            cmd, label=label, worker=self.worker, log=self._log, abort_on_request=True,
+            timeout_s=600, timeout_mode="inactivity", stdout_file=stdout_file,
+        )
+        require_running(result, self.worker)
+        if result.returncode not in success_codes and not allow_error:
+            raise RuntimeError(f"{label} fehlgeschlagen: {result.tail(6)}")
+        return result
+
+    def _run_metadata_tool(self, cmd, *, allow_error=False):
+        return self._run(cmd, f"Dynamisches HDR · {cmd[1]}", allow_error=allow_error).returncode
+
+    def _probe(self, path, *args):
+        result = self._run([self.tools.ffprobe, "-v", "error", *args, "-of", "json", path], "HDR-Metadaten Medienprüfung")
+        return json.loads(result.stdout)
+
+    def _inventory(self, path):
+        inventory = self._probe(path, "-show_streams", "-show_chapters", "-show_format")
+        if path.suffix.casefold() == ".mp4" and inventory.get("chapters"):
+            chapter_tracks = mp4_chapter_track_ids(path)
+            inventory["streams"] = [
+                row for row in inventory["streams"]
+                if row["codec_type"] != "data" or int(row.get("id", "0"), 0) not in chapter_tracks
+            ]
+        return inventory
+
+    def _timestamps(self, path, csv):
+        with csv.open("wb") as target:
+            self._run([
+                self.tools.ffprobe, "-v", "error", "-select_streams", "V:0", "-show_packets",
+                "-show_entries", "packet=pts_time", "-of", "csv=p=0", path,
+            ], "HDR-Metadaten Videozeitstempel", stdout_file=target)
+        with csv.open(encoding="utf-8") as lines:
+            try:
+                stamps = sorted(Decimal(line.split(",", 1)[0].strip()) for line in lines if line.strip())
+            except InvalidOperation as exc:
+                raise ValueError("Die fertige Videospur hat unlesbare Zeitstempel.") from exc
+        if not stamps or stamps[0] < 0 or any(a >= b for a, b in zip(stamps, stamps[1:])):
+            raise ValueError("Fehlende, negative oder doppelte Videozeitstempel.")
+        return stamps
+
+    def _extract_video(self, path, index, raw):
+        self._run([
+            self.tools.ffmpeg, "-nostdin", "-v", "error", "-n", "-i", path, "-map", f"0:{index}",
+            "-c", "copy", "-bsf:v", "hevc_mp4toannexb", "-f", "hevc", raw,
+        ], "HDR-Metadaten HEVC-Extraktion")
+
+    def _metadata(self, raw, metadata, has_hdrplus, frame_count, options):
+        if has_hdrplus:
+            self._log("Vorhandene HDR10+-Metadaten werden übernommen.", "info")
+            if not self.hdr.extract_metadata(self._run_metadata_tool, source_stream=raw, output_json=metadata):
+                raise ValueError("Vorhandene HDR10+-Metadaten konnten nicht gelesen werden.")
+        else:
+            client = HDR10PlusGeneratorClient(
+                self.tools.hdr10plus_generator, worker=self.worker, log=self._log,
+                ffmpeg_path=self.tools.ffmpeg, ffprobe_path=self.tools.ffprobe,
+            )
+            # The elementary stream contains the exact pictures in decode order.
+            # Container timing is handled independently by the verified remux.
+            result = client.analyze(raw, metadata, **options)
+            if not result.success:
+                raise ValueError(f"HDR10+-Bildanalyse für Dolby Vision fehlgeschlagen: {result.message or result.error}")
+        payload = json.loads(metadata.read_text(encoding="utf-8"))
+        if len(payload["SceneInfo"]) != frame_count:
+            raise ValueError("HDR10+-Metadaten decken nicht alle HEVC-Bilder ab.")
+        return (payload.get("JSONInfo") or {}).get("HDR10plusProfile", "?")
+
+    def _generate_rpu(self, directory, metadata, side_data, frame_count):
+        config = directory / "dv81.json"
+        config.write_text(json.dumps({"cm_version": "V40", "level6": _level6(side_data)}), encoding="utf-8")
+        rpu = directory / "generated.rpu"
+        self._run([
+            self.tools.dovi_tool, "generate", "-p", "8.1", "-j", config,
+            "--hdr10plus-json", metadata, "-o", rpu,
+        ], "Dolby Vision 8.1 RPU erzeugen")
+        result = self._run([self.tools.dovi_tool, "info", "-s", rpu], "Dolby Vision RPU-Bildanzahl")
+        count = re.search(r"(?im)^\s*Frames\s*:\s*(\d+)", result.stdout)
+        if not count or int(count[1]) != frame_count:
+            raise ValueError("Dolby-Vision-Metadaten decken nicht alle HEVC-Bilder ab.")
+        return rpu
+
+    def _inject(self, directory, raw, metadata, rpu, inject_hdrplus):
+        if inject_hdrplus:
+            hdr_hevc = directory / "hdrplus.hevc"
+            if not self.hdr.inject_metadata(
+                self._run_metadata_tool, input_hevc=raw, output_hevc=hdr_hevc, metadata_json=metadata,
+            ):
+                raise ValueError("HDR10+-Metadaten konnten nicht eingefügt werden.")
+            raw.unlink()
+            raw = hdr_hevc
+        if rpu is None:
+            return raw
+        dv = directory / "dv81.hevc"
+        if not self.rpu.inject_rpu(self._run_metadata_tool, input_hevc=raw, input_rpu=rpu, output_hevc=dv):
+            raise ValueError("Dolby-Vision-RPU konnte nicht eingefügt werden.")
+        raw.unlink()
+        return dv
+
+    def _extract_rpu(self, video, output_rpu):
+        if not self.rpu.extract_rpu(self._run_metadata_tool, input_path=video, output_rpu=output_rpu) or not output_rpu.is_file():
+            raise ValueError("Dolby-Vision-RPU konnte nicht extrahiert werden.")
+        return output_rpu
+
+    def _mux(self, source_path, candidate, stream, source, video, timestamps, directory):
+        timecodes = directory / "timecodes.txt"
+        with timecodes.open("w", encoding="ascii") as target:
+            target.write("# timestamp format v2\n")
+            target.writelines(f"{stamp * 1000:f}\n" for stamp in timestamps)
+        if source_path.suffix.casefold() == ".mp4":
+            wrapped = directory / "video.mkv"
+            self._run([
+                self.tools.mkvmerge, "-o", wrapped, "--timestamp-scale", "1000",
+                "--timestamps", f"0:{timecodes}", stream,
+            ], "HDR-Videospur vorbereiten", success_codes=(0, 1))
+            stream.unlink()
+            self._mux_mp4(source_path, candidate, wrapped, source, video)
+            wrapped.unlink()
+            return
+        tags = video.get("tags", {})
+        disposition = video.get("disposition", {})
+        self._run([
+            self.tools.mkvmerge, "-o", candidate, "--timestamps", f"0:{timecodes}",
+            "--language", f"0:{tags.get('language', 'und')}", "--track-name", f"0:{tags.get('title', '')}",
+            "--default-track-flag", f"0:{disposition.get('default', 0)}",
+            "--forced-display-flag", f"0:{disposition.get('forced', 0)}",
+            stream, "--no-video", source_path,
+        ], "HDR-Metadaten MKV-Remux", success_codes=(0, 1))
+        stream.unlink()
+
+    def _mux_mp4(self, source_path, candidate, wrapped, source, video):
+        maps = []
+        metadata = []
+        for index, row in enumerate(source["streams"]):
+            source_stream = f"1:{row['index']}"
+            maps += ["-map", "0:v:0" if row is video else source_stream]
+            metadata += [f"-map_metadata:s:{index}", f"1:s:{row['index']}"]
+        video_flags = "+".join(key for key, value in video.get("disposition", {}).items() if value) or "0"
+        self._run([
+            self.tools.ffmpeg, "-nostdin", "-v", "error", "-n", "-copyts", "-i", wrapped, "-i", source_path,
+            *maps, "-map_metadata", "1", *metadata, "-map_chapters", "1", "-c", "copy",
+            "-strict", "unofficial", "-tag:v:0", video["codec_tag_string"], "-disposition:v:0", video_flags,
+            "-video_track_timescale", video["time_base"].split("/")[-1], "-avoid_negative_ts", "disabled",
+            "-movflags", "+faststart", candidate,
+        ], "HDR-Metadaten MP4-Remux")
+
+    def _verify(self, candidate, source, timestamps, rpu, metadata, directory):
+        after = _verify_preserved_inventory(source, self._inventory(candidate), expect_dv=rpu is not None)
+        actual = self._timestamps(candidate, directory / "candidate.pts")
+        if len(actual) != len(timestamps) or any(abs(a - b) > Decimal("0.001") for a, b in zip(actual, timestamps)):
+            raise ValueError("Metadaten-Remux hat Videozeitstempel verändert.")
+        hevc = candidate
+        if (rpu is not None or metadata is not None) and candidate.suffix.casefold() == ".mp4":
+            hevc = directory / "verified.hevc"
+            self._extract_video(candidate, after["index"], hevc)
+        if rpu is not None:
+            extracted = self._extract_rpu(hevc, directory / "verified.rpu")
+            if not cmp(rpu, extracted, shallow=False):
+                raise ValueError("Dolby-Vision-RPU im fertigen Container weicht ab.")
+        if metadata is not None and not self.hdr.verify_metadata(
+            self._run_metadata_tool, source_stream=hevc, scratch_json=directory / "verified.json", expected_json=metadata,
+        ):
+            raise ValueError("HDR10+-Metadaten im fertigen Container weichen ab.")

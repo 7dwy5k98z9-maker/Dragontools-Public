@@ -135,7 +135,8 @@ class ConverterRunLoop:
 
         services = getattr(worker, "_services", None)
         tools = services.tools if services is not None else worker.tools
-        resolution = quick_video_resolution(path, tools.ffprobe)
+        move_only = getattr(worker, "should_move_only", lambda _path: False)(path)
+        resolution = None if move_only else quick_video_resolution(path, tools.ffprobe)
         resolution_text = (
             f" ({resolution[0]} x {resolution[1]})" if resolution else ""
         )
@@ -144,7 +145,7 @@ class ConverterRunLoop:
             "info",
         )
         mark_activity(
-            "Datei wird konvertiert",
+            "Datei wird zum Verschieben bereitgestellt" if move_only else "Datei wird konvertiert",
             file_path=path,
             extra={
                 "index": display_idx,

@@ -35,7 +35,7 @@ def build_sdr_hdr_preview(mi, options: dict, codec: str, *, strip_only: bool) ->
             sdr_hdr_reason = str(sdr_hdr_decision.reason or "")
         else:
             sdr_hdr_reason = (
-                "SDR→HDR ist angefordert; die Backend-Verfügbarkeit wird erst beim Worker-Start geprüft."
+                "SDR→HDR ist angefordert. Das Backend wird bei der Verarbeitung der Datei geprüft."
             )
     return {
         "sdr_hdr_requested": sdr_hdr_requested,

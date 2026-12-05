@@ -55,7 +55,7 @@ def _load_override_state(ov: dict) -> dict:
         subtitle_mode_value = "custom" if old_burn_mode != "auto" else "auto"
 
     processing_mode_value = str(ov.get("processing_mode", "auto") or "auto").lower()
-    if processing_mode_value not in {"auto", "strip_only"}:
+    if processing_mode_value not in {"auto", "strip_only", "move_only"}:
         processing_mode_value = "strip_only" if _safe_bool(ov.get("strip_only"), False) else "auto"
 
     def _audio_processing_state(key: str, value_key: str, default: float) -> dict:

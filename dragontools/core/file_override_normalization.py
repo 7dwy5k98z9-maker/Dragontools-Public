@@ -62,13 +62,18 @@ def _normalize_processing_mode(override: dict[str, Any]) -> str:
     if raw is None and strip_only:
         return "strip_only"
     mode = str(raw or "auto").lower()
-    if mode in {"auto", "strip_only"}:
+    if mode in {"auto", "strip_only", "move_only"}:
         return mode
     return "strip_only" if strip_only else "auto"
 
 
 def effective_strip_only(global_strip_only: bool, override: dict[str, Any]) -> bool:
-    return bool(global_strip_only or _normalize_processing_mode(override) == "strip_only")
+    mode = _normalize_processing_mode(override)
+    return mode == "strip_only" or (global_strip_only and mode != "move_only")
+
+
+def is_move_only(override: dict[str, Any] | None) -> bool:
+    return _normalize_processing_mode(override or {}) == "move_only"
 
 
 def _normalize_audio_tracks(override: dict[str, Any]) -> list[dict[str, Any]]:

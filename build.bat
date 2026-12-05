@@ -34,9 +34,8 @@ echo [FEHLER] Unbekanntes Build-Argument: %~1. Erlaubt: --private oder --public.
 goto :BUILD_FAILED
 :BUILD_ARGUMENTS_DONE
 
-REM Dragon Tools V9 - kanonischer PyInstaller-CLI-Build.
+REM DragonTools - kanonischer PyInstaller-CLI-Build.
 REM Die konkrete Version wird ausschliesslich aus dragontools\core\version.py gelesen.
-REM Der alte Dateiname build_v9_angepasst.bat bleibt als Kompatibilitaets-Wrapper erhalten.
 
 set "PYTHON_EXE=python"
 if exist ".venv\Scripts\python.exe" set "PYTHON_EXE=%CD%\.venv\Scripts\python.exe"
@@ -303,6 +302,12 @@ REM Versionsinfo fuer reproduzierbare Build-Logs.
 if errorlevel 1 (
   echo [FEHLER] PyInstaller-Build fehlgeschlagen.
   goto :BUILD_FAILED
+)
+
+REM Der optionale DragonTools-eigene Generator wird neben den Ressourcen installiert.
+if defined DRAGONTOOLS_BUNDLE_HDRPLUS_GENERATOR (
+  copy /Y "%DRAGONTOOLS_BUNDLE_HDRPLUS_GENERATOR%" "%DATA_ROOT%\HDRPlusGenerator.exe" >nul
+  if errorlevel 1 goto :BUILD_FAILED
 )
 
 REM Gleiche Qt-/ICU-Policy wie im nativen CI-Smoke. Nur nachgewiesen

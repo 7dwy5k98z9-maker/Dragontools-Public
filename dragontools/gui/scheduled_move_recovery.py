@@ -93,6 +93,10 @@ class ScheduledMoveRecovery(QObject):
         if self._armed:
             self._timer.start()
 
+    def enqueue(self, run):
+        """Arm a durable plan created by another tab in the current session."""
+        self._arm(run)
+
     def show(self):
         runs = scheduled_move_runs()
         if not runs:

@@ -72,7 +72,7 @@ def test_main_window_legacy_method_surface_is_preserved_across_owners():
         "_show_unfinished_move_journal", "_present_move_journal", "_maybe_show_replacement_reminders",
         "_open_unfinished_job_journal", "_open_unfinished_move_journal",
         "_show_unfinished_job_journal", "_restore_move_resume_plan", "_restore_job_resume_plan",
-        "_ensure_converter_widget", "_handoff_iso_to_converter", "_open_movie_renamer_tab",
+        "_ensure_converter_widget", "_handoff_iso_to_converter", "_open_movie_renamer_tab", "_enqueue_hdr_move",
         "_open_quality_tester_tab", "_open_audio_video_matcher_tab", "_restore", "closeEvent",
     }
     assert combined == expected

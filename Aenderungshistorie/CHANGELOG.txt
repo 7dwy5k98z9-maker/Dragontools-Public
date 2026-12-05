@@ -1,5 +1,13 @@
-DragonTools V10.0.0 · Stand 04.12.2026
+DragonTools V10.0.1 · Stand 05.12.2026
 - Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Diese Übersicht beschreibt die Entwicklung der Funktionen nach Fachbereichen.
+
+Neu in 10.0.1 – Dolby Vision und Stabilisierung
+- Bildmetadaten ergänzt HDR10+ in Profil A oder B und Dolby Vision 8.1 in HEVC-Dateien. Der Tab und der PowerShell-Aufruf verwenden einen geprüften Remux.
+- Der Regel-/Profil-Simulator und die Konvertierungsprotokolle zeigen die geplante HDR-Erzeugung. Protokolldateien benennen den Auftrag und die Art des Logs.
+- Bildmetadaten zeigt Videolaufzeit und Verarbeitungsdauer und nutzt die Verschiebeplanung für fertige Ausgaben. Verschieben ist nach jeder Datei, nach Abschluss des Stapels oder zur lokalen Uhrzeit möglich.
+- Untertitel können nach geprüftem Remux unter demselben Namen gespeichert werden. MP4 übernimmt die gewünschten Flags für neue Untertitel.
+- Der SDR→HDR-Schalter gilt bei geladenem Tab-Profil. ComfyUI startet erst für geeignete Dateien mit wirksamer SDR→HDR-Auswahl.
+- Nur verschieben lässt sich bei laufenden Aufträgen für wartende Dateien einzeln oder als Mehrfachauswahl setzen.
 
 Neu in 10.0.0
 - Die Updateprüfung meldet stabile GitHub-Releases mit vollständig hochgeladenem Windows-ZIP und zugehöriger SHA-256-Datei. Sie zeigt die Paketgröße und öffnet die Downloadseite.

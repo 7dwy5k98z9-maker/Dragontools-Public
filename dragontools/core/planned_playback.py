@@ -35,13 +35,16 @@ def planned_playback_details(preview):
     if strip_only:
         if preview.get("generate_hdr10plus"):
             out["hdr10plus"] = True
+        if preview.get("generate_dv81"):
+            out["dv"] = True
         return out
 
     rate = preview.get("video_rate_plan") or {}
     video_codec = normalize_video_codec(preview.get("target_codec") or "")
     hdr_conversion = bool(preview.get("sdr_hdr_applied"))
     hdr_uncertain = bool(preview.get("sdr_hdr_requested") and not preview.get("sdr_hdr_capability_known"))
-    dv, hdrplus = bool(preview.get("dv_preserved")), bool(preview.get("hdr10plus_preserved") or preview.get("generate_hdr10plus"))
+    dv = bool(preview.get("dv_preserved") or preview.get("generate_dv81"))
+    hdrplus = bool(preview.get("hdr10plus_preserved") or preview.get("generate_hdr10plus"))
     hdr_format = _output_hdr_format(source, hdr_conversion, hdr_uncertain, video_codec)
     depth = _output_color_depth(source["depth"], video_codec, hdr_conversion or dv or hdrplus)
     out.update(

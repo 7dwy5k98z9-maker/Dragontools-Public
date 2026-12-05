@@ -90,6 +90,41 @@ def test_injection_commit_cannot_replace_a_last_instant_destination(
     assert stage.read_bytes() == b"VERIFIED"
 
 
+@pytest.mark.parametrize("failure", ["verify", "source_changed", "cancelled"])
+def test_replace_original_refuses_failed_or_stale_subtitle_remux(monkeypatch, tmp_path, failure):
+    from dragontools.core.transaction_identity import move_path_receipt
+
+    original = tmp_path / "source.mkv"
+    stage = tmp_path / "candidate.mkv"
+    original.write_bytes(b"ORIGINAL")
+    receipt = move_path_receipt(original)
+    worker = NS(abort_requested=False, abort_type=None)
+    messages = []
+
+    def run(*_args, **_kwargs):
+        stage.write_bytes(b"REMUXED")
+        return result()
+
+    def verify(*_args, **_kwargs):
+        if failure == "verify":
+            raise ValueError("Untertitel fehlt.")
+        if failure == "source_changed":
+            original.write_bytes(b"NEW ORIGINAL")
+        else:
+            worker.abort_requested = True
+            worker.abort_type = "sofort"
+
+    monkeypatch.setattr(injector, "run_tool", run)
+    monkeypatch.setattr(injector, "verify_injection", verify)
+    assert not injector._mux_and_publish(
+        ["tool"], original, stage, None, ffprobe="ffprobe", worker=worker,
+        logger=messages.append, overwrite=False, source_receipt=receipt,
+    )
+    expected = b"NEW ORIGINAL" if failure == "source_changed" else b"ORIGINAL"
+    assert original.read_bytes() == expected
+    assert stage.exists() is (failure == "source_changed")
+
+
 @pytest.mark.parametrize("flag", ["aborted", "timed_out"])
 def test_extraction_stopped_with_rc_zero_does_not_publish(monkeypatch, tmp_path, flag):
     target = tmp_path / "out.srt"

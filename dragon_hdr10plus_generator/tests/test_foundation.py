@@ -52,7 +52,7 @@ def test_distribution_keeps_peak_separate_from_robust_percentiles():
 def test_version_is_structured_json(capsys):
     assert main(["--version"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload == {"success": True, "version": "0.2.0"}
+    assert payload == {"success": True, "version": "0.3.0"}
 
 
 def test_analyze_missing_input_is_structured_and_writes_nothing(tmp_path, capsys):
@@ -85,7 +85,8 @@ def test_profile_a_json_has_one_entry_per_frame_and_canonical_distributions():
     assert "BezierCurveData" not in first
 
 
-def test_analyze_pq_source_writes_generated_json(tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize(("profile", "target_nits"), [("A", 0), ("B", 600)])
+def test_analyze_pq_source_writes_generated_json(tmp_path, capsys, monkeypatch, profile, target_nits):
     from dragon_hdr10plus_generator.analyzer.decoder import VideoProbe
     from dragon_hdr10plus_generator.analyzer.scanner import ScanResult
     import dragon_hdr10plus_generator.cli as cli_module
@@ -114,14 +115,40 @@ def test_analyze_pq_source_writes_generated_json(tmp_path, capsys, monkeypatch):
         lambda *_args, **_kwargs: ScanResult(tuple(_frame(i, 200.0) for i in range(3)), 256, 144),
     )
 
-    assert main(["analyze", "--input", str(source), "--output", str(output)]) == 0
+    profile_args = ["--profile", profile, "--target-nits", str(target_nits)] if profile == "B" else []
+    assert main(["analyze", "--input", str(source), "--output", str(output), *profile_args]) == 0
     response = json.loads(capsys.readouterr().out)
     assert response["success"] is True
     assert response["frames"] == 3
     assert response["scenes"] == 1
-    assert response["profile"] == "A"
+    assert response["profile"] == profile
     metadata = json.loads(output.read_text(encoding="utf-8"))
     assert len(metadata["SceneInfo"]) == 3
+    assert metadata["JSONInfo"]["HDR10plusProfile"] == profile
+    assert metadata["SceneInfo"][0]["TargetedSystemDisplayMaximumLuminance"] == target_nits
+
+
+def test_profile_b_curve_tracks_scene_highlights_and_preserves_dimmer_scenes():
+    frames = (
+        _frame(0, 100, (1.0, 0.0)),
+        _frame(1, 770, (0.0, 1.0)),
+        _frame(2, 9970, (1.0, 0.0)),
+    )
+    a = build_st2094_40_metadata(frames, min_scene_frames=1)
+    b = build_st2094_40_metadata(frames, min_scene_frames=1, profile="B")
+    curves = [record["BezierCurveData"] for record in b["SceneInfo"]]
+    assert curves[0]["KneePointX"] == 4095
+    assert curves[0]["KneePointY"] == round(4095 * 130 / 400)
+    assert curves[1] != curves[2]
+    for curve in curves[1:]:
+        x, y = curve["KneePointX"] / 4095, curve["KneePointY"] / 4095
+        anchors = curve["Anchors"]
+        assert 0 < x <= y < 1
+        assert len(anchors) == 9 and anchors == sorted(anchors) and 0 < anchors[0] < 1023
+        assert 10 * anchors[0] / 1023 == pytest.approx((y / x) * ((1 - x) / (1 - y)), abs=0.005)
+    assert [row["LuminanceParameters"] for row in a["SceneInfo"]] == [
+        row["LuminanceParameters"] for row in b["SceneInfo"]
+    ]
 
 
 

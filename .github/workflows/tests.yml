@@ -236,7 +236,7 @@ jobs:
           $env:QT_QPA_PLATFORM = "windows"
           python -m pip install -r requirements-build.txt
           $env:DRAGONTOOLS_BUILD_NO_PAUSE = "1"
-          cmd /c "build_v9.bat"
+          cmd /c "build.bat"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run real DV/HDR integration
         run: python -m pytest -m dv_hdr_integration

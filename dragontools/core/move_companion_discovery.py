@@ -60,6 +60,13 @@ def discover_move_companions(video_path: str | Path) -> list[str]:
     return [str(video.parent / name) for name in sorted(names, key=str.casefold)]
 
 
+def prepare_move_only_source(video_path: str) -> list[str]:
+    video = Path(video_path)
+    if not video.is_file():
+        raise FileNotFoundError(f"Quelldatei zum Verschieben nicht gefunden: {video.name}")
+    return discover_move_companions(video)
+
+
 @dataclass
 class _RenameFolderSnapshot:
     directory_identity: tuple[int, int]

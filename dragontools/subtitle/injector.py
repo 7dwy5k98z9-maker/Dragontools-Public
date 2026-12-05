@@ -11,12 +11,15 @@ from ..core.lang_codes import mkv_language_tags
 from ..core.output_timestamps import build_output_timestamp_args
 from ..core.timeout_settings import get_timeout
 from ..core.tool_paths import get_tool_paths
+from ..core.transaction_identity import receipt_matches
+from ..worker.mp4_default_flags import finalize_mp4_defaults
 from ..worker.output_probe import is_attached_picture
 from ..worker.tool_runner import run_tool
 from .tool_logging import log_tool_error as _log_tool_error
 from .output_safety import (
     publish_subtitle_stage,
     reject_source_output,
+    replace_subtitle_source,
     stopped,
     valid_stream_indices,
 )
@@ -85,8 +88,19 @@ def _probe_subtitle_count(video_path, *, ffprobe, logger=None, worker=None):
         return None
 
 
-def _allowed_output(output, *sources, overwrite, logger):
-    if reject_source_output(output, *sources):
+def _allowed_output(output, video_path, sub_path, *, overwrite, logger, source_receipt=None):
+    if source_receipt is not None:
+        if (
+            output == Path(video_path)
+            and source_receipt.get("kind") == "file"
+            and receipt_matches(output, source_receipt)
+            and not reject_source_output(output, sub_path)
+        ):
+            return True
+        if logger:
+            dispatch_log(logger, "❌ Die Originaldatei ist für das Ersetzen nicht eindeutig oder wurde geändert.")
+        return False
+    if reject_source_output(output, video_path, sub_path):
         if logger:
             dispatch_log(
                 logger, "❌ Untertitel-Ausgabe darf keine Quelldatei ersetzen."
@@ -110,6 +124,8 @@ def _mux_and_publish(
     logger,
     overwrite,
     warning_ok=False,
+    source_receipt=None,
+    input_path=None,
 ):
     verified = False
     try:
@@ -125,11 +141,19 @@ def _mux_and_publish(
         accepted = {0, 1} if warning_ok else {0}
         if result.returncode not in accepted or stopped(result, worker):
             raise ValueError("Untertitel-Mux fehlgeschlagen oder abgebrochen.")
+        finalize_mp4_defaults(
+            stage, getattr(plan, "contract", None), input_path=input_path,
+            abort_check=lambda: stopped(worker=worker),
+        )
         verify_injection(stage, plan, ffprobe=ffprobe, worker=worker, logger=logger)
         if stopped(result, worker):
             raise ValueError("Untertitel-Injection vor dem Speichern abgebrochen.")
         verified = True
-        if not _commit_staging(stage, output, overwrite=overwrite):
+        if source_receipt is not None:
+            replace_subtitle_source(stage, output, source_receipt=source_receipt, worker=worker)
+            if logger:
+                dispatch_log(logger, f"Original nach Prüfung ersetzt: {output.name}")
+        elif not _commit_staging(stage, output, overwrite=overwrite):
             raise FileExistsError(f"Ziel wurde zwischenzeitlich belegt: {output}")
         if result.returncode == 1 and logger:
             dispatch_log(
@@ -184,10 +208,11 @@ def inject_with_mkvmerge(
     ffprobe=None,
     *,
     default=None,
+    source_receipt=None,
 ):
     output = Path(output_path)
     if not _allowed_output(
-        output, video_path, sub_path, overwrite=overwrite, logger=logger
+        output, video_path, sub_path, overwrite=overwrite, logger=logger, source_receipt=source_receipt,
     ):
         return False
     stage = _staging_output(output)
@@ -257,6 +282,8 @@ def inject_with_mkvmerge(
         logger=logger,
         overwrite=overwrite,
         warning_ok=True,
+        source_receipt=source_receipt,
+        input_path=video_path,
     )
 
 
@@ -331,10 +358,11 @@ def inject_with_ffmpeg(
     title="Deutsch",
     *,
     default=None,
+    source_receipt=None,
 ):
     output = Path(output_path)
     if not _allowed_output(
-        output, video_path, sub_path, overwrite=overwrite, logger=logger
+        output, video_path, sub_path, overwrite=overwrite, logger=logger, source_receipt=source_receipt,
     ):
         return False
     probe = _ffprobe_for_ffmpeg(ffmpeg, ffprobe)
@@ -424,4 +452,6 @@ def inject_with_ffmpeg(
             worker=worker,
             logger=logger,
             overwrite=overwrite,
+            source_receipt=source_receipt,
+            input_path=video_path,
         )

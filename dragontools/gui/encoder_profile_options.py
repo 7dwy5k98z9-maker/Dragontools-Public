@@ -9,7 +9,7 @@ _UI_OPTIONS = frozenset({
     'encoder', 'crf', 'preset', 'tune', 'aq_mode', 'aq_strength', 'psy_rd', 'psy_rdoq',
     'hdr10_opt', 'bf', 'rc_lookahead', 'cq', 'bref_mode', 'lookahead_level', 'multipass',
     'spatial_aq', 'temporal_aq', 'q', 'lookahead_depth', 'quality', 'qp',
-    'preserve_dv', 'preserve_hdrplus', 'autocrop_enabled', 'imax_auto_detect',
+    'preserve_dv', 'preserve_hdrplus', 'autocrop_enabled', 'imax_auto_detect', 'sdr_hdr_enabled',
 })
 
 _POLICY_KEYS = {
@@ -33,10 +33,13 @@ _POLICY_KEYS = {
     keys.SET_KEY_VIDEO_PEAK_KBPS: 'video_peak_kbps',
     keys.SET_KEY_VIDEO_BUFFER_KBIT: 'video_buffer_kbit',
     keys.SET_KEY_AV1_FILM_GRAIN: 'av1_film_grain',
-    keys.SET_KEY_SDR_HDR_ENABLED: 'sdr_hdr_enabled',
     keys.SET_KEY_SDR_HDR_CONTRAST_RECOVERY: 'sdr_hdr_contrast_recovery',
     keys.SET_KEY_SDR_HDR_BACKEND: 'sdr_hdr_backend',
     keys.SET_KEY_HDR10PLUS_GENERATOR_ENABLED: 'hdr10plus_generator_enabled',
+    keys.SET_KEY_HDR10PLUS_ANALYSIS_WIDTH: 'hdr10plus_analysis_width',
+    keys.SET_KEY_HDR10PLUS_PROFILE: 'hdr10plus_profile',
+    keys.SET_KEY_HDR10PLUS_TARGET_NITS: 'hdr10plus_target_nits',
+    keys.SET_KEY_DV81_GENERATOR_ENABLED: 'dv81_generator_enabled',
     keys.SET_KEY_COMFYUI_BASE_URL: 'comfyui_base_url',
     keys.SET_KEY_COMFYUI_WORKFLOW_PATH: 'comfyui_workflow_path',
     keys.SET_KEY_COMFYUI_MODEL_PROFILE: 'comfyui_model_profile',

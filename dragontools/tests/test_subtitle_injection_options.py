@@ -113,12 +113,32 @@ def test_worker_automatic_lookup_skips_missing_episode(tmp_path):
     assert progress == [(1, 2), (2, 2)]
 
 
+def test_replace_original_skips_incompatible_container_without_muxing(tmp_path, qapp, monkeypatch):
+    from dragontools.gui import subtitle_widget_workers as workers
+
+    video = tmp_path / "Clip.mp4"
+    video.write_bytes(b"ORIGINAL")
+    subtitle = tmp_path / "Clip.de.sup"
+    subtitle.write_bytes(b"PGS")
+    worker = workers._InjectWorker([str(video)], str(subtitle), "deu", False, SimpleNamespace(), replace_original=True)
+    monkeypatch.setattr(worker, "_probe_subtitle_codec", lambda _path: "hdmv_pgs_subtitle")
+    monkeypatch.setattr(workers, "inject_with_mkvmerge", lambda *_a, **_kw: pytest.fail("unerwarteter MKV-Wechsel"))
+    logs = []
+    worker.log.connect(logs.append)
+    worker.run()
+    assert any("vorhandenen Container" in line for line in logs)
+    assert video.read_bytes() == b"ORIGINAL"
+    assert not list(tmp_path.glob("*.mkv"))
+
+
 def test_language_default_and_custom_title_preservation(qtbot, monkeypatch):
     from dragontools.gui import subtitle_widget
     monkeypatch.setattr(subtitle_widget, "get_tool_paths", lambda: SimpleNamespace())
     widget = subtitle_widget.SubtitleWidget()
     qtbot.addWidget(widget)
     assert widget.inj_lang.currentData() == "deu"
+    assert widget.inj_output.currentData() == "separate"
+    assert widget.inj_output.findData("replace") >= 0
     assert widget.inj_title.currentText() == "Deutsch"
     widget.inj_lang.setCurrentIndex(1)
     assert widget.inj_title.currentText() == "Englisch"

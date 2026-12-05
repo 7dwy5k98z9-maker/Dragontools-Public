@@ -9,6 +9,7 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QMessageBox
 
 from ..core.disk_space import check_conversion_disk_space, format_disk_space_issues
+from ..core.file_override_normalization import is_move_only
 from ..core.parallel_settings import parallel_jobs_for_encoder
 from ..core.path_syntax import path_compare_key
 from ..core.settings_app import APP_NAME, APP_ORG
@@ -278,6 +279,10 @@ class ConversionStartCoordinator:
         self._state.start_reserved = False
 
     def confirm_disk_space(self, files: list[str], parallel_jobs: int) -> bool:
+        overrides = getattr(self._state, "file_overrides", {})
+        files = [path for path in files if not is_move_only(overrides.get(path))]
+        if not files:
+            return True
         try:
             result = check_conversion_disk_space(
                 files,

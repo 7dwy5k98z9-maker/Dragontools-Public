@@ -157,7 +157,7 @@ def test_cross_volume_directory_success_verifies_before_source_removal(tmp_path,
 @pytest.mark.parametrize('have_current', [False, True])
 def test_actual_build_backup_blocks_restore_legacy_on_failure(tmp_path, have_current):
     root = Path(__file__).resolve().parents[2]
-    script = (root / 'build_v9.bat').read_text(encoding='utf-8')
+    script = (root / 'build.bat').read_text(encoding='utf-8')
     backup = script.split('set "LEGACY_DIST_ROOT=')[1].split('REM Alte Test-/Bytecode-Artefakte')[0]
     backup = 'set "LEGACY_DIST_ROOT=' + backup
     rollback = script.split('\n:BUILD_FAILED\n')[1].split('set "BUILD_RC=1"')[0]

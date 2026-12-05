@@ -1,6 +1,7 @@
 """Cancellable simulator analysis across a snapshot of the selected files."""
 from ..core.batch_preflight import build_batch_preflight_rows
 from ..core.encoder_profile_override import file_override_may_enable_encoder_option
+from ..core.file_override_normalization import is_move_only
 from ..core.media_analyzer import analyze_source_media
 from ..core.models import normalize_override_dict
 from ..core.rules_preview import build_rules_preview
@@ -55,6 +56,8 @@ class BatchRuleTestWorker(BaseWorker):
         return options
 
     def _preview(self, path, *, tools, **options):
+        if is_move_only(options.get("file_override")):
+            return build_rules_preview(path, tools=tools, **options)
         media = analyze_owned_media(path, tools, worker=self, analyzer=analyze_source_media)
         return build_rules_preview(path, tools=tools, media_info=media, **options)
 

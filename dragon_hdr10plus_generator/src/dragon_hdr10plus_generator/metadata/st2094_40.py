@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
+from .. import __version__
 from ..analyzer.scanner import FrameStatistics
 from ..analyzer.scene_detection import histogram_distance
+from .tone_mapping import ANCHOR_SCALE, DEFAULT_TARGET_NITS, KNEE_SCALE, derive_tone_mapping_curve
 
 DISTRIBUTION_INDEX = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 
@@ -103,17 +105,17 @@ def build_st2094_40_metadata(
     scene_threshold: float = 0.32,
     min_scene_frames: int = 6,
     tool_name: str = "Dragon HDR10+ Generator",
-    tool_version: str = "0.2.0",
+    tool_version: str = __version__,
+    profile: str = "A",
+    target_nits: int = DEFAULT_TARGET_NITS,
 ) -> dict:
-    """Build an hdr10plus_tool-compatible ST-2094-40 Profile-A JSON document.
-
-    Profile A deliberately carries measured luminance statistics only. We do not
-    invent Profile-B knee/Bezier tone-mapping curves, whose derivation is a
-    separate content-authoring decision. Displays still receive dynamic scene
-    luminance metadata and can perform their own HDR10+ tone mapping.
-    """
+    """Build an hdr10plus_tool-compatible ST 2094-40 JSON document."""
     if not frames:
         raise ValueError("At least one decoded frame is required")
+    if profile not in {"A", "B"}:
+        raise ValueError("HDR10+ profile must be A or B")
+    if profile == "B" and not 1 <= target_nits <= 10_000:
+        raise ValueError("Profile-B target brightness must be 1–10000 nits")
 
     scenes = detect_scenes(
         frames,
@@ -127,13 +129,27 @@ def build_st2094_40_metadata(
     for scene in scenes:
         subset = frames[scene.start:scene.end]
         luminance = _scene_luminance_payload(subset)
+        scene_payload = {
+            "LuminanceParameters": luminance,
+            "NumberOfWindows": 1,
+            "TargetedSystemDisplayMaximumLuminance": target_nits if profile == "B" else 0,
+        }
+        if profile == "B":
+            curve = derive_tone_mapping_curve(
+                peak_nits=max(luminance["MaxScl"]) / 10,
+                p95_nits=_average([frame.p95_nits for frame in subset]),
+                target_nits=target_nits,
+            )
+            scene_payload["BezierCurveData"] = {
+                "KneePointX": _clamp_int(curve.knee_x * KNEE_SCALE, 0, KNEE_SCALE),
+                "KneePointY": _clamp_int(curve.knee_y * KNEE_SCALE, 0, KNEE_SCALE),
+                "Anchors": [_clamp_int(value * ANCHOR_SCALE, 0, ANCHOR_SCALE) for value in curve.bezier_anchors],
+            }
         scene_first.append(scene.start)
         scene_counts.append(scene.length)
         for sequence_index in range(scene.start, scene.end):
             scene_info.append({
-                "LuminanceParameters": luminance,
-                "NumberOfWindows": 1,
-                "TargetedSystemDisplayMaximumLuminance": 0,
+                **scene_payload,
                 "SceneFrameIndex": sequence_index - scene.start,
                 "SceneId": scene.scene_id,
                 "SequenceFrameIndex": sequence_index,
@@ -141,7 +157,7 @@ def build_st2094_40_metadata(
 
     return {
         "JSONInfo": {
-            "HDR10plusProfile": "A",
+            "HDR10plusProfile": profile,
             "Version": "1.0",
         },
         "SceneInfo": scene_info,

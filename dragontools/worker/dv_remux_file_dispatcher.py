@@ -6,7 +6,9 @@ import time
 import traceback
 from pathlib import Path
 
+from ..core.file_override_normalization import is_move_only
 from ..core.media_analyzer import analyze_media
+from ..core.move_companion_discovery import prepare_move_only_source
 from .converter_utils import _fd, _fs
 from .dv_remux_job import DVRemuxJobRunner
 from .dv_remux_policy import decide_dv_remux
@@ -54,6 +56,21 @@ class DVRemuxFileDispatcher:
 
     def run(self, input_path: str) -> bool:
         w = self.worker
+        if is_move_only(file_override_for_path(getattr(w, "file_overrides", {}), input_path)):
+            try:
+                w._sidecar_outputs[input_path] = prepare_move_only_source(input_path)
+            except OSError as exc:
+                emit_dv_failure(w, input_path, str(exc), stage="move_only")
+                return False
+            if w.abort_requested and w.abort_type == "sofort":
+                return False
+            w.log(f"🚚 Zum Verschieben bereit: {Path(input_path).name}", "info")
+            w.file_progress.emit(input_path, 100, None)
+            w.worker_event.emit(progress_event(input_path, 100, None))
+            mark_dv_terminal(w, input_path, "✅")
+            w.worker_event.emit(result_event(input_path, input_path, "✅"))
+            w.file_result.emit(input_path, input_path, "✅")
+            return True
         try:
             # Go through the public compatibility hook so older tests/extensions
             # that replace ``_prepare_remux_metadata`` keep working.

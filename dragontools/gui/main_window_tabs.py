@@ -102,6 +102,7 @@ class MainWindowTabsMixin:
             ("audio_muxer", "Audio Muxer"),
             ("audio_video_matcher", "Audio-Video-Matcher"),
             ("subtitle", "Untertitel"),
+            ("hdr_metadata", "Bildmetadaten"),
             ("movie_renamer", "Renamer"),
             ("general_rename", "Dateien umbenennen"),
             ("quality_tester", "Qualitätstester"),
@@ -205,6 +206,7 @@ class MainWindowTabsMixin:
             "audio_muxer": "Audio Muxer",
             "audio_video_matcher": "Audio-Video-Matcher",
             "subtitle": "Untertitel",
+            "hdr_metadata": "Bildmetadaten",
             "movie_renamer": "Renamer",
             "general_rename": "Dateien umbenennen",
             "quality_tester": "Qualitätstester",
@@ -235,6 +237,9 @@ class MainWindowTabsMixin:
         elif key == "subtitle":
             from .subtitle_widget import SubtitleWidget
             return SubtitleWidget()
+        elif key == "hdr_metadata":
+            from .hdr_metadata_widget import HDRMetadataWidget
+            return HDRMetadataWidget(on_move_scheduled=lambda run: self._enqueue_hdr_move(run))
         elif key == "movie_renamer":
             from .movie_renamer_widget import MovieRenamerWidget
             return MovieRenamerWidget()
@@ -245,6 +250,11 @@ class MainWindowTabsMixin:
             from .quality_tester_widget import QualityTesterWidget
             return QualityTesterWidget()
         return None
+
+    def _enqueue_hdr_move(self, run: dict) -> None:
+        from .scheduled_move_recovery import scheduled_move_recovery_for
+
+        scheduled_move_recovery_for(self, self._ensure_converter_widget).enqueue(run)
 
     def _on_tab_close(self, idx: int):
         if self.tabs.count() <= 1:

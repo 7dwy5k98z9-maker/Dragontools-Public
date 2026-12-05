@@ -85,6 +85,11 @@ class WorkerConversionResultService:
         self.record_success(ctx)
         self.emit_file_result(ctx.input_path, ctx.final_output_path or ctx.output_path, "✅")
 
+    def finalize_move_only(self, path: str) -> None:
+        if self._accounting.success(path, 0, 0):
+            self.emit_file_progress(path, 100)
+            self.emit_file_result(path, path, "✅")
+
     def finalize_success_pending_postprocess(self, ctx) -> None:
         self.record_success(ctx)
         # AsyncPostProcessCoordinator announces the pending state before it

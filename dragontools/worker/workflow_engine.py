@@ -101,6 +101,8 @@ class WorkflowContext:
     effective_preserve_dv: bool = False
     effective_preserve_hdrplus: bool = False
     generate_hdr10plus: bool = False
+    generate_dv81: bool = False
+    dv81_add_hdr10plus: bool = False
     encoder_profile_label: str = ""
     quality_target_attempted: bool = False
     quality_target_applied: bool = False

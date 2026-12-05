@@ -40,8 +40,10 @@ from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from ..core.file_override_normalization import is_move_only
+from ..core.move_companion_discovery import prepare_move_only_source
 from .converter_config import ConverterConfig
-from .worker_contracts import RemoveFileStatus, normalize_worker_path
+from .worker_contracts import RemoveFileStatus, file_override_for_path, normalize_worker_path
 from .worker_events import log_event
 from .converter_thread_bootstrap import bootstrap_converter_thread
 from .live_queue_overrides import set_file_override
@@ -226,7 +228,18 @@ class ConverterThread(QThread):
     # ==================================================================
     # Hoch-Level-Orchestrierung convert_file()
     # ==================================================================
+    def should_move_only(self, input_path: str) -> bool:
+        return is_move_only(file_override_for_path(self._job_state.file_overrides, input_path))
+
     def convert_file(self, input_path: str) -> bool:
+        if self.should_move_only(input_path):
+            companions = prepare_move_only_source(input_path)
+            if self.abort_requested and self.abort_type == "sofort":
+                return False
+            self._session_state.sidecar_outputs[input_path] = companions
+            self.log(f"🚚 Zum Verschieben bereit: {Path(input_path).name}", "info")
+            self._services.result.finalize_move_only(input_path)
+            return True
         return self._file_executor.execute(input_path)
 
     # ==================================================================

@@ -60,11 +60,11 @@ def test_icu_cleanup_keeps_concurrently_changed_library(tmp_path, monkeypatch):
 def test_ci_and_official_build_use_same_icu_policy():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    for path in [root / 'build_v9.bat', root / '.github/workflows/tests.yml']:
+    for path in [root / 'build.bat', root / '.github/workflows/tests.yml']:
         assert 'python -m dragontools.core.release_qt_icu' in path.read_text(encoding='utf-8').lower().replace('"%python_exe%"', 'python')
 
 
-@pytest.mark.parametrize('relative', ['build_v9.bat', '.github/workflows/tests.yml'])
+@pytest.mark.parametrize('relative', ['build.bat', '.github/workflows/tests.yml'])
 def test_whisper_build_collects_modules_binaries_data_without_readable_source(relative):
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]

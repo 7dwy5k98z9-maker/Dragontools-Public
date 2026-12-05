@@ -12,6 +12,11 @@ from dataclasses import dataclass
 from .codec_utils import normalize_target_codec
 
 
+def hdr10plus_analysis_width(value):
+    """Normalize the two supported pixel sampling widths."""
+    return 512 if str(value) == "512" else 256
+
+
 def _norm(value: object) -> str:
     return (
         str(value or "")

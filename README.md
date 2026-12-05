@@ -1,6 +1,6 @@
-# DragonTools V10.0.0
+# DragonTools V10.0.1
 
-Version 10.0.0 vom 04.12.2026 beschleunigt Stapelanalysen, berücksichtigt den Temp-Speicher beim ASS-Einbetten und erweitert den Auftragsverlauf. Die Updateprüfung meldet vollständig bereitgestellte Windows-Pakete.
+Version 10.0.1 vom 05.12.2026 ergänzt Dolby Vision 8.1, HDR10+ Profil B und den Tab Bildmetadaten. Die Aktualisierung verbessert außerdem Simulator, Protokolle, Verschiebeplanung und das Einfügen von Untertiteln.
 
 Aktualisierung 9.9.8 vom 03.12.2026 ergänzt globale ASS-Formatierung für ausgewählte SRT-Spuren. MKV übernimmt die formatierte Spur, zu MP4/MOV kommt sie als ASS-Sidecar. Beim Einfügen setzen Dateinamenszusätze die Standard- und Forced-Kennzeichen. Der HDR10+-Generator verarbeitet auch geeignete HDR10-Quellen mit Dolby Vision Profil 8.
 
@@ -84,7 +84,7 @@ Für optionale Bildanalyse und Audio-Spracherkennung bei einem Quellstart zusät
 python -m pip install -r requirements-optional.txt
 ```
 
-Beim offiziellen Windows-Build prüft `build_v9.bat` vor PyInstaller `faster_whisper` und `ctranslate2` **inklusive der freigegebenen Versionsgrenzen**. Fehlen die Pakete oder liegen sie außerhalb der Constraints, installiert/repariert der Builder ausschließlich `requirements-whisper.txt` per `pip` und prüft danach erneut. NumPy/OpenCV werden dabei nicht verändert. PyInstaller sammelt beide Whisper-Pakete anschließend explizit ein. Die fertige EXE installiert beim Benutzer **keine Python-Pakete**. Nur das konfigurierte Whisper-Modell wird beim ersten tatsächlichen Einsatz heruntergeladen und danach aus dem lokalen Cache verwendet.
+Beim offiziellen Windows-Build prüft `build.bat` vor PyInstaller `faster_whisper` und `ctranslate2` **inklusive der freigegebenen Versionsgrenzen**. Fehlen die Pakete oder liegen sie außerhalb der Constraints, installiert/repariert der Builder ausschließlich `requirements-whisper.txt` per `pip` und prüft danach erneut. NumPy/OpenCV werden dabei nicht verändert. PyInstaller sammelt beide Whisper-Pakete anschließend explizit ein. Die fertige EXE installiert beim Benutzer **keine Python-Pakete**. Nur das konfigurierte Whisper-Modell wird beim ersten tatsächlichen Einsatz heruntergeladen und danach aus dem lokalen Cache verwendet.
 
 ## Externe Werkzeuge
 
@@ -141,14 +141,14 @@ Beim Start aus dem Quellcode sucht DragonTools Werkzeuge in dieser Reihenfolge:
 2. im Windows-`PATH`,
 3. in den bekannten Unterordnern von `third_party`.
 
-Die Pfade können in DragonTools unter den Einstellungen für externe Werkzeuge ausgewählt werden. Das ist praktisch, wenn die Programme bereits an anderer Stelle installiert sind. Für `build_v9.bat` müssen sie trotzdem in der oben beschriebenen `third_party`-Struktur vorhanden sein.
+Die Pfade können in DragonTools unter den Einstellungen für externe Werkzeuge ausgewählt werden. Das ist praktisch, wenn die Programme bereits an anderer Stelle installiert sind. Für `build.bat` müssen sie trotzdem in der oben beschriebenen `third_party`-Struktur vorhanden sein.
 
 ## Empfohlene Ordnerstruktur
 
 ```text
 Dragontools/
 ├── DragonToolsV9.py
-├── build_v9.bat
+├── build.bat
 ├── dragontools/
 ├── dragon_hdr10plus_generator/
 ├── Handbuch/
@@ -252,12 +252,12 @@ python -m pip install -r requirements-build.txt
 Kontrolliere anschließend, dass alle externen Werkzeuge unter `third_party` vorhanden sind, und starte den Build aus einer Eingabeaufforderung im Projektordner:
 
 ```cmd
-build_v9.bat
+build.bat
 ```
 
-Ohne Argumente (auch beim Doppelklick) erstellt der Builder einen privaten Build: Die PDF-Datenschutzprüfung wird ausgelassen, sodass ein fehlendes `pypdf` den Build nicht blockiert. `build_v9.bat --private` wählt denselben Modus ausdrücklich. Alle übrigen Release-, Konfigurations- und EXE-Smoke-Prüfungen bleiben aktiv.
+Ohne Argumente (auch beim Doppelklick) erstellt der Builder einen privaten Build: Die PDF-Datenschutzprüfung wird ausgelassen, sodass ein fehlendes `pypdf` den Build nicht blockiert. `build.bat --private` wählt denselben Modus ausdrücklich. Alle übrigen Release-, Konfigurations- und EXE-Smoke-Prüfungen bleiben aktiv.
 
-Für einen öffentlichen Build verwende `build_v9.bat --public`. Dann prüft der Builder PDF-Inhalte und installiert oder repariert bei Bedarf `pypdf>=5,<7` automatisch in der verwendeten Python-Umgebung. Danach prüft er Import und Version erneut; Installations- oder PDF-Prüffehler brechen den öffentlichen Build ab. Öffentliche Quellarchive behalten ihre verpflichtende PDF-Prüfung unabhängig vom privaten Builder-Modus. `build_v9_angepasst.bat` reicht die Argumente ebenfalls weiter.
+Für einen öffentlichen Build verwende `build.bat --public`. Dann prüft der Builder PDF-Inhalte und installiert oder repariert bei Bedarf `pypdf>=5,<7` automatisch in der verwendeten Python-Umgebung. Danach prüft er Import und Version erneut; Installations- oder PDF-Prüffehler brechen den öffentlichen Build ab. Öffentliche Quellarchive behalten ihre verpflichtende PDF-Prüfung unabhängig vom privaten Builder-Modus.
 
 Der fertige Build wird unter `dist/DragonToolsV9.9.3/` abgelegt. `build/` und `dist/` sind lokale Ausgaben und werden nicht in Git gespeichert.
 

@@ -83,6 +83,10 @@ def _hdr_summary(preview: dict[str, Any]) -> str:
         parts.append("DV ignoriert")
     if "hdr10plus" in ignored:
         parts.append("HDR10+ ignoriert")
+    if preview.get("generate_hdr10plus"):
+        parts.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} erzeugen")
+    if preview.get("generate_dv81"):
+        parts.append("Dolby Vision 8.1 erzeugen")
     return " | ".join(parts)
 
 
@@ -185,6 +189,8 @@ def _target_summary(preview: dict[str, Any], fs_info: dict[str, Any] | None = No
 
 
 def _pipeline_summary(preview: dict[str, Any]) -> str:
+    if preview.get("pipeline") == "move_only":
+        return "Nur verschieben"
     container = _text(preview.get("target_container"), "?")
     if preview_uses_strip_only(preview):
         return f"Strip-Only (Video-Copy) -> .{container}"
@@ -209,6 +215,8 @@ def _pipeline_summary(preview: dict[str, Any]) -> str:
 
 
 def _profile_summary(preview: dict[str, Any]) -> str:
+    if preview.get("pipeline") == "move_only":
+        return "-"
     overrides = dict(preview.get("overrides") or {})
     manual = overrides.get("encoder_override")
     if isinstance(manual, dict):

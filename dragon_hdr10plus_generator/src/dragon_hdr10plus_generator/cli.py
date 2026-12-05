@@ -11,6 +11,7 @@ from .analyzer.decoder import ProbeTimeoutError, ProbeToolNotFoundError, probe_v
 from .analyzer.scanner import FFmpegInactivityTimeoutError, scan_pq_video
 from .metadata.json_writer import write_json_atomic
 from .metadata.st2094_40 import build_st2094_40_metadata
+from .metadata.tone_mapping import DEFAULT_TARGET_NITS
 
 
 def _emit(payload: dict) -> int:
@@ -56,6 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--ffprobe", default="ffprobe")
     analyze.add_argument("--ffmpeg", default="ffmpeg")
     analyze.add_argument("--analysis-width", type=int, default=256)
+    analyze.add_argument("--profile", type=str.upper, choices=("A", "B"), default="A")
+    analyze.add_argument("--target-nits", type=int, default=DEFAULT_TARGET_NITS)
     analyze.add_argument("--scene-threshold", type=float, default=0.32)
     analyze.add_argument("--min-scene-frames", type=int, default=6)
     analyze.add_argument("--probe-timeout", type=float, default=30.0)
@@ -70,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         return _emit({"success": True, "version": __version__})
     if args.command != "analyze":
         return _emit({"success": False, "error": "INVALID_COMMAND", "message": "Use analyze or --version."})
+    if args.profile == "B" and not 1 <= args.target_nits <= 10_000:
+        return _emit({"success": False, "error": "INVALID_TARGET_NITS", "message": "Profile-B target brightness must be 1–10000 nits."})
 
     source = Path(args.input)
     output = Path(args.output)
@@ -182,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             scene_threshold=max(0.01, min(1.0, float(args.scene_threshold))),
             min_scene_frames=max(1, int(args.min_scene_frames)),
             tool_version=__version__,
+            profile=args.profile,
+            target_nits=args.target_nits,
         )
         del scan
         scenes = len(metadata["SceneInfoSummary"]["SceneFirstFrameIndex"])
@@ -216,7 +223,8 @@ def main(argv: list[str] | None = None) -> int:
         "primaries": probe.primaries,
         "analysis_width": analysis_width,
         "analysis_height": analysis_height,
-        "profile": "A",
+        "profile": args.profile,
+        "target_nits": args.target_nits if args.profile == "B" else 0,
     })
 
 

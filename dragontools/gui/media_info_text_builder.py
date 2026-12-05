@@ -335,6 +335,13 @@ def _override_and_move_lines(preview: dict[str, Any]) -> list[str]:
 
 
 def _rules_preview_lines(preview: dict[str, Any]) -> list[str]:
+    if preview.get("pipeline") == "move_only":
+        move = preview.get("move") or {}
+        return [
+            "Verarbeitung:   Nur verschieben",
+            "Die Originaldatei mit ihren vorhandenen Begleitdateien wird zum Verschieben bereitgestellt.",
+            f"Zielordner:     {_safe(move.get('planned_target'))}",
+        ]
     target_video = preview.get("target_video", {}) or {}
     target_resolution = _safe(target_video.get("resolution"))
     if target_video.get("autocrop_pending") and target_resolution != "-":
@@ -347,8 +354,11 @@ def _rules_preview_lines(preview: dict[str, Any]) -> list[str]:
         f"DV erhalten:    {_yes_no(bool(preview.get('dv_preserved')))}",
         f"HDR10+ erhalten: {_yes_no(bool(preview.get('hdr10plus_preserved')))}",
     ]
+    if preview.get("generate_dv81") or preview.get("dv81_generation_reason"):
+        detail = "Geplant" if preview.get("generate_dv81") else preview["dv81_generation_reason"]
+        lines.append(f"Dolby Vision 8.1 erzeugen: {detail}")
     if preview.get("effective_hdr10plus_generator_enabled"):
-        detail = "Geplant" if preview.get("generate_hdr10plus") else _safe(preview.get("hdr10plus_generation_reason"))
+        detail = f"Profil {preview.get('hdr10plus_profile', 'A')} geplant" if preview.get("generate_hdr10plus") else _safe(preview.get("hdr10plus_generation_reason"))
         lines.append(f"HDR10+ erzeugen: {detail}")
     lines.append("")
     lines.extend(_audio_preview_lines(preview))

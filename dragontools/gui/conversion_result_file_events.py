@@ -6,6 +6,7 @@ from pathlib import Path
 from ..worker.log_dispatch import dispatch_log
 
 from ..core.conversion_artifacts import ConversionArtifactBundle
+from ..core.file_override_normalization import is_move_only
 from ..core.result_status import (
     POSTPROCESS_PENDING_ICON,
     POSTPROCESS_PENDING_STATUS,
@@ -37,6 +38,8 @@ class ConversionResultFileEventsMixin:
         if status == "✅" and previous is None and input_path in state.completed_inputs:
             return  # A moved file has already released its artifact bundle.
         display_status = POSTPROCESS_PENDING_ICON if status == POSTPROCESS_PENDING_STATUS else status
+        if status == "✅" and is_move_only(state.file_overrides.get(input_path)):
+            display_status = "🚚 Verschiebebereit ·"
         self._set_file_list_item_text(input_path, f"{display_status}  {Path(input_path).name}")
         if status in {"❌", "⚠️", "⏭️"}:
             # Also revoke a previously accepted success (defensive legacy path).

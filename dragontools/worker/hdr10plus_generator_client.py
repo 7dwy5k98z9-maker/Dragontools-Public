@@ -8,7 +8,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-from ..core.hdr10plus_generation import hdr10plus_summary_frame_count, validate_hdr10plus_json_payload
+from ..core.hdr10plus_generation import hdr10plus_analysis_width, hdr10plus_summary_frame_count, validate_hdr10plus_json_payload
+from ..core.settings_conversion import DEFAULT_HDR10PLUS_TARGET_NITS
 from .tool_process_lifecycle import TimeoutMode
 from .hdr10plus_generator_frame_contract import validate_generator_frame_contract
 from ..core.strict_numbers import nonnegative_integer
@@ -17,6 +18,28 @@ from .tool_runner import ToolRunResult, run_tool
 
 
 DEFAULT_ANALYZE_INACTIVITY_TIMEOUT_S = 600
+
+
+def hdr10plus_analysis_options(encoder_options, *, include_profile=True) -> dict:
+    options = encoder_options or {}
+    width = hdr10plus_analysis_width(options.get("hdr10plus_analysis_width"))
+    analysis = {"analysis_width": width} if width != 256 else {}
+    if include_profile and str(options.get("hdr10plus_profile", "A")).strip().upper() == "B":
+        analysis["profile"] = "B"
+        analysis["target_nits"] = options.get("hdr10plus_target_nits", DEFAULT_HDR10PLUS_TARGET_NITS)
+    return analysis
+
+
+def _matches_profile_b(payload, target_nits):
+    header = payload.get("JSONInfo")
+    return (
+        isinstance(header, dict) and header.get("HDR10plusProfile") == "B"
+        and all(
+            frame.get("BezierCurveData")
+            and int(frame.get("TargetedSystemDisplayMaximumLuminance", 0)) == target_nits
+            for frame in payload["SceneInfo"]
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,10 +107,12 @@ class HDR10PlusGeneratorClient:
         run_tool_fn: Callable[..., ToolRunResult] = run_tool,
         ffmpeg_path: str | Path | None = None,
         ffprobe_path: str | Path | None = None,
+        analysis_width: int | None = None,
     ) -> None:
         self.executable = str(executable or "")
         self.ffmpeg_path = str(ffmpeg_path or "").strip()
         self.ffprobe_path = str(ffprobe_path or "").strip()
+        self.analysis_width = hdr10plus_analysis_width(analysis_width)
         self._worker = worker
         self._log = log
         self._run_tool = run_tool_fn
@@ -95,7 +120,10 @@ class HDR10PlusGeneratorClient:
     def build_version_command(self) -> list[str]:
         return [self.executable, "--version"]
 
-    def build_analyze_command(self, input_path: str | Path, output_path: str | Path) -> list[str]:
+    def build_analyze_command(
+        self, input_path: str | Path, output_path: str | Path, *,
+        analysis_width=None, profile="A", target_nits=DEFAULT_HDR10PLUS_TARGET_NITS,
+    ) -> list[str]:
         command = [
             self.executable,
             "analyze",
@@ -111,6 +139,11 @@ class HDR10PlusGeneratorClient:
             command.extend(["--ffmpeg", self.ffmpeg_path])
         if self.ffprobe_path:
             command.extend(["--ffprobe", self.ffprobe_path])
+        width = self.analysis_width if analysis_width is None else hdr10plus_analysis_width(analysis_width)
+        if width != 256:
+            command.extend(["--analysis-width", str(width)])
+        if profile == "B":
+            command.extend(["--profile", profile, "--target-nits", str(target_nits)])
         return command
 
     def probe_version(self, *, timeout_s: int | float = 15) -> HDR10PlusGeneratorResult:
@@ -122,14 +155,26 @@ class HDR10PlusGeneratorClient:
         output_path: str | Path,
         *,
         timeout_s: int | float | None = DEFAULT_ANALYZE_INACTIVITY_TIMEOUT_S,
+        analysis_width: int | None = None,
+        profile: str = "A",
+        target_nits: int = DEFAULT_HDR10PLUS_TARGET_NITS,
     ) -> HDR10PlusGeneratorResult:
         output = Path(output_path)
         source = Path(input_path)
         if metadata_output_conflicts_with_sources(output, source):
             return HDR10PlusGeneratorResult(False, 2, error="OUTPUT_INPUT_COLLISION", message="Ein- und Ausgabepfad müssen verschieden sein.")
+        if profile == "B":
+            try:
+                target_nits = nonnegative_integer(target_nits)
+            except (TypeError, ValueError):
+                target_nits = 0
+            if not 1 <= target_nits <= 10_000:
+                return HDR10PlusGeneratorResult(
+                    False, 2, error="INVALID_TARGET_NITS", message="Profil B benötigt eine Referenzhelligkeit von 1–10000 Nits.",
+                )
         output.unlink(missing_ok=True)
         result = self._invoke(
-            self.build_analyze_command(input_path, output),
+            self.build_analyze_command(input_path, output, analysis_width=analysis_width, profile=profile, target_nits=target_nits),
             timeout_s=timeout_s,
             label="HDR10+ Generator Analyse",
             activity_file=output,
@@ -146,6 +191,8 @@ class HDR10PlusGeneratorClient:
                     )
                 return replace(result, diagnostic_output_preserved=True)
             output.unlink(missing_ok=True)
+            if profile == "B" and result.error == "INVALID_JSON_RESPONSE":
+                return replace(result, message=f"Profil B benötigt HDRPlusGenerator ab 0.3.0. {result.message}")
             return result
         if not output.is_file() or output.stat().st_size <= 0:
             return self._failed_from(result, "OUTPUT_MISSING", "Generator meldet Erfolg, aber hdr10plus.json fehlt oder ist leer.")
@@ -158,6 +205,11 @@ class HDR10PlusGeneratorClient:
         if not valid:
             output.unlink(missing_ok=True)
             return self._failed_from(result, "OUTPUT_INVALID_HDR10PLUS", contract_error)
+        if profile == "B" and not _matches_profile_b(payload, target_nits):
+            output.unlink(missing_ok=True)
+            return self._failed_from(
+                result, "OUTPUT_PROFILE_MISMATCH", "HDR10+-Metadaten entsprechen nicht dem gewählten Profil B und der Referenzhelligkeit.",
+            )
 
         failed = validate_generator_frame_contract(result, payload, self._failed_from)
         if failed is not None:
@@ -324,4 +376,5 @@ __all__ = [
     "HDR10PlusGeneratorClient",
     "HDR10PlusGeneratorResult",
     "generator_executable_available",
+    "hdr10plus_analysis_options",
 ]

@@ -18,7 +18,7 @@ class WorkflowVerificationService:
         self._duration_repair_service = duration_repair_service
         self._logger = logger
 
-    def verify(self, ctx) -> None:
+    def verify(self, ctx, *, allow_duration_repair=True) -> None:
         expected = getattr(ctx, "expected_media_contract", None)
         source_has_audio = bool(getattr(ctx.analysis, "audio_streams", []) or [])
         required_audio = bool(expected.audio_tracks) if expected is not None else source_has_audio
@@ -43,13 +43,14 @@ class WorkflowVerificationService:
                 self._log_warnings(result)
                 self._log_success(result, ctx)
                 return
-            result = try_duration_repair(ctx, result, required_audio, self._duration_repair_service)
-            ctx.verify_result = result
-            if result.ok:
-                ctx.keep_failed_output = True
-                self._log_warnings(result)
-                self._log_success(result, ctx)
-                return
+            if allow_duration_repair:
+                result = try_duration_repair(ctx, result, required_audio, self._duration_repair_service)
+                ctx.verify_result = result
+                if result.ok:
+                    ctx.keep_failed_output = True
+                    self._log_warnings(result)
+                    self._log_success(result, ctx)
+                    return
             preserve_failed_verification_output(ctx, result, logger=self._logger)
             self._log_failure(result)
             raise RuntimeError(f"Verify fehlgeschlagen: {self._detail(result)}")

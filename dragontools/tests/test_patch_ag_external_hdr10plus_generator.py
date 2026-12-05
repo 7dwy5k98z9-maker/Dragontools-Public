@@ -92,6 +92,34 @@ def test_pq_without_hdr10plus_is_accepted_but_existing_hdr10plus_is_not_regenera
     assert existing.eligible is False and existing.code == "HDR10PLUS_PRESENT"
 
 
+@pytest.mark.parametrize(("transfer", "primaries", "sdr_enabled", "expected"), [
+    ("smpte2084", "bt2020", False, True),
+    ("bt709", "bt709", True, True),
+    ("bt709", "bt709", False, False),
+])
+def test_preview_plans_dv81_and_hdr10plus_from_the_final_pq_picture(transfer, primaries, sdr_enabled, expected):
+    from dragontools.core.rules_preview import build_rules_preview
+
+    media = _media(transfer=transfer, primaries=primaries)
+    preview = build_rules_preview(
+        media.path, media_info=media, tools=SimpleNamespace(ffprobe=""), standard_container="mp4",
+        default_encoder_options={
+            "dv81_generator_enabled": True, "sdr_hdr_enabled": sdr_enabled,
+            "_sdr_hdr_libplacebo_available": True, "_hdr10plus_generator_available": True,
+            "hdr10plus_generator_enabled": True,
+        },
+    )
+    assert preview["target_container"] == "mp4"
+    assert preview["pipeline"] == "standard"
+    assert preview["generate_dv81"] is expected
+    assert preview["generate_hdr10plus"] is expected
+    if expected:
+        from dragontools.core.batch_preflight_formatting import _hdr_summary
+
+        assert "HDR10+ Profil A erzeugen" in _hdr_summary(preview)
+        assert "Dolby Vision 8.1 erzeugen" in _hdr_summary(preview)
+
+
 @pytest.mark.parametrize("dv", (False, True))
 @pytest.mark.parametrize("strip_only", (False, True))
 def test_mediainfo_color_family_does_not_hide_hdr10plus_generation(dv, strip_only):
@@ -569,7 +597,7 @@ def test_tool_paths_resolve_custom_generator_and_standard_davinci_install(monkey
 def test_source_packager_keeps_standalone_generator_project_separate_from_pyinstaller():
     root = Path(__file__).resolve().parents[2]
     source_zip = (root / "DragonTools_Source_ZIP.bat").read_text(encoding="utf-8")
-    build = (root / "build_v9.bat").read_text(encoding="utf-8")
+    build = (root / "build.bat").read_text(encoding="utf-8")
     assert "create_source_release_zip" in source_zip
     assert "dragon_hdr10plus_generator" not in build
 
@@ -621,6 +649,22 @@ def test_generator_client_keeps_path_fallback_when_tool_paths_are_omitted(tmp_pa
     command = HDR10PlusGeneratorClient(str(exe)).build_analyze_command("in.mkv", "out.json")
     assert "--ffmpeg" not in command
     assert "--ffprobe" not in command
+
+
+def test_generator_client_rejects_profile_a_metadata_for_a_profile_b_request(tmp_path):
+    exe = _fake_executable(tmp_path)
+    output = tmp_path / "hdr10plus.json"
+
+    def fake_run(command, **_kwargs):
+        assert command[-4:] == ["--profile", "B", "--target-nits", "600"]
+        output.write_text('{"JSONInfo":{"HDR10plusProfile":"A"},"SceneInfo":[{"SequenceFrameIndex":0}]}', encoding="utf-8")
+        return ToolRunResult(command=list(command), returncode=0, stdout='{"success":true,"frames":1}')
+
+    result = HDR10PlusGeneratorClient(str(exe), run_tool_fn=fake_run).analyze(
+        tmp_path / "source.mkv", output, profile="B", target_nits=600,
+    )
+    assert result.error == "OUTPUT_PROFILE_MISMATCH"
+    assert not output.exists()
 
 
 def test_generator_failure_preserves_valid_json_as_untrusted_diagnostic(tmp_path):

@@ -1,4 +1,4 @@
-Dragon Tools V10.0.0 - Build-Hinweise
+Dragon Tools V10.0.1 - Build-Hinweise
 =====================================
 
 Diese Hinweise gelten für den aktuellen DragonTools-Quellstand unter Windows 10/11.
@@ -34,7 +34,7 @@ Build starten
 -------------
 Den Build aus einer Eingabeaufforderung im Projektordner starten:
 
-   build_v9.bat
+   build.bat
 
 Der Builder prüft vor PyInstaller faster_whisper und ctranslate2 inklusive Versionsgrenzen.
 Fehlen die Pakete oder liegen sie außerhalb der freigegebenen Constraints, installiert/repariert
@@ -44,7 +44,7 @@ und danach lokal gecacht.
 
 Das fertige Programm liegt anschließend unter:
 
-   dist\DragonToolsV10.0.0\
+   dist\DragonToolsV10.0.1\
 
 Prüfung vor einer Veröffentlichung
 ----------------------------------

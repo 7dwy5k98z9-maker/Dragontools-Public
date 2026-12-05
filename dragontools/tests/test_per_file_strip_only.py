@@ -270,3 +270,49 @@ def test_strip_only_context_menu_uses_current_multi_selection():
     assert "Strip-Only für Auswahl" in source
     assert "self._toggle_strip_only(paths)" in source
     assert "Nur diese Datei Strip-Only" not in source
+
+
+def test_live_move_only_context_marks_waiting_selection_and_protects_active_file(qtbot, monkeypatch):
+    from unittest.mock import Mock
+
+    from PyQt6.QtWidgets import QMenu, QMessageBox, QPushButton, QWidget
+    from dragontools.gui.convert_widget_file_queue import FileListWidget
+    from dragontools.gui.convert_widget_queue_context_actions import ConvertWidgetQueueContextActionsMixin
+    from dragontools.gui.convert_widget_queue_override_actions import ConvertWidgetQueueOverrideActionsMixin
+    from dragontools.gui.convert_widget_queue_target_actions import ConvertWidgetQueueTargetActionsMixin
+
+    class Owner(ConvertWidgetQueueContextActionsMixin, ConvertWidgetQueueOverrideActionsMixin,
+                ConvertWidgetQueueTargetActionsMixin, QWidget):
+        pass
+
+    owner = Owner()
+    qtbot.addWidget(owner)
+    paths = [r"C:\in\one.mkv", r"C:\in\two.mkv", r"C:\in\active.mkv"]
+    rows = FileListWidget(owner)
+    for path in paths:
+        rows.add_path(path)
+    for index in range(rows.count()):
+        rows.item(index).setSelected(True)
+    rows.resize(600, 200)
+    rows.show()
+    button = QPushButton(owner)
+    button.setEnabled(False)
+    worker = SimpleNamespace(update_override=Mock(side_effect=lambda path, _: path != paths[-1]))
+    owner._ui = SimpleNamespace(file_list=rows, move_only_btn=button)
+    owner._state = SimpleNamespace(thread=worker, file_overrides={})
+    owner._controller = SimpleNamespace(is_file_active=lambda path: path == paths[-1], active_worker=lambda: worker)
+    owner._is_queue_blocking_move_active = lambda: False
+    owner._guard_queue_edit_allowed = lambda _: True
+    owner.update_queue_label = Mock()
+    owner._log = Mock()
+    owner._refresh_queue_window = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", Mock())
+
+    def pick(menu, _):
+        action = next(item for item in menu.actions() if item.text().startswith("🚚 Nur verschieben"))
+        assert action.isEnabled() and action.isCheckable()
+        action.trigger()
+
+    monkeypatch.setattr(QMenu, "exec", pick)
+    owner._ctx_menu(rows.visualItemRect(rows.item(0)).center())
+    assert owner._state.file_overrides == {path: {"processing_mode": "move_only"} for path in paths[:2]}

@@ -129,6 +129,20 @@ def format_gb(value: int | None) -> str:
     return f"{value / (1024 ** 3):.1f} GB"
 
 
+def _move_only_preflight(src, move):
+    try:
+        if not src.is_file():
+            return {}, ["Quelldatei zum Verschieben nicht vorhanden."], True
+        size = src.stat().st_size
+    except OSError as exc:
+        return {}, [f"Quelldatei nicht erreichbar: {exc}"], True
+    move_info, warnings, error = _move_destination_preflight(dict(move or {}), src, required_bytes=size)
+    return {
+        "final_output_path": str(src), "source_size": size,
+        "output_required_bytes": 0, "move_required_bytes": size, **move_info,
+    }, warnings, error
+
+
 def filesystem_preflight(
     path: str,
     preview: dict[str, Any],
@@ -142,6 +156,8 @@ def filesystem_preflight(
     error = False
 
     src = Path(path)
+    if preview.get("pipeline") == "move_only":
+        return _move_only_preflight(src, preview.get("move"))
     container = _text(preview.get("target_container"), "mkv").lstrip(".").lower()
     output_codec = (preview.get("target_codec") or codec) if preview_uses_strip_only(preview) else codec
     paths = _planned_output_paths(

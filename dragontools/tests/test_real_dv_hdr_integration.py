@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -328,10 +330,9 @@ def test_real_generated_hdr10plus_metadata_inject_extract_roundtrip(tmp_path: Pa
             pass
 
 
-def test_real_built_hdr10plus_generator_exe_uses_explicit_tool_paths(tmp_path: Path):
+@pytest.mark.parametrize("profile", ["A", "B"])
+def test_real_built_hdr10plus_generator_exe_uses_explicit_tool_paths(tmp_path: Path, profile):
     """Exercise the packaged generator process, not only its Python library."""
-    import os
-
     exe = Path(os.environ.get("DRAGONTOOLS_HDR10PLUS_GENERATOR_EXE", ""))
     if not exe.is_file():
         pytest.skip("Built HDRPlusGenerator.exe not provided by the integration runner")
@@ -353,11 +354,14 @@ def test_real_built_hdr10plus_generator_exe_uses_explicit_tool_paths(tmp_path: P
         ffmpeg_path=env.ffmpeg,
         ffprobe_path=env.ffprobe,
     )
-    result = client.analyze(base_hevc, generated_json, timeout_s=60)
+    result = client.analyze(base_hevc, generated_json, timeout_s=60, profile=profile, target_nits=600)
     assert result.success, (result.error, result.message, result.command)
     assert generated_json.is_file() and generated_json.stat().st_size > 0
     assert "--ffmpeg" in result.command and env.ffmpeg in result.command
     assert "--ffprobe" in result.command and env.ffprobe in result.command
+    payload = json.loads(generated_json.read_text(encoding="utf-8"))
+    assert payload["JSONInfo"]["HDR10plusProfile"] == profile
+    assert all(("BezierCurveData" in frame) is (profile == "B") for frame in payload["SceneInfo"])
 
     service = HDR10PlusBitstreamService(hdr10plus_tool_path=env.hdr10plus_tool, log=lambda *_: None)
     assert service.inject_metadata(
@@ -372,3 +376,135 @@ def test_real_built_hdr10plus_generator_exe_uses_explicit_tool_paths(tmp_path: P
         scratch_json=extracted_json,
         expected_json=generated_json,
     )
+
+
+@pytest.mark.parametrize(("container", "hdrplus_mode"), [
+    ("mkv", "generate"), ("mp4", "generate"), ("mkv", "existing"), ("mkv", "off"),
+])
+def test_real_dv81_generation_preserves_timing_and_tracks(tmp_path, container, hdrplus_mode):
+    from dragontools.worker.dv81_generation_service import HDRMetadataRemuxService
+    from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClient
+
+    exe = Path(os.environ.get("DRAGONTOOLS_HDR10PLUS_GENERATOR_EXE", ""))
+    if not exe.is_file():
+        pytest.skip("Built HDRPlusGenerator.exe not provided by the integration runner")
+    env = external_media_environment()
+    assert not env.missing
+    tools = SimpleNamespace(
+        ffprobe=env.ffprobe, ffmpeg=env.ffmpeg, mkvmerge=env.mkvmerge, dovi_tool=env.dovi_tool,
+        hdr10plus_tool=env.hdr10plus_tool, hdr10plus_generator=str(exe),
+    )
+    source = tmp_path / f"base.{container}"
+    subs = tmp_path / "sub.srt"
+    subs.write_text("1\n00:00:00,250 --> 00:00:00,750\nTest\n", encoding="ascii")
+    chapters = tmp_path / "chapters.txt"
+    chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=Testkapitel\n", encoding="ascii")
+    _run([
+        env.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=24:d=2",
+        "-f", "lavfi", "-i", "sine=d=2", "-i", str(subs), "-i", str(chapters),
+        "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map_chapters", "3",
+        "-vf", "setpts=PTS+gte(N\\,15)", "-fps_mode", "vfr",
+        "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+        "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
+        "-c:a", "aac", "-metadata:s:a:0", "language=jpn", "-c:s", "mov_text" if container == "mp4" else "srt",
+        "-metadata:s:s:0", "language=deu", "-disposition:s:0", "forced", str(source),
+    ])
+    if hdrplus_mode == "existing":
+        metadata = tmp_path / "source.json"
+        raw = tmp_path / "base.hevc"
+        _run([env.ffmpeg, "-v", "error", "-i", str(source), "-map", "0:v", "-c", "copy", str(raw)])
+        client = HDR10PlusGeneratorClient(str(exe), ffmpeg_path=env.ffmpeg, ffprobe_path=env.ffprobe)
+        assert client.analyze(raw, metadata).success
+        injected = tmp_path / "hdrplus.hevc"
+        assert HDR10PlusBitstreamService(hdr10plus_tool_path=env.hdr10plus_tool, log=lambda *_: None).inject_metadata(
+            _run_callback, input_hevc=raw, metadata_json=metadata, output_hevc=injected,
+        )
+        base = tmp_path / "existing.mkv"
+        result = run_tool([env.mkvmerge, "-o", base, injected, "--no-video", source], timeout_s=30)
+        assert result.returncode in (0, 1), result.combined_output
+        source = base
+        tools.hdr10plus_generator = str(tmp_path / "unavailable.exe")
+
+    ctx = SimpleNamespace(
+        output_path=source, strip_only=False, pipeline_verified_hdr10plus=False,
+        effective_encoder_options={
+            "hdr10plus_analysis_width": 512, "hdr10plus_profile": "B", "hdr10plus_target_nits": 600,
+        },
+        dv81_add_hdr10plus=hdrplus_mode == "generate", expected_media_contract=None,
+    )
+    checksum_command = [
+        env.ffmpeg, "-v", "error", "-i", str(source), "-map", "0:v:0",
+        "-fps_mode", "passthrough", "-f", "framemd5", "-",
+    ]
+    before = _run(checksum_command).stdout
+    logger = SimpleNamespace(info=lambda *_: None, warn=lambda *_: None, error=lambda *_: None)
+    HDRMetadataRemuxService(tools=tools, logger=logger).apply(ctx)
+    assert ctx.pipeline_verified_dolby_vision
+    assert ctx.pipeline_verified_hdr10plus == (hdrplus_mode != "off")
+    after = _run(checksum_command).stdout
+    assert [row.rsplit(",", 1)[-1] for row in before.splitlines() if row.startswith("0,")] == [
+        row.rsplit(",", 1)[-1] for row in after.splitlines() if row.startswith("0,")
+    ]
+
+
+@pytest.mark.parametrize("first,second", [("--hdr10plus", "--dv81"), ("--dv81", "--hdr10plus")])
+def test_real_metadata_cli_adds_selected_metadata_and_preserves_existing(tmp_path, monkeypatch, first, second):
+    from dragontools import hdr_metadata_cli
+
+    exe = Path(os.environ.get("DRAGONTOOLS_HDR10PLUS_GENERATOR_EXE", ""))
+    if not exe.is_file():
+        pytest.skip("Built HDRPlusGenerator.exe not provided by the integration runner")
+    env = external_media_environment()
+    assert not env.missing
+    tools = SimpleNamespace(
+        ffprobe=env.ffprobe, ffmpeg=env.ffmpeg, mkvmerge=env.mkvmerge, dovi_tool=env.dovi_tool,
+        hdr10plus_tool=env.hdr10plus_tool, hdr10plus_generator=str(exe),
+    )
+    monkeypatch.setattr(hdr_metadata_cli, "get_tool_paths", lambda: tools)
+    raw = tmp_path / "source.hevc"
+    source = tmp_path / "source.mkv"
+    target = tmp_path / "target.mkv"
+    _make_pq_hevc(ffmpeg=env.ffmpeg, target=raw, frames=12)
+    _run([env.mkvmerge, "-o", str(source), str(raw)])
+    original = source.read_bytes()
+
+    assert hdr_metadata_cli.main([str(source), first, "--profile", "A", "--output", str(target)]) == 0
+    assert source.read_bytes() == original
+
+    def metadata(path):
+        report = _run([
+            env.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_frames", "-of", "json", str(path),
+        ])
+        payload = json.loads(report.stdout)
+        video = payload["streams"][0]
+        dv81 = any(row.get("dv_profile") == 8 and row.get("dv_bl_signal_compatibility_id") == 1
+                   for row in video.get("side_data_list", []))
+        hdrplus = any("2094-40" in row["side_data_type"]
+                      for frame in payload["frames"] for row in frame.get("side_data_list", []))
+        return hdrplus, dv81
+
+    assert metadata(target) == (first == "--hdr10plus", first == "--dv81")
+    assert hdr_metadata_cli.main([str(target), second, "--profile", "A", "--replace-original"]) == 0
+    assert metadata(target) == (True, True)
+    assert source.read_bytes() == original
+    embedded = tmp_path / "embedded.json"
+    _run([env.hdr10plus_tool, "extract", str(target), "-o", str(embedded)])
+    assert json.loads(embedded.read_text(encoding="utf-8"))["JSONInfo"]["HDR10plusProfile"] == "A"
+
+
+def test_real_metadata_remux_rejects_sdr_without_publishing(tmp_path):
+    from dragontools.worker.dv81_generation_service import HDRMetadataRemuxService
+
+    env = external_media_environment()
+    assert not env.missing
+    raw = tmp_path / "sdr.hevc"
+    source = tmp_path / "sdr.mkv"
+    target = tmp_path / "untouched.mkv"
+    _make_hevc(ffmpeg=env.ffmpeg, target=raw, frames=12)
+    _run([env.mkvmerge, "-o", str(source), str(raw)])
+    original = source.read_bytes()
+    service = HDRMetadataRemuxService(tools=env, logger=lambda *_: None)
+    with pytest.raises(ValueError, match="PQ"):
+        service.remux(source, target, hdr10plus=True, dv81=True)
+    assert source.read_bytes() == original
+    assert not target.exists()

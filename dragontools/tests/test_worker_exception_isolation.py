@@ -131,7 +131,6 @@ def test_converter_error_still_emits_result_when_verbose_and_report_fail(monkeyp
         raise OSError('diagnostic destination unavailable')
     def workflow(*args):
         raise ValueError('conversion failed')
-    monkeypatch.setattr(module, 'configure_optional_file_runtime', lambda *a: None)
     monkeypatch.setattr(module.ConverterFileExecutor, '_check_source_visual_quality', lambda *a: True)
     monkeypatch.setattr(module, 'write_conversion_error_report', broken)
     monkeypatch.setattr(diagnostics, 'write_manual_crash_note',

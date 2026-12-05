@@ -228,8 +228,8 @@ class ConvertWidgetOverrideDialogHelper(ConvertOverrideGroupBuilderMixin):
         hdrgen_combo = controls["hdrgen_combo"]
 
         processing_mode = processing_combo.currentData()
-        if processing_mode == "strip_only":
-            ov["processing_mode"] = "strip_only"
+        if processing_mode in {"strip_only", "move_only"}:
+            ov["processing_mode"] = processing_mode
         else:
             ov.pop("processing_mode", None)
         ov.pop("strip_only", None)

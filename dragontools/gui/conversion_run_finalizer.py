@@ -7,6 +7,7 @@ import time
 import traceback
 
 from ..core.run_summary import build_run_summary
+from ..core.file_override_normalization import is_move_only
 from .conversion_run_reporting import RunCompletionReport, report_completion, notify_completion, notify_finalization_error
 
 
@@ -23,6 +24,14 @@ def _safe_log(callback, message: str, level: str) -> None:
             exc,
             exc_info=True,
         )
+
+
+def _keep_finished_move_queue(state, keep_move_queue, move_errors):
+    finished = getattr(state, "fertig", ())
+    if keep_move_queue or (move_errors and finished):
+        return True
+    overrides = getattr(state, "file_overrides", {})
+    return any(is_move_only(overrides.get(path)) for path in finished)
 
 
 class ConversionRunFinalizerMixin:
@@ -65,7 +74,7 @@ class ConversionRunFinalizerMixin:
                     status="aborted" if getattr(finished_thread, "abort_requested", False) else "completed")
             finally:
                 try:
-                    if not keep_move_queue and not (report.move_errors and self._state.fertig):
+                    if not _keep_finished_move_queue(self._state, keep_move_queue, report.move_errors):
                         self._clear()
                 except Exception as exc:
                     log(f"⚠️ Run-Aufräumen fehlgeschlagen: {exc}", "warn")

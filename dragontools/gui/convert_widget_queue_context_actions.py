@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QMenu, QMessageBox
 from .media_info_dialog import MediaInfoDialog
 from .file_worker_pause import add_file_worker_pause_action
 from ..core.models import normalize_override_dict
+from ..core.file_override_normalization import is_move_only
 from ..core.encoder_profile_override import file_override_may_enable_encoder_option
 from ..core.path_syntax import display_name
 from ..rules.move_rules import planned_target_dir
@@ -48,9 +49,13 @@ class ConvertWidgetQueueContextActionsMixin:
             menu.exec(self._ui.file_list.mapToGlobal(pos))
             return
         menu.addSeparator()
-        move_label = f"Nur Auswahl verschieben ({len(selected_paths)}) …" if len(selected_paths) > 1 else "Nur verschieben …"
-        move_action = menu.addAction(move_label, lambda paths=tuple(selected_paths): self._start_move_only(paths))
-        move_action.setEnabled(self._ui.move_only_btn.isEnabled())
+        move_label = f"🚚 Nur verschieben für Auswahl ({len(selected_paths)})" if len(selected_paths) > 1 else "🚚 Nur verschieben"
+        move_action = menu.addAction(move_label, lambda paths=tuple(selected_paths): self._toggle_move_only(paths))
+        move_action.setCheckable(True)
+        move_action.setChecked(all(is_move_only(self._state.file_overrides.get(path)) for path in selected_paths))
+        move_action.setToolTip("Nach Warteschlangenreihenfolge ohne Konvertierung zum Verschieben bereitstellen.")
+        if self._ui.move_only_btn.isEnabled():
+            menu.addAction("🚚 Auswahl jetzt verschieben …", lambda paths=tuple(selected_paths): self._start_move_only(paths))
         strip_selected = all(
             normalize_override_dict(self._state.file_overrides.get(selected, {})).get("processing_mode") == "strip_only"
             for selected in selected_paths

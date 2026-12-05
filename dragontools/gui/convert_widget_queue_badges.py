@@ -8,7 +8,7 @@ from .ui_helpers import file_list_runtime_text
 
 from ..core.models import normalize_override_dict
 from ..core.encoder_profile_override import MODE_TO_SCALE_LABEL, normalize_encoder_override
-from ..core.file_override_normalization import effective_strip_only
+from ..core.file_override_normalization import effective_strip_only, is_move_only
 from ..core.path_syntax import display_name
 from ..core.settings_postprocess import DEFAULT_NFO_ENABLED, DEFAULT_NFO_TIMING, DEFAULT_TRICKPLAY_ENABLED, SET_KEY_NFO_ENABLED, SET_KEY_NFO_TIMING, SET_KEY_TRICKPLAY_ENABLED
 
@@ -31,6 +31,8 @@ class ConvertWidgetQueueBadgesMixin:
 
     def _override_label_tags(self, path: str) -> list[str]:
         ov   = normalize_override_dict(self._state.file_overrides.get(path, {}))
+        if is_move_only(ov):
+            return ["🚚 Nur verschieben"]
         tags = self._processing_badges(path, ov)
         if ov.get("audio_mode") == "custom":
             tags.append(f"Audio:{ov.get('audio_mode')}")
@@ -61,6 +63,8 @@ class ConvertWidgetQueueBadgesMixin:
 
     def _processing_badges(self, path: str, ov: dict | None = None) -> list[str]:
         ov = normalize_override_dict(ov or self._state.file_overrides.get(path, {}))
+        if is_move_only(ov):
+            return ["🚚 Nur verschieben"]
         strip_checkbox = getattr(self, "strip_cb", None)
         if effective_strip_only(bool(strip_checkbox and strip_checkbox.isChecked()), ov):
             badges = ["Verarbeitung: Strip-Only"]
@@ -82,6 +86,7 @@ class ConvertWidgetQueueBadgesMixin:
         preserves_dv = (
             pipeline in {"dv", "av1_dv"}
             or bool(preview.get("dv_preserved"))
+            or bool(preview.get("generate_dv81"))
             or bool("dv_preserved" not in preview and video.get("has_dv") and preview.get("effective_preserve_dv"))
         )
         preserves_hdr10plus = (

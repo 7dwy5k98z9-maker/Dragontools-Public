@@ -233,7 +233,7 @@ def test_runtime_smoke_imports_package_without_init_alias(monkeypatch):
 def test_incomplete_source_validation_reports_inventory_error(tmp_path):
     from dragontools.core.release_validation import validate_release
     (tmp_path/'dragontools').mkdir()
-    (tmp_path/'build_v9.bat').write_text('echo build\n',encoding='utf-8')
+    (tmp_path/'build.bat').write_text('echo build\n',encoding='utf-8')
     checks=validate_release(tmp_path,mode='source')
     assert any(c.status=='error' and 'Inventar' in c.title for c in checks)
 
@@ -247,7 +247,7 @@ def test_public_release_requires_native_builder_dependency(tmp_path):
     for name in PUBLIC_SOURCE_REQUIRED_ROOT_FILES:
         path=root/name; path.parent.mkdir(parents=True,exist_ok=True)
         path.write_text('public\n',encoding='utf-8')
-    (root/'build_v9.bat').write_text('python -m extras.release_pyinstaller DragonToolsV9.py\n',encoding='utf-8')
+    (root/'build.bat').write_text('python -m extras.release_pyinstaller DragonToolsV9.py\n',encoding='utf-8')
     target=tmp_path/'release.zip'; target.write_bytes(b'previous release')
     with pytest.raises(FileNotFoundError,match='release_pyinstaller'):
         create_source_release_zip(root,target)

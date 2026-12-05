@@ -95,6 +95,7 @@ class ParallelConverterThread(
         self._logger = create_worker_logger(
             settings=worker_settings_snapshot(),
             gui_callback=self.log_line.emit,
+            job_name="Konvertierung",
         )
         self.log_file_path = str(self._logger.log_file) if self._logger.log_file else None
         self._run_start_ts: float | None = None

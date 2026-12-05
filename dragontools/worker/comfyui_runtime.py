@@ -131,7 +131,7 @@ def _auto_start_and_wait(worker, tools, options: dict, client: ComfyUIClient, *,
         now = time.monotonic()
         if last_attempt and now - last_attempt < 60.0:
             dispatch_log(worker.log, 
-                "⚠️ ComfyUI wurde vor weniger als 60 s bereits automatisch gestartet; "
+                "ComfyUI wurde vor weniger als 60 s bereits automatisch gestartet; "
                 "kein zweiter Launcher wird parallel geöffnet.",
                 "warn",
             )
@@ -164,7 +164,7 @@ def _auto_start_and_wait(worker, tools, options: dict, client: ComfyUIClient, *,
                 return last_health
 
         dispatch_log(worker.log, 
-            f"⚠️ ComfyUI wurde gestartet, die API ist nach {wait_seconds} s aber weiterhin nicht erreichbar.",
+            f"ComfyUI wurde gestartet, die API ist nach {wait_seconds} s aber weiterhin nicht erreichbar.",
             "warn",
         )
         return last_health
@@ -268,7 +268,7 @@ def _log_readiness(
 ) -> None:
     if not health.success:
         dispatch_log(worker.log, 
-            "⚠️ SDR→HDR Backend: ComfyUI gewählt, aber die lokale API ist nicht erreichbar; "
+            "SDR→HDR Backend: ComfyUI gewählt, aber die lokale API ist nicht erreichbar; "
             "bestehende Standardpfade bleiben unverändert.", "warn",
         )
         return

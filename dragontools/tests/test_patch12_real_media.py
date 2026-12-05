@@ -230,7 +230,8 @@ def test_styled_srt_is_mp4_sidecar_without_duplicate_srt(tmp_path, tools):
 
 
 @pytest.mark.parametrize("container", ["mkv", "mp4"])
-def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tools, qapp, container):
+@pytest.mark.parametrize("replace_original", [False, True])
+def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tools, qapp, container, replace_original):
     from dragontools.gui.subtitle_widget_workers import _InjectWorker
 
     source = video(tmp_path / f"Clip.{container}", tools)
@@ -238,6 +239,7 @@ def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tool
     worker = _InjectWorker(
         [str(source)], str(srt), "deu", False, tools, "Styled German",
         subtitle_rules=STYLED_SRT_RULES,
+        replace_original=replace_original,
     )
     logs = []
     worker.log.connect(logs.append)
@@ -249,7 +251,9 @@ def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tool
             "Clip.de.default.forced.ass", "Clip.de.default.forced.srt", "Clip.mp4",
         ]
     else:
-        output = tmp_path / "Clip_sub.mkv"
+        separate_output = tmp_path / "Clip_sub.mkv"
+        output = source if replace_original else separate_output
+        assert separate_output.exists() is not replace_original
         tracks = probe(output, tools)["streams"]
         ass = next(row for row in tracks if row["codec_type"] == "subtitle")
         assert ass["codec_name"] == "ass"
@@ -258,6 +262,24 @@ def test_subtitle_tab_applies_global_srt_style_and_filename_flags(tmp_path, tool
         extracted = tmp_path / "extracted.ass"
         run([tools.ffmpeg, "-v", "error", "-i", str(output), "-map", "0:s:0", "-c", "copy", str(extracted)])
         _assert_shaded_ass(extracted)
+
+
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+def test_subtitle_tab_replaces_original_in_its_existing_container(tmp_path, tools, qapp, container):
+    from dragontools.gui.subtitle_widget_workers import _InjectWorker
+
+    source = video(tmp_path / f"Clip.{container}", tools)
+    sub = text_subtitle(tmp_path / "Clip.de.forced.srt")
+    worker = _InjectWorker([str(source)], str(sub), "deu", False, tools, replace_original=True)
+    logs = []
+    worker.log.connect(logs.append)
+    worker.run()
+    assert any("Original nach Prüfung ersetzt" in line for line in logs), logs
+    streams = probe(source, tools)["streams"]
+    assert [row["codec_type"] for row in streams] == ["video", "audio", "subtitle"]
+    assert streams[-1]["disposition"]["forced"] == 1
+    assert streams[-1]["disposition"]["default"] == 0
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted((source.name, sub.name))
 
 
 @pytest.mark.parametrize(

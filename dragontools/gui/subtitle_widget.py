@@ -169,6 +169,18 @@ class SubtitleWidget(QWidget):
         title_row.addWidget(self.inj_title)
         v.addLayout(title_row)
 
+        output_row = QHBoxLayout()
+        output_row.addWidget(QLabel("Ausgabe"))
+        self.inj_output = QComboBox()
+        self.inj_output.addItem("Separate Datei mit _sub", "separate")
+        self.inj_output.addItem("Original nach Prüfung ersetzen", "replace")
+        self.inj_output.setToolTip(
+            "Beim Ersetzen übernimmt die geprüfte Ausgabe den bisherigen Dateinamen. "
+            "Die bisherige Videodatei wird dadurch ersetzt."
+        )
+        output_row.addWidget(self.inj_output, 1)
+        v.addLayout(output_row)
+
         self.inj_progress = QProgressBar()
         self.inj_log      = QTextEdit(); self.inj_log.setReadOnly(True); self.inj_log.setMaximumHeight(120)
         self.inj_start    = QPushButton("▶ Einfügen starten")
@@ -197,6 +209,7 @@ class SubtitleWidget(QWidget):
                 self.inj_forced.isChecked(), self.tools,
                 title=self.inj_title.currentText().strip() or ("Deutsch" if self.inj_lang.currentData() == "deu" else "Englisch"),
                 subtitle_rules=load_rule_settings("subtitle_rules"),
+                replace_original=self.inj_output.currentData() == "replace",
             )
             self._wire("inject", worker, self.inj_progress, self.inj_log, self.inj_start, self.inj_cancel)
             worker.start()

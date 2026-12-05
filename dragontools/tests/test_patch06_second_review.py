@@ -7,6 +7,16 @@ from types import SimpleNamespace
 import pytest
 
 
+def _comfyui_sdr_source(*, hdr=False, frame_rate_mode="CFR"):
+    return SimpleNamespace(
+        is_hdr=hdr, has_dv=False, has_hdrplus=False, audio_streams=[], subtitle_streams=[],
+        primary_video=SimpleNamespace(
+            codec="hevc", color_primaries="bt709", color_transfer="bt709", color_space="bt709",
+            frame_rate="24000/1001", frame_rate_mode=frame_rate_mode,
+        ),
+    )
+
+
 class Signal:
     def __init__(self):
         self.slots = []
@@ -332,9 +342,11 @@ def test_optional_runtime_honors_profile_backend_and_its_own_endpoint(monkeypatc
         options["_comfyui_model_repository"] = "chosen model"
     monkeypatch.setattr(module, "configure_comfyui_runtime", probe)
     module.configure_optional_runtime_features(worker, tools)
+    assert calls == []
     effective = effective_encoder_settings(default_codec="h265", default_crf=23,
         default_preset="medium", default_scale_mode="original",
         default_encoder_options=job.encoder_options, file_override=override)["encoder_options"]
+    module.configure_optional_file_runtime(worker, tools, _comfyui_sdr_source(), "h265", effective)
     assert calls == ["http://127.0.0.1:8288"]
     assert effective["_comfyui_backend_ready"]
     assert effective["_comfyui_model_repository"] == "chosen model"
@@ -444,13 +456,12 @@ def test_queue_log_failure_does_not_undo_accepted_live_add():
 
 def test_optional_backend_failure_does_not_abort_file_runtime(monkeypatch):
     import dragontools.worker.converter_optional_runtime as module
-    override = {"encoder_profile": {"codec": "h265", "encoder_options": {
-        "sdr_hdr_enabled": True, "sdr_hdr_backend": "comfyui"}}}
-    worker = SimpleNamespace(_job_state=SimpleNamespace(encoder_options={}), log=lambda *_: None)
+    options = {"sdr_hdr_enabled": True, "sdr_hdr_backend": "comfyui"}
+    worker = SimpleNamespace(log=lambda *_: None)
     monkeypatch.setattr(module, "configure_comfyui_runtime",
         lambda *_: (_ for _ in ()).throw(RuntimeError("backend unavailable")))
-    module.configure_optional_file_runtime(worker, SimpleNamespace(), override)
-    assert override["encoder_profile"]["encoder_options"]["_comfyui_backend_ready"] is False
+    module.configure_optional_file_runtime(worker, SimpleNamespace(), _comfyui_sdr_source(), "h265", options)
+    assert options["_comfyui_backend_ready"] is False
 
 
 def test_parallel_live_add_survives_logging_failure():
@@ -575,37 +586,64 @@ def test_converter_logging_failure_does_not_abort_worker():
     assert len(events) == 1
 
 
-@pytest.mark.parametrize("enabled", [True, "true"])
-def test_live_direct_sdr_hdr_gets_backend_capabilities_before_planning(monkeypatch, enabled):
+@pytest.mark.parametrize(("enabled", "hdr", "mode", "strip_only", "expected"), [
+    (True, False, "CFR", False, True),
+    ("true", False, "CFR", False, True),
+    (None, False, "CFR", False, False),
+    (False, False, "CFR", False, False),
+    (True, True, "CFR", False, False),
+    (True, False, "VFR", False, False),
+    (True, False, "CFR", True, False),
+])
+def test_comfyui_is_probed_only_for_an_eligible_requested_file(monkeypatch, enabled, hdr, mode, strip_only, expected):
+    from functools import partial
     import dragontools.worker.converter_optional_runtime as runtime
     from dragontools.worker.converter_file_executor import ConverterFileExecutor
-    from dragontools.core.encoder_profile_override import effective_encoder_settings
-    from dragontools.core.file_override_normalization import normalize_override_dict
+    from dragontools.worker.workflow_models import WorkflowConfig
+    from dragontools.worker.workflow_planning_service import WorkflowPlanningService
+
     path = "live.mkv"
-    job = SimpleNamespace(codec="h265", crf=23, preset="medium", scale_mode="original",
-        encoder_options={"sdr_hdr_enabled": False, "sdr_hdr_backend": "comfyui"},
-        file_overrides={path: {"sdr_hdr": enabled}})
+    defaults = {"sdr_hdr_enabled": enabled is False, "sdr_hdr_backend": "comfyui", "hdr10plus_generator_enabled": True}
+    job = SimpleNamespace(file_overrides={path: {"sdr_hdr": enabled}})
     planned_options, probes = [], []
+
     def probe(_worker, _tools, options):
         probes.append(True)
         options["_comfyui_backend_ready"] = True
+
+    def prepare_encode_plan(*_args, encoder_options, **_kwargs):
+        planned_options.append(dict(encoder_options))
+        return SimpleNamespace(crop=None, encoder_options=encoder_options)
+
     monkeypatch.setattr(runtime, "configure_comfyui_runtime", probe)
     monkeypatch.setattr(ConverterFileExecutor, "_check_source_visual_quality", lambda *_: True)
-    def run(_path, override):
-        # Follow the canonical normalization boundary into actual plan options.
-        planned_options.append(effective_encoder_settings(default_codec="h265", default_crf=23,
-            default_preset="medium", default_scale_mode="original",
-            default_encoder_options=job.encoder_options,
-            file_override=normalize_override_dict(override))["encoder_options"])
-        return True
     worker = SimpleNamespace(_job_state=job,
-        _services=SimpleNamespace(tools=SimpleNamespace(), workflow_runner=SimpleNamespace(run=run)),
+        _services=SimpleNamespace(),
         emit_file_result=lambda *_: None, emit_file_progress=lambda *_: None, log=lambda *_: None)
+
+    planner = WorkflowPlanningService(
+        config=WorkflowConfig("h265", 23, "medium", "original", defaults, strip_only, {}),
+        runtime_state=SimpleNamespace(current_idx=1, total_count=1),
+        logger=SimpleNamespace(file_start=lambda **_: None, pipeline=lambda *_: None, info=lambda *_: None),
+        pipeline_decision=SimpleNamespace(select_pipeline_context=lambda *_, **_opts: ("standard", "mkv")),
+        encode_plan=SimpleNamespace(prepare_encode_plan=prepare_encode_plan),
+        standard_pipeline=SimpleNamespace(logger_start_params=lambda **_: ("cpu", 23, "CRF", "medium")),
+        output_paths=SimpleNamespace(resolve_output_path=lambda *_, **_opts: (".", "output.mkv")),
+        configure_file_runtime=partial(runtime.configure_optional_file_runtime, worker, SimpleNamespace()),
+    )
+    monkeypatch.setattr(planner, "refresh_media_contract", lambda *_, **_opts: None)
+
+    def run(_path, override):
+        ctx = SimpleNamespace(input_path=path, analysis=_comfyui_sdr_source(hdr=hdr, frame_rate_mode=mode), plan=None)
+        planner.build_plan(ctx, override)
+        return True
+
+    worker._services.workflow_runner = SimpleNamespace(run=run)
     assert ConverterFileExecutor(worker).execute(path)
-    assert probes == [True]
-    assert planned_options[0]["sdr_hdr_enabled"] is True
-    assert planned_options[0]["_comfyui_backend_ready"] is True
-    assert job.encoder_options == {"sdr_hdr_enabled": False, "sdr_hdr_backend": "comfyui"}
+    assert probes == ([True] if expected else [])
+    if planned_options:
+        assert planned_options[0].get("_comfyui_backend_ready", False) is expected
+    assert "_comfyui_backend_ready" not in defaults
 
 
 def test_readiness_facts_cannot_override_encoder_or_feature_policy():

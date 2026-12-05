@@ -130,7 +130,8 @@ def test_auto_profile_applies_resolved_backend_options(qtbot):
 
 
 @pytest.mark.parametrize('option,value', [('quality_target_enabled', True), ('quality_target_vmaf', 97.0),
-    ('sdr_hdr_enabled', True), ('sdr_hdr_backend', 'comfyui'), ('autocrop_mode', 'multi'),
+    ('sdr_hdr_backend', 'comfyui'), ('autocrop_mode', 'multi'),
+    ('hdr10plus_profile', 'B'), ('hdr10plus_target_nits', 600),
     ('hdr10plus_generator_enabled', True), ('comfyui_base_url', 'http://127.0.0.1:8199')])
 def test_profile_advanced_options_reach_worker_and_reload(qtbot, option, value):
     controller = _encoder(qtbot)
@@ -393,6 +394,23 @@ def test_profile_quality_policy_uses_same_bounds_as_global_settings(qtbot, value
     controller = _encoder(qtbot)
     controller.apply_profile_to_ui({'codec': 'h265', 'encoder_options': {'quality_target_vmaf': value}})
     assert controller.collect_enc_opts()['quality_target_vmaf'] == expected
+
+
+def test_sdr_hdr_switch_overrides_a_tab_profiles_saved_activation(qtbot):
+    from dragontools.core.settings_conversion import SET_KEY_SDR_HDR_ENABLED
+
+    controller = _encoder(qtbot)
+    controller._settings.setValue(SET_KEY_SDR_HDR_ENABLED, False)
+    controller._state.profile_options = {"sdr_hdr_enabled": True, "sdr_hdr_backend": "comfyui"}
+    options = controller.collect_enc_opts()
+    assert options["sdr_hdr_enabled"] is False
+    assert options["sdr_hdr_backend"] == "comfyui"
+    controller.apply_profile_to_ui({
+        "codec": "h265", "encoder_options": {"sdr_hdr_enabled": True, "sdr_hdr_backend": "comfyui"},
+    })
+    assert controller.collect_enc_opts()["sdr_hdr_enabled"] is False
+    controller._settings.setValue(SET_KEY_SDR_HDR_ENABLED, True)
+    assert controller.collect_enc_opts()["sdr_hdr_enabled"] is True
 
 
 def test_profile_quality_time_limit_reaches_worker_and_reloads(qtbot):

@@ -138,7 +138,7 @@ def test_multi_file_single_encode_slot_uses_parallel_coordinator(monkeypatch):
 
 def test_release_build_smoke_is_timeout_bounded_and_restores_previous_build_on_failure():
     root = Path(__file__).resolve().parents[2]
-    text = (root / "build_v9.bat").read_text(encoding="utf-8")
+    text = (root / "build.bat").read_text(encoding="utf-8")
     assert "WaitForExit(90000)" in text
     assert "Frozen-Smoke Timeout nach 90s" in text
     assert "BACKUP_DIST_ROOT" in text
@@ -150,6 +150,6 @@ def test_release_tag_ci_uses_canonical_builders():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert 'cmd /c "dragon_hdr10plus_generator\\build.bat"' in workflow
-    assert 'cmd /c "build_v9.bat"' in workflow
+    assert 'cmd /c "build.bat"' in workflow
     assert "DRAGONTOOLS_THIRD_PARTY_ROOT" in workflow
     assert "python -m pip install -r requirements-build.txt" in workflow

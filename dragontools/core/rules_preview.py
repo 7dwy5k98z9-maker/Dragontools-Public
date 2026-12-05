@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from .dv81_generation import dv81_generation_plan
+
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from .audio_rate_probe import estimate_audio_bitrates
 from .encoder_profile_override import effective_encoder_settings
 from .device_playback import source_playback_details
-from .file_override_normalization import effective_strip_only
+from .file_override_normalization import effective_strip_only, is_move_only
 from .media_analyzer import analyze_source_media as analyze_media
 from .models import normalize_override_dict
 from .tool_paths import ToolPaths, get_tool_paths
@@ -35,6 +38,25 @@ def _preview_option(explicit, options, key, fallback):
     return _safe_bool(options.get(key, fallback), fallback) if explicit is None else explicit
 
 
+def _preview_dynamic_hdr(media, pipeline_ctx, options, container, *, strip_only, sdr_hdr_applied):
+    pipeline = str(_value(pipeline_ctx["pipeline"]))
+    generate_dv81, dv81_reason = dv81_generation_plan(
+        media, codec=pipeline_ctx["source_codec" if strip_only else "target_codec"], container=container,
+        options={**options, "_sdr_hdr_applied": sdr_hdr_applied},
+    )
+    generate_hdr10plus = bool(pipeline_ctx.get("generate_hdr10plus"))
+    if generate_dv81 and generate_hdr10plus and pipeline == "hdrplus":
+        pipeline = "standard"
+    if (
+        sdr_hdr_applied and pipeline == "standard"
+        and pipeline_ctx["target_codec"] == "h265"
+        and pipeline_ctx.get("effective_hdr10plus_generator_enabled")
+        and pipeline_ctx.get("hdr10plus_generator_available")
+    ):
+        generate_hdr10plus = True
+    return pipeline, generate_hdr10plus, generate_dv81, dv81_reason
+
+
 def build_rules_preview(
     file_path: str,
     *,
@@ -59,9 +81,17 @@ def build_rules_preview(
     audio_rate_probe=None,
 ) -> dict[str, Any]:
     """Reine Preview aus Analyse- und Regelbausteinen; keine Worker-/FFmpeg-Ausführung."""
+    ov = normalize_override_dict(file_override)
+    target = planned_target_dir(planned_target)
+    move = {"planned_target": target, "available": bool(target), "status": "planned" if target else "not_present"}
+    if is_move_only(ov):
+        return {
+            "file_path": file_path, "codec": codec, "pipeline": "move_only",
+            "target_container": Path(file_path).suffix.lstrip(".").lower(),
+            "analysis_source": "Nur verschieben", "overrides": ov, "move": move,
+        }
     resolved_tools = tools or get_tool_paths()
     mi = media_info if media_info is not None else analyze_media(file_path, resolved_tools)
-    ov = normalize_override_dict(file_override)
     strip_only = effective_strip_only(global_strip_only, ov)
     processing_override = {**ov, "processing_mode": "strip_only"} if global_strip_only else ov
     base_encoder_options = dict(default_encoder_options or {})
@@ -94,9 +124,11 @@ def build_rules_preview(
         hdr10plus_generator_enabled=hdr10plus_generator_enabled,
         hdr10plus_generator_available=hdr10plus_generator_available,
     )
-    pipeline = str(_value(pipeline_ctx["pipeline"]))
     container = str(_value(pipeline_ctx["container"]))
-    target = planned_target_dir(planned_target)
+    pipeline, generate_hdr10plus, generate_dv81, dv81_reason = _preview_dynamic_hdr(
+        mi, pipeline_ctx, effective_options, container,
+        strip_only=strip_only, sdr_hdr_applied=sdr_hdr_preview["sdr_hdr_applied"],
+    )
     audio_plan = compute_audio_track_plan(mi.audio_streams, ov, container, explain_selection=True)
     rate_plan, rate_error = {}, ""
     if not strip_only:
@@ -134,7 +166,10 @@ def build_rules_preview(
         "hdr10plus_generator_available": bool(
             pipeline_ctx.get("hdr10plus_generator_available")
         ),
-        "generate_hdr10plus": bool(pipeline_ctx.get("generate_hdr10plus")),
+        "generate_hdr10plus": generate_hdr10plus,
+        "hdr10plus_profile": "B" if str(effective_options.get("hdr10plus_profile", "")).strip().upper() == "B" else "A",
+        "generate_dv81": generate_dv81,
+        "dv81_generation_reason": dv81_reason,
         **sdr_hdr_preview,
         "hdr10plus_generation_code": pipeline_ctx.get("hdr10plus_generation_code"),
         "hdr10plus_generation_reason": pipeline_ctx.get("hdr10plus_generation_reason"),
@@ -152,9 +187,5 @@ def build_rules_preview(
         "encoder": encoder_settings,
         "target_video": target_video,
         "overrides": ov,
-        "move": {
-            "planned_target": target,
-            "available": bool(target),
-            "status": "planned" if target else "not_present",
-        },
+        "move": move,
     }

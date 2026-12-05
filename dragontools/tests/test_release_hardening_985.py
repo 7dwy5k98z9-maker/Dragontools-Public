@@ -22,7 +22,7 @@ def test_release_manifest_matches_app_version() -> None:
 def test_whisper_is_declared_and_build_script_auto_installs_and_collects_it() -> None:
     optional = (ROOT / "requirements-optional.txt").read_text(encoding="utf-8").casefold()
     whisper = (ROOT / "requirements-whisper.txt").read_text(encoding="utf-8").casefold()
-    build = (ROOT / "build_v9.bat").read_text(encoding="utf-8").casefold()
+    build = (ROOT / "build.bat").read_text(encoding="utf-8").casefold()
 
     assert "requirements-whisper.txt" in optional
     assert "faster-whisper" in whisper
@@ -114,7 +114,7 @@ def test_jellyfin_retry_after_is_capped() -> None:
     assert sleeps == [_MAX_RETRY_AFTER_SECONDS]
 
 def test_build_script_enforces_source_free_bundle_without_requiring_python_sources() -> None:
-    build = (ROOT / "build_v9.bat").read_text(encoding="utf-8").casefold()
+    build = (ROOT / "build.bat").read_text(encoding="utf-8").casefold()
 
     assert '--add-data "dragontools;python\\dragontools"' not in build
     assert '--add-data "dragontoolsv9.py;python"' not in build
@@ -185,7 +185,7 @@ def test_write_guard_rechecks_file_changed_after_load(tmp_path) -> None:
 def test_whisper_build_uses_dedicated_versioned_requirements() -> None:
     whisper = (ROOT / "requirements-whisper.txt").read_text(encoding="utf-8").casefold().replace(" ", "")
     optional = (ROOT / "requirements-optional.txt").read_text(encoding="utf-8").casefold().replace(" ", "")
-    build = (ROOT / "build_v9.bat").read_text(encoding="utf-8").casefold()
+    build = (ROOT / "build.bat").read_text(encoding="utf-8").casefold()
 
     assert "faster-whisper>=1.1,<2" in whisper
     assert "ctranslate2>=4.4,<5" in whisper

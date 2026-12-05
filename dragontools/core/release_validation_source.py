@@ -183,14 +183,14 @@ def _build_input_checks(root: Path, manifest: dict, manifest_valid: bool, profil
     if not manifest_valid:
         return [
             _check_exists(root / f"DragonToolsV{APP_VERSION}.spec", "Versionierte PyInstaller-Spec", required=False),
-            _check_exists(root / "build_v9.bat", "Build-Skript", required=False),
+            _check_exists(root / "build.bat", "Build-Skript", required=False),
             _check_exists(root / "Bilder" / "splash_pyinstaller.png", "PyInstaller-Boot-Splash", required=False),
         ]
     if not included:
         return [ReleaseCheck("ok", "Build-Quelldateien", f"{profile}-Profil: lokale PyInstaller-Spec, Build-Skript und Boot-Splash sind laut Manifest nicht Bestandteil dieses Archivs.")]
 
     strategy = str(manifest.get("build_strategy") or "pyinstaller-spec").strip().casefold()
-    script_name = str(manifest.get("build_script") or "build_v9.bat").strip()
+    script_name = str(manifest.get("build_script") or "build.bat").strip()
     checks = [_check_exists(root / script_name, "Build-Skript")]
     if strategy == "pyinstaller-cli":
         checks.append(ReleaseCheck("ok", "Build-Strategie", f"PyInstaller-CLI ueber {script_name}; keine .spec-Datei erforderlich."))

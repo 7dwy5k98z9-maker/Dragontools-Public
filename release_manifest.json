@@ -1,11 +1,10 @@
 {
   "schema_version": 1,
   "profile": "source-with-build",
-  "app_version": "10.0.0",
+  "app_version": "10.0.1",
   "build_inputs_included": true,
   "build_strategy": "pyinstaller-cli",
-  "build_script": "build_v9.bat",
-  "compatibility_build_script": "build_v9_angepasst.bat",
+  "build_script": "build.bat",
   "spec_file": null,
   "external_build_assets_included": false,
   "manual_pdf_included": true,
@@ -15,5 +14,5 @@
   "build_environment_included": true,
   "ci_workflow_included": true,
   "dv_hdr_integration_tests_included": true,
-  "help_policy": "existing-comprehensive-help-updated-for-v10.0.0"
+  "help_policy": "existing-comprehensive-help-updated-for-v10.0.1"
 }

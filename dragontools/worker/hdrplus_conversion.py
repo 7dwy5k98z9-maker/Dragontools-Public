@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from pathlib import Path
 from copy import deepcopy
+from functools import partial
 from .log_dispatch import dispatch_log
 from typing import Callable
 
 from ..core.codec_utils import normalize_target_codec
+from .hdr10plus_generator_client import hdr10plus_analysis_options
 from .dv_runtime_models import DVTempState
 from .hdrplus_helper_compat import HDRPlusCompatibilityMixin
 from .hdrplus_helper_services import build_hdrplus_helper_services
@@ -103,8 +105,8 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             output_hevc=Path(injected_hevc),
         )
 
-    def _generate_hdr10plus_metadata(self, final_hevc: str, meta_json: str) -> bool:
-        result = self._generator_client.analyze(final_hevc, meta_json)
+    def _generate_hdr10plus_metadata(self, final_hevc: str, meta_json: str, **analysis_options) -> bool:
+        result = self._generator_client.analyze(final_hevc, meta_json, **analysis_options)
         if result.success:
             self._log(
                 "HDR10+ Generator: Analyse abgeschlossen"
@@ -215,7 +217,7 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             encoder=encoder,
             generate_hdr10plus=True,
         )
-        hooks = self._pipeline_hooks()
+        hooks = self._pipeline_hooks(encoder.encoder_options)
         outcome = self._pipeline.postprocess_existing_output(
             context,
             hooks,
@@ -304,17 +306,21 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             encoder=encoder,
             generate_hdr10plus=generate_hdr10plus,
         )
-        hooks = self._pipeline_hooks()
+        hooks = self._pipeline_hooks(encoder.encoder_options)
         outcome = self._pipeline.run(context, hooks)
         self.last_final_hdr10plus_verified = bool(outcome.verified_hdr10plus)
         self.last_sidecar_paths = list(outcome.sidecar_paths)
         return outcome
 
-    def _pipeline_hooks(self) -> HDRPlusPipelineHooks:
+    def _pipeline_hooks(self, options=None) -> HDRPlusPipelineHooks:
+        generate = self._generate_hdr10plus_metadata
+        analysis_options = hdr10plus_analysis_options(options)
+        if analysis_options:
+            generate = partial(generate, **analysis_options)
         return HDRPlusPipelineHooks(
             extract_hevc_annexb=self._extract_hevc_annexb,
             extract_metadata=self._extract_hdr10plus_metadata,
-            generate_metadata=self._generate_hdr10plus_metadata,
+            generate_metadata=generate,
             inject_metadata=self._inject_hdr10plus_metadata,
             mux_output=self._mux_hdrplus_output,
             run_mux_tool=self._run_mux_tool,

@@ -90,7 +90,7 @@ PUBLIC_SOURCE_OPTIONAL_DIRS = frozenset({
     "handbuch", "aenderungshistorie", "icon", "bilder", "extras",
 })
 PUBLIC_SOURCE_REQUIRED_ROOT_FILES = frozenset({
-    "build_v9.bat",
+    "build.bat",
     "DragonTools_Source_ZIP.bat",
     "README.md",
     "PATCH.md",
@@ -106,10 +106,10 @@ PUBLIC_SOURCE_REQUIRED_ROOT_FILES = frozenset({
     "requirements-whisper.txt",
 })
 PUBLIC_SOURCE_OPTIONAL_ROOT_FILES = frozenset({
-    "build_v9_angepasst.bat",
     "DragonToolsV9_Dokumentation.docx",
     "Dokumentation.docx",
     "Info.txt",
+    "TOOLS_INSTALLIEREN.txt",
     "pyproject.toml",
     "setup.cfg",
     "tox.ini",
@@ -122,7 +122,7 @@ PUBLIC_SOURCE_OPTIONAL_ROOT_FILES = frozenset({
 
 
 def _is_dragontools_project(root: Path) -> bool:
-    return (root / "dragontools").is_dir() and (root / "build_v9.bat").is_file()
+    return (root / "dragontools").is_dir() and (root / "build.bat").is_file()
 
 
 def _public_source_path_allowed(relative: Path) -> bool:
@@ -131,6 +131,8 @@ def _public_source_path_allowed(relative: Path) -> bool:
         return False
     if len(parts) > 1:
         first = parts[0].casefold()
+        if first == "scripts":
+            return parts[1:] in {("__placeholder__",), ("check_public_bundle.py",)}
         return first in PUBLIC_SOURCE_REQUIRED_DIRS or first in PUBLIC_SOURCE_OPTIONAL_DIRS
 
     name = relative.name
@@ -151,7 +153,7 @@ def _validate_public_source_contract(root: Path) -> None:
         if missing_files:
             detail.append("Dateien: " + ", ".join(missing_files))
         raise FileNotFoundError("Öffentlicher Source-Release unvollständig: " + "; ".join(detail))
-    build = (root / 'build_v9.bat').read_text(encoding='utf-8')
+    build = (root / 'build.bat').read_text(encoding='utf-8')
     if '-m extras.release_pyinstaller' in build and not (root / 'extras/release_pyinstaller.py').is_file():
         raise FileNotFoundError('Source-Release: extras/release_pyinstaller.py fehlt für den nativen Builder.')
 

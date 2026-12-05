@@ -103,12 +103,9 @@ class MoveThread(
         self._pause_ev.set()
         self._responses: dict = {}
         self._events: dict = {}
-        self._logger = create_worker_logger(gui_callback=self.log_line.emit)
-        if log_file_path:
-            self._logger.log_file = Path(log_file_path)
-            self._standalone_log = False
-        else:
-            self._standalone_log = True
+        self._logger = create_worker_logger(
+            gui_callback=self.log_line.emit, log_file_path=log_file_path, job_name="Verschieben",
+        )
         self.log_file_path = str(self._logger.log_file) if self._logger.log_file else None
         self._move_journal_root = move_journal_root
         self._move_journal: MoveJournal | None = None
@@ -125,8 +122,7 @@ class MoveThread(
         self.error_count = 0
         self.journal_finalize_failed = False
 
-        if self._standalone_log:
-            self._logger.move_header(len(self.dateipfade))
+        self._logger.move_header(len(self.dateipfade))
 
         try:
             with journal_activity():

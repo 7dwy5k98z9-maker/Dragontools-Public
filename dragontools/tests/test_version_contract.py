@@ -53,13 +53,12 @@ def test_release_manifest_matches_central_version_and_cli_builder():
 
     assert manifest["app_version"] == APP_VERSION
     assert manifest["build_strategy"] == "pyinstaller-cli"
-    assert manifest["build_script"] == "build_v9.bat"
+    assert manifest["build_script"] == "build.bat"
     assert manifest["spec_file"] is None
 
 
 def test_builder_uses_dynamic_build_name_without_old_version_literals():
-    build = (PROJECT_ROOT / "build_v9.bat").read_text(encoding="utf-8", errors="replace")
-    compatibility = (PROJECT_ROOT / "build_v9_angepasst.bat").read_text(encoding="utf-8", errors="replace")
+    build = (PROJECT_ROOT / "build.bat").read_text(encoding="utf-8", errors="replace")
 
     assert "runpy.run_path(r'dragontools\\core\\version.py')['APP_VERSION']" in build
     assert 'for /f "delims="' not in build.lower()
@@ -69,5 +68,7 @@ def test_builder_uses_dynamic_build_name_without_old_version_literals():
     assert "DragonToolsV9.5" not in build
     assert "DragonToolsV9.6" not in build
     assert "DragonToolsV9.7" not in build
-    assert 'build_v9.bat' in compatibility
+    assert "compatibility_build_script" not in json.loads(
+        (PROJECT_ROOT / "release_manifest.json").read_text(encoding="utf-8")
+    )
 

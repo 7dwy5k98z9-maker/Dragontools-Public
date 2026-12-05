@@ -1,4 +1,5 @@
 """Real Qt completion-dialog regression after an already committed file move."""
+from pathlib import Path
 from types import SimpleNamespace
 from threading import Event
 from unittest.mock import Mock
@@ -196,7 +197,7 @@ def test_real_move_removes_committed_row_before_later_file_finishes(qtbot, monke
 
     owner, state, ui, _logs, _popups = _owner(qtbot, monkeypatch)
     monkeypatch.setattr('dragontools.worker.move_thread.create_worker_logger',
-                        lambda **kwargs: DragonLogger(tmp_path / 'logs', **kwargs))
+                        lambda log_file_path=None, **kwargs: DragonLogger(tmp_path / 'logs', **kwargs))
     monkeypatch.setattr('dragontools.worker.move_result_commit.worker_settings_snapshot',
                         lambda: SimpleNamespace(value=lambda _key, default=None, **_kwargs: default))
     ui.total_lbl = QLabel(owner)
@@ -238,6 +239,7 @@ def test_real_move_removes_committed_row_before_later_file_finishes(qtbot, monke
     conversion = SimpleNamespace(log_file_path=str(tmp_path / "move.log"))
     assert lifecycle.start([str(ready), str(later)], conversion)
     worker = state.move_thread
+    assert Path(worker.log_file_path).name.startswith("Verschieben_Kurzlog_")
     try:
         qtbot.waitUntil(lambda: ui.file_list.get_paths() == [str(later)], timeout=4500)
         assert worker.isRunning()

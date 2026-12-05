@@ -1,4 +1,4 @@
-DragonTools V10.0.0 - externe Werkzeuge
+DragonTools V10.0.1 - externe Werkzeuge
 ========================================
 
 Dieses Programmpaket enthaelt bewusst keine separat installierbaren externen Medienwerkzeuge.
@@ -6,6 +6,10 @@ Die fuer DragonTools erforderlichen Python-/Qt-Laufzeitbibliotheken sind enthalt
 deren jeweilige Lizenzen gelten weiterhin.
 DragonTools selbst kann gestartet werden, einzelne Funktionen werden jedoch erst
 verfuegbar, nachdem die dafuer benoetigten Werkzeuge eingerichtet wurden.
+
+Der Dragon HDR10+ Generator 0.3.0 gehoert zu DragonTools und liegt dem
+Windows-Release bei. Fuer HDR10+ und Dolby Vision 8.1 werden je nach Aufgabe
+FFmpeg/FFprobe, hdr10plus_tool, dovi_tool und MKVToolNix separat benoetigt.
 
 Die Werkzeugpfade koennen in DragonTools unter den Einstellungen fuer externe
 Werkzeuge ausgewaehlt werden. Bitte lade Programme ausschliesslich von ihren

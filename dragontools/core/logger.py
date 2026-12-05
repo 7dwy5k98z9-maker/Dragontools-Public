@@ -28,13 +28,14 @@ def create_worker_logger(
     gui_callback: Callable[[str], None] | None = None,
     settings=None,
     log_file_path: str | Path | None = None,
+    job_name: str = "Auftrag",
 ) -> "DragonLogger":
     """Erzeugt Worker-Logger aus der globalen Logging-Konfiguration."""
     enabled, base_root = log_settings_from_qsettings(settings)
     log_dir = Path(log_file_path).parent if log_file_path else (
         log_month_dir(base_root) if enabled else Path(base_root) / "Logging"
     )
-    return DragonLogger(log_dir, log_enabled=enabled, gui_callback=gui_callback)
+    return DragonLogger(log_dir, log_enabled=enabled, gui_callback=gui_callback, job_name=job_name)
 
 
 class DragonLogger(DragonLoggerMessageMixin):
@@ -45,6 +46,8 @@ class DragonLogger(DragonLoggerMessageMixin):
         log_dir: str | Path,
         log_enabled: bool = True,
         gui_callback: Callable[[str], None] | None = None,
+        *,
+        job_name: str = "Auftrag",
     ) -> None:
         self.log_enabled = log_enabled
         self.log_dir = Path(log_dir)
@@ -75,8 +78,8 @@ class DragonLogger(DragonLoggerMessageMixin):
                 # files while guarding them with different locks.
                 ts = datetime.now().strftime("%d.%m.%Y_%H-%M-%S_%f")
                 token = f"p{os.getpid()}_{uuid.uuid4().hex[:8]}"
-                self.log_file = self.log_dir / f"{ts}_{token}.txt"
-                self.long_log_file = self.log_dir / f"{ts}_{token}_lang.txt"
+                self.log_file = self.log_dir / f"{job_name}_Kurzlog_{ts}_{token}.txt"
+                self.long_log_file = self.log_dir / f"{job_name}_Vollprotokoll_{ts}_{token}.txt"
             except Exception as exc:
                 # mkdir selbst kann scheitern (z.B. UNC-Pfad offline).
                 # Keine Exception durchreichen - Logging darf die App nicht
@@ -135,7 +138,7 @@ class DragonLogger(DragonLoggerMessageMixin):
 
     def _write(self, line: str, to_gui: bool = False, to_short: bool = False) -> None:
         line = redact_sensitive_text(line)
-        # Vollständiger bisheriger Log -> *_lang.txt. Der sichtbare Standardlog
+        # Das Vollprotokoll enthält sämtliche Meldungen. Der sichtbare Kurzlog
         # bekommt nur explizit markierte, kompakte Kernmeldungen.
         long_target = self.long_log_file or self.log_file
         if long_target:

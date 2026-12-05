@@ -160,7 +160,7 @@ REFACTOR_SMOKE_MODULES = (
         "audio_metadata_args audio_video_output_contract bitmap_subtitle_packet_probe comfyui_job_monitor "
         "comfyui_mux_plan comfyui_render_plan comfyui_video_contract converter_progress_eta duration_timestamp_plan "
         "dv_filter_graph dv_level5_values dv_matroska_track_selection dv_mux_input_validation dv_remux_output_paths "
-        "dv_remux_transaction_state dv_source_rpu_fallback encode_color_plan hdr10plus_generator_frame_contract "
+        "dv_remux_transaction_state dv_source_rpu_fallback dv81_generation_service encode_color_plan hdr10plus_generator_frame_contract "
         "hdr_metadata_file_ownership hdr_metadata_picture_policy hdrplus_mp4_audio_service hdrplus_recovery_archive "
         "hdrplus_source_selection hdrplus_workspace iso_output_publication iso_title_parser live_queue_overrides "
         "owned_probe parallel_child_controls parallel_converter_shutdown parallel_file_control parallel_launch_ownership "
@@ -172,7 +172,8 @@ REFACTOR_SMOKE_MODULES = (
     ),
 
     *_module_paths("core", "release_frozen_runtime release_qt_icu"),
-    *_module_paths("gui", "release_frozen_widgets preflight_metadata_commands"),
+    *_module_paths("gui", "release_frozen_widgets preflight_metadata_commands hdr_metadata_widget"),
+    *_module_paths("worker", "hdr_metadata_thread"),
     *_module_paths("core", "move_result movie_identity movie_replacement_preparation"),
     *_module_paths("worker", "dv_source_rpu_check"),
     *_module_paths("worker", "encode_geometry_plan postprocess_lifecycle"),

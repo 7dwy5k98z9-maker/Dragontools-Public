@@ -51,6 +51,9 @@ def validate_hdr10plus_json_payload(payload: object) -> tuple[bool, str]:
         valid, reason = _validate_luminance(frame, pos)
         if not valid:
             return valid, reason
+        valid, reason = _validate_tone_mapping(frame, pos)
+        if not valid:
+            return valid, reason
     return _validate_summary(payload, scene_info)
 
 
@@ -100,6 +103,23 @@ def _validate_summary(payload, scene_info):
                 return False, "HDR10+-JSON: SceneFirstFrameIndex ist nicht eindeutig/aufsteigend ab 0."
         if isinstance(counts, list) and isinstance(starts, list) and len(counts) != len(starts):
             return False, "HDR10+-JSON: Szenenanzahl in Summary-Feldern ist inkonsistent."
+    return True, ""
+
+
+def _validate_tone_mapping(frame, pos):
+    target = frame.get("TargetedSystemDisplayMaximumLuminance")
+    if target is not None and not _int_in_range(target, 0, 10000):
+        return False, f"HDR10+-JSON: Referenzhelligkeit in Frame {pos} ist ungültig."
+    curve = frame.get("BezierCurveData")
+    if curve is None:
+        return True, ""
+    if not isinstance(curve, dict) or not _int_in_range(target, 1, 10000):
+        return False, f"HDR10+-JSON: Bézier-Daten in Frame {pos} benötigen eine positive Referenzhelligkeit."
+    if not all(_int_in_range(curve.get(axis), 0, 4095) for axis in ("KneePointX", "KneePointY")):
+        return False, f"HDR10+-JSON: Bézier-Kniepunkt in Frame {pos} ist ungültig."
+    anchors = curve.get("Anchors")
+    if not _numeric_list(anchors, high=1023) or not 1 <= len(anchors) <= 9:
+        return False, f"HDR10+-JSON: Bézier-Stützpunkte in Frame {pos} sind ungültig."
     return True, ""
 
 

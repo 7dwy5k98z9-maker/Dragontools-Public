@@ -20,7 +20,10 @@ from ..core.settings_conversion import (
     SET_KEY_VIDEO_BUFFER_KBIT, SET_KEY_AV1_FILM_GRAIN,
     SET_KEY_SDR_HDR_BACKEND, SET_KEY_SDR_HDR_CONTRAST_RECOVERY, SET_KEY_SDR_HDR_ENABLED,
     SET_KEY_HDR10PLUS_GENERATOR_ENABLED,
+    SET_KEY_HDR10PLUS_ANALYSIS_WIDTH, SET_KEY_DV81_GENERATOR_ENABLED,
+    SET_KEY_HDR10PLUS_PROFILE, SET_KEY_HDR10PLUS_TARGET_NITS, DEFAULT_HDR10PLUS_TARGET_NITS,
 )
+from ..core.hdr10plus_generation import hdr10plus_analysis_width
 from ..core.settings_access import settings_bool, settings_float, settings_int
 from ..core.codec_utils import encoder_quality_range as encoder_quality_range
 from ..core.comfyui_hdr_models import collect_comfyui_hdr_options
@@ -157,7 +160,7 @@ class EncoderSettingsOptionsMixin:
             ):
                 opts[name] = settings_int(policy_settings, key, 0, minimum=0, maximum=upper)
             opts["sdr_hdr_enabled"] = settings_bool(
-                policy_settings, SET_KEY_SDR_HDR_ENABLED, DEFAULT_SDR_HDR_ENABLED
+                self._settings, SET_KEY_SDR_HDR_ENABLED, DEFAULT_SDR_HDR_ENABLED
             )
             opts["sdr_hdr_contrast_recovery"] = settings_float(
                 policy_settings, SET_KEY_SDR_HDR_CONTRAST_RECOVERY, DEFAULT_SDR_HDR_CONTRAST_RECOVERY,
@@ -170,6 +173,16 @@ class EncoderSettingsOptionsMixin:
             opts.update(collect_comfyui_hdr_options(policy_settings))
             opts["hdr10plus_generator_enabled"] = settings_bool(
                 policy_settings, SET_KEY_HDR10PLUS_GENERATOR_ENABLED, DEFAULT_HDR10PLUS_GENERATOR_ENABLED
+            )
+            opts["dv81_generator_enabled"] = settings_bool(policy_settings, SET_KEY_DV81_GENERATOR_ENABLED, False)
+            opts["hdr10plus_analysis_width"] = hdr10plus_analysis_width(
+                policy_settings.value(SET_KEY_HDR10PLUS_ANALYSIS_WIDTH, 256)
+            )
+            opts["hdr10plus_profile"] = self._settings_text(
+                SET_KEY_HDR10PLUS_PROFILE, "a", allowed={"a", "b"}
+            ).upper()
+            opts["hdr10plus_target_nits"] = self._settings_int(
+                SET_KEY_HDR10PLUS_TARGET_NITS, DEFAULT_HDR10PLUS_TARGET_NITS, minimum=1, maximum=10000,
             )
             return opts
     @staticmethod

@@ -104,14 +104,14 @@ def test_comfyui_autostart_launches_once_and_polls_until_api_ready(tmp_path: Pat
     assert any("API nach" in msg for msg, _ in logs)
 
 
-def test_per_file_sdr_hdr_request_initializes_comfyui_even_when_global_switch_is_off(monkeypatch):
+def test_hdr10plus_and_queued_sdr_hdr_overrides_do_not_warm_up_comfyui(monkeypatch):
     calls: list[dict] = []
     worker = SimpleNamespace(
         _job_state=SimpleNamespace(
             encoder_options={
                 "sdr_hdr_enabled": False,
                 "sdr_hdr_backend": "comfyui",
-                "hdr10plus_generator_enabled": False,
+                "hdr10plus_generator_enabled": True,
             },
             file_overrides={"D:/one.mkv": {"sdr_hdr": True}},
         ),
@@ -129,9 +129,7 @@ def test_per_file_sdr_hdr_request_initializes_comfyui_even_when_global_switch_is
     )
 
     optional_runtime.configure_optional_runtime_features(worker, tools)
-    assert len(calls) == 1
-    assert calls[0]["sdr_hdr_enabled"] is False
-    assert calls[0]["sdr_hdr_backend"] == "comfyui"
+    assert calls == []
 
 
 def test_settings_menu_exposes_direct_sdr_hdr_entry():
@@ -158,3 +156,24 @@ def test_settings_menu_exposes_direct_hdr10plus_generator_entry():
     assert 'href="#hdr10plusgenerator"' in help_html
     assert 'href="#hdroverrides"' in help_html
     assert '>66.</span>ℹ️ Über Dragon Tools</h2>' in help_html
+
+
+def test_profile_b_settings_keep_the_selected_reference_brightness(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+    from dragontools.gui import settings_dialog
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    monkeypatch.setattr(settings_dialog, "QSettings", lambda *_: settings)
+    monkeypatch.setattr(settings_dialog, "log_qsettings_changes", lambda *_, **__: None)
+    dialog = settings_dialog.SettingsDialog(visible_sections=("hdr10plus_generator",))
+    qtbot.addWidget(dialog)
+    assert dialog.hdr10plus_profile_combo.currentData() == "A"
+    assert not dialog.hdr10plus_target_nits_spin.isEnabled()
+    dialog.hdr10plus_profile_combo.setCurrentIndex(dialog.hdr10plus_profile_combo.findData("B"))
+    assert dialog.hdr10plus_target_nits_spin.isEnabled()
+    dialog.hdr10plus_target_nits_spin.setValue(600)
+    dialog._save()
+    reopened = settings_dialog.SettingsDialog(visible_sections=("hdr10plus_generator",))
+    qtbot.addWidget(reopened)
+    assert reopened.hdr10plus_profile_combo.currentData() == "B"
+    assert reopened.hdr10plus_target_nits_spin.value() == 600

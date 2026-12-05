@@ -113,6 +113,27 @@ def build_sdr_to_hdr_filters(
     return inverse, setparams
 
 
+def sdr_hdr_source_problem(media_info, *, target_codec: str, backend: str) -> str:
+    if normalize_video_codec(target_codec) not in {"hevc", "av1"}:
+        return "SDR→HDR wird nur für H.265/HEVC und AV1 angeboten."
+
+    supported, reason = source_is_supported_sdr_bt709(media_info)
+    if not supported:
+        return reason
+
+    if backend == "comfyui":
+        video = getattr(media_info, "primary_video", None)
+        frame_rate_mode = str(getattr(video, "frame_rate_mode", "") or "").strip().upper()
+        if frame_rate_mode != "CFR":
+            return (
+                "ComfyUI/HDRTVDM unterstützt aktuell nur eindeutig erkannte CFR-Quellen; "
+                f"Framerate-Modus ist {frame_rate_mode or 'unbekannt'}."
+            )
+        if source_cfr(media_info) is None:
+            return "ComfyUI/HDRTVDM benötigt eine bekannte Quellframerate."
+    return ""
+
+
 def decide_sdr_hdr_enhancement(
     media_info,
     *,
@@ -125,13 +146,8 @@ def decide_sdr_hdr_enhancement(
     if config.backend not in {"ffmpeg", "davinci_free", "comfyui"}:
         return SdrHdrEnhancementDecision(True, False, f"Unbekanntes SDR→HDR-Backend: {config.backend}.")
 
-    codec = normalize_video_codec(target_codec)
-    if codec not in {"hevc", "av1"}:
-        return SdrHdrEnhancementDecision(True, False, "SDR→HDR wird nur für H.265/HEVC und AV1 angeboten.")
-
-    supported, reason = source_is_supported_sdr_bt709(media_info)
-    if not supported:
-        return SdrHdrEnhancementDecision(True, False, reason)
+    if problem := sdr_hdr_source_problem(media_info, target_codec=target_codec, backend=config.backend):
+        return SdrHdrEnhancementDecision(True, False, problem)
 
     if config.backend == "davinci_free":
         available = _safe_bool((encoder_options or {}).get("_davinci_resolve_available", False), False)
@@ -167,19 +183,6 @@ def decide_sdr_hdr_enhancement(
             return SdrHdrEnhancementDecision(
                 True, False,
                 "ComfyUI ist erreichbar, aber der API-Workflow ist ungültig.",
-            )
-        video = getattr(media_info, "primary_video", None)
-        frame_rate_mode = str(getattr(video, "frame_rate_mode", "") or "").strip().upper()
-        if frame_rate_mode != "CFR":
-            return SdrHdrEnhancementDecision(
-                True, False,
-                "ComfyUI/HDRTVDM unterstützt aktuell nur eindeutig erkannte CFR-Quellen; "
-                f"Framerate-Modus ist {frame_rate_mode or 'unbekannt'}.",
-            )
-        if source_cfr(media_info) is None:
-            return SdrHdrEnhancementDecision(
-                True, False,
-                "ComfyUI/HDRTVDM benötigt eine bekannte Quellframerate.",
             )
         return SdrHdrEnhancementDecision(
             True, True,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..core.codec_utils import normalize_target_codec, SUPPORTED_TARGET_CODECS
+from ..core.dv81_generation import dv81_generation_plan
 from ..core.encoder_profile_override import effective_encoder_settings
 from ..core.file_override_normalization import effective_strip_only
 from ..core.quality_target import QualityTargetConfig
@@ -12,6 +13,16 @@ from .quality_target_integration import apply_automatic_quality_target
 from .hdr10plus_workflow_policy import should_postprocess_generated_hdr10plus
 from .workflow_models import WorkflowConfig
 from .workflow_override_summary import format_override_summary
+
+
+def _pipeline_codec(ctx):
+    if ctx.strip_only:
+        # A remux uses the source video codec for dynamic HDR compatibility.
+        primary = getattr(ctx.analysis, "primary_video", None)
+        source_codec = normalize_target_codec(getattr(primary, "codec", ""), strict=False)
+        if source_codec in SUPPORTED_TARGET_CODECS:
+            return source_codec
+    return ctx.effective_codec
 
 
 class WorkflowPlanningService:
@@ -30,6 +41,7 @@ class WorkflowPlanningService:
         quality_target=None,
         audio_language_recovery=None,
         audio_rate_probe=None,
+        configure_file_runtime=None,
     ) -> None:
         self._config = config
         self._runtime_state = runtime_state
@@ -41,6 +53,7 @@ class WorkflowPlanningService:
         self._quality_target = quality_target
         self._audio_language_recovery = audio_language_recovery
         self._audio_rate_probe = audio_rate_probe
+        self._configure_file_runtime = configure_file_runtime
 
     def effective_strip_only(self, override: dict) -> bool:
         return effective_strip_only(self._config.strip_only, override)
@@ -67,20 +80,7 @@ class WorkflowPlanningService:
         ctx.effective_encoder_options = enc_settings["encoder_options"]
         ctx.encoder_profile_label = enc_settings["profile_label"]
 
-        selection_codec = ctx.effective_codec
-        if ctx.strip_only:
-            # Strip-only copies the source video bitstream.  Dynamic-HDR
-            # capability checks must therefore use the *source* codec rather
-            # than the converter tab's configured encode codec.  Otherwise a
-            # HEVC-DV source queued from the H.264 tab is falsely classified as
-            # lossy/incompatible and can trigger needless source archiving.
-            primary = getattr(ctx.analysis, "primary_video", None)
-            source_codec = normalize_target_codec(
-                getattr(primary, "codec", ""), strict=False
-            )
-            if source_codec in SUPPORTED_TARGET_CODECS:
-                selection_codec = source_codec
-
+        selection_codec = _pipeline_codec(ctx)
         pipeline, container = self._pipeline_decision.select_pipeline_context(
             ctx.input_path,
             ctx.analysis,
@@ -95,6 +95,15 @@ class WorkflowPlanningService:
         )
         ctx.generate_hdr10plus = bool(selection.get("generate_hdr10plus", False))
         ctx.generate_hdr10plus_postprocess = False
+        dv81_codec = selection.get("source_codec", selection_codec) if ctx.strip_only else selection_codec
+        ctx.generate_dv81, _ = dv81_generation_plan(
+            ctx.analysis, codec=dv81_codec, container=container, options=ctx.effective_encoder_options,
+        )
+        ctx.dv81_add_hdr10plus = ctx.generate_dv81 and ctx.generate_hdr10plus
+        if ctx.dv81_add_hdr10plus:
+            ctx.generate_hdr10plus = False
+            if pipeline == "hdrplus":
+                pipeline = "standard"
         ctx.audio_plan = None if ctx.strip_only else compute_audio_track_plan(
             list(getattr(ctx.analysis, "audio_streams", []) or []), override, container,
         )
@@ -145,6 +154,8 @@ class WorkflowPlanningService:
         ctx.output_path = output_path
 
         if not ctx.strip_only:
+            if self._configure_file_runtime is not None:
+                self._configure_file_runtime(ctx.analysis, ctx.effective_codec, ctx.effective_encoder_options)
             ctx.plan = self._encode_plan.prepare_encode_plan(
                 ctx.input_path,
                 output_path,
@@ -162,20 +173,35 @@ class WorkflowPlanningService:
             if planned_options is not None:
                 ctx.effective_encoder_options = dict(planned_options)
 
-        ctx.generate_hdr10plus_postprocess = should_postprocess_generated_hdr10plus(
-            selection=selection, strip_only=ctx.strip_only, pipeline=pipeline,
-            codec=ctx.effective_codec, encoder_options=ctx.effective_encoder_options,
-            generate_hdr10plus=ctx.generate_hdr10plus,
-            source_codec=selection.get("source_codec"),
-        )
-        if ctx.generate_hdr10plus_postprocess and not ctx.strip_only:
-            self._logger.info("HDR10+: SDR→HDR-Ausgabe erhält nach dem Encode generierte dynamische Metadaten.")
-
+        self._plan_dynamic_metadata(ctx, selection, dv81_codec)
         self.refresh_media_contract(
             ctx,
             override,
             crop_filter=getattr(ctx.plan, "crop", None) if ctx.plan is not None else None,
         )
+
+    def _plan_dynamic_metadata(self, ctx, selection, dv81_codec):
+        ctx.generate_hdr10plus_postprocess = should_postprocess_generated_hdr10plus(
+            selection=selection, strip_only=ctx.strip_only, pipeline=ctx.pipeline,
+            codec=ctx.effective_codec, encoder_options=ctx.effective_encoder_options,
+            generate_hdr10plus=ctx.generate_hdr10plus,
+            source_codec=selection.get("source_codec"),
+        )
+        ctx.generate_dv81, dv81_reason = dv81_generation_plan(
+            ctx.analysis, codec=dv81_codec, container=ctx.container, options=ctx.effective_encoder_options,
+        )
+        log_hdr = getattr(self._logger, "info_short", self._logger.info)
+        if ctx.generate_dv81:
+            ctx.dv81_add_hdr10plus |= ctx.generate_hdr10plus_postprocess
+            ctx.generate_hdr10plus_postprocess = False
+            log_hdr("Dolby Vision 8.1 wird nach dem Remux der fertigen HEVC-Ausgabe erzeugt.")
+        elif dv81_reason:
+            self._logger.info(f"Dolby Vision 8.1 übersprungen. {dv81_reason}")
+        if ctx.generate_hdr10plus_postprocess and not ctx.strip_only:
+            self._logger.info("HDR10+: SDR→HDR-Ausgabe erhält nach dem Encode generierte dynamische Metadaten.")
+        if ctx.generate_hdr10plus or ctx.generate_hdr10plus_postprocess or ctx.dv81_add_hdr10plus:
+            profile = "B" if str(ctx.effective_encoder_options.get("hdr10plus_profile", "")).strip().upper() == "B" else "A"
+            log_hdr(f"HDR10+ Profil {profile} wird aus der fertigen PQ-Ausgabe erzeugt.")
 
     def _apply_video_rate(self, ctx, override, container, pipeline):
         if ctx.strip_only:

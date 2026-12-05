@@ -41,6 +41,14 @@ def _append_encoder_override_reason(reasons: list[str], overrides: dict[str, Any
 
 
 def _append_hdr_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
+    if preview.get("generate_hdr10plus"):
+        reasons.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} wird aus der fertigen PQ-Ausgabe erzeugt.")
+    elif preview.get("effective_hdr10plus_generator_enabled") and preview.get("hdr10plus_generation_reason"):
+        reasons.append(str(preview["hdr10plus_generation_reason"]))
+    if preview.get("generate_dv81"):
+        reasons.append("Dolby Vision 8.1 wird aus der fertigen PQ-Ausgabe erzeugt.")
+    elif preview.get("dv81_generation_reason"):
+        reasons.append(f"Dolby Vision 8.1 übersprungen. {preview['dv81_generation_reason']}")
     if preview.get("sdr_hdr_requested"):
         backend = _text(preview.get("sdr_hdr_backend"), "ffmpeg")
         reason = _text(preview.get("sdr_hdr_reason"), "")
@@ -52,7 +60,7 @@ def _append_hdr_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
             reasons.append(f"SDR→HDR: angefordert, aber nicht anwendbar. {reason}".strip())
         else:
             reasons.append(
-                f"SDR→HDR: {backend} ist angefordert; die Backend-Verfügbarkeit wird beim Worker-Start geprüft."
+                f"SDR→HDR mit {backend} ist angefordert. Das Backend wird bei der Verarbeitung der Datei geprüft."
             )
     ignored_hdr = {str(value).lower() for value in preview.get("ignored_hdr") or []}
     if "dv" in ignored_hdr:
@@ -169,6 +177,10 @@ def _append_output_reasons(
 
 
 def _decision_reasons(preview: dict[str, Any], fs_info: dict[str, Any] | None = None) -> list[str]:
+    if preview.get("pipeline") == "move_only":
+        reasons = ["Originaldatei und vorhandene Begleitdateien zum Verschieben bereitstellen."]
+        _append_output_reasons(reasons, preview, fs_info)
+        return reasons
     reasons = [_pipeline_reason(preview)]
     overrides = dict(preview.get("overrides") or {})
     if not preview_uses_strip_only(preview):
@@ -219,6 +231,8 @@ def _append_subtitle_sidecar_reasons(reasons: list[str], subs: dict[str, Any], s
 
 
 def _warnings_for(path: str, preview: dict[str, Any]) -> tuple[list[str], bool]:
+    if preview.get("pipeline") == "move_only":
+        return [], False
     warnings: list[str] = []
     error = False
 

@@ -141,7 +141,7 @@ def _check_build_environment(root: Path) -> ReleaseCheck:
     optional_requirements = root / "requirements-optional.txt"
     whisper_requirements = root / "requirements-whisper.txt"
     requirements = root / "requirements-build.txt"
-    build_script = root / "build_v9.bat"
+    build_script = root / "build.bat"
     missing_files = [
         path.name
         for path in (runtime_requirements, optional_requirements, whisper_requirements, requirements, build_script)
@@ -210,7 +210,7 @@ def _check_build_environment(root: Path) -> ReleaseCheck:
         return ReleaseCheck(
             "error",
             "Build-Umgebung",
-            "build_v9.bat bildet den Runtime-/Whisper-Vertrag nicht vollstaendig ab: "
+            "build.bat bildet den Runtime-/Whisper-Vertrag nicht vollstaendig ab: "
             + ", ".join(missing_tokens),
         )
 

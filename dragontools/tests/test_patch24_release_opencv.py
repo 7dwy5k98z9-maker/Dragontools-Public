@@ -31,5 +31,5 @@ def test_native_source_image_smoke_exercises_opencv_features():
 
 def test_both_builders_use_source_free_native_opencv_wrapper():
     root = Path(__file__).resolve().parents[2]
-    for path in [root / 'build_v9.bat', root / '.github/workflows/tests.yml']:
+    for path in [root / 'build.bat', root / '.github/workflows/tests.yml']:
         assert '-m extras.release_pyinstaller' in path.read_text(encoding='utf-8')

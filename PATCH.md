@@ -1,10 +1,10 @@
-# Dragon Tools – Patchprotokoll bis Version 10.0.0
+# Dragon Tools – Patchprotokoll bis Version 10.0.1
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 10.0.0
+**Zielversion / aktueller Stand:** Dragon Tools 10.0.1
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 04.12.2026
+**Letzte Aktualisierung:** 05.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
@@ -46,6 +46,15 @@ Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde b
 11. **Main, Public und Releases veröffentlichen (mittel).** Den geprüften Main-Stand als Basis verwenden, den Public-Arbeitsordner anonymisiert abgleichen und die neue Version im Releases-Arbeitsordner unter `artifacts` ergänzen. Die drei Git-Projekte jeweils committen und auf ihre vorgesehenen Remotes pushen. Abnahme mit Versionsabgleich, Datenschutzprüfung für Public und die Release-Artefakte sowie Kontrolle der veröffentlichten Git-Stände.
 
 ## Umgesetzte Patches
+
+### Version 10.0.1 – 05.12.2026
+
+- Bildmetadaten ergänzt HDR10+ in Profil A oder B und Dolby Vision 8.1 in HEVC-Dateien. Der Tab und der PowerShell-Aufruf verwenden einen geprüften Remux.
+- Der Regel-/Profil-Simulator und die Konvertierungsprotokolle zeigen die geplante HDR-Erzeugung. Protokolldateien benennen den Auftrag und die Art des Logs.
+- Bildmetadaten zeigt Videolaufzeit und Verarbeitungsdauer und nutzt die Verschiebeplanung für fertige Ausgaben. Verschieben ist nach jeder Datei, nach Abschluss des Stapels oder zur lokalen Uhrzeit möglich.
+- Untertitel können nach geprüftem Remux unter demselben Namen gespeichert werden. MP4 übernimmt die gewünschten Flags für neue Untertitel.
+- Der SDR→HDR-Schalter gilt bei geladenem Tab-Profil. ComfyUI startet erst für geeignete Dateien mit wirksamer SDR→HDR-Auswahl.
+- Nur verschieben lässt sich bei laufenden Aufträgen für wartende Dateien einzeln oder als Mehrfachauswahl setzen.
 
 ### Version 10.0.0 – 04.12.2026
 

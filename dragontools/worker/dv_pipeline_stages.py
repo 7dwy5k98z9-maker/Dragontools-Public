@@ -39,6 +39,7 @@ def _metadata_service(owner: "DVPipelineStages") -> DVDynamicMetadataService:
         rpu_service=getattr(owner, "_rpu_service", None),
         hdr10plus_service=getattr(owner, "_hdr10plus_service", None),
         generator_client=getattr(owner, "_generator_client", None),
+        encoder_options=getattr(getattr(owner, "_encoder_config", None), "options", None),
         level5_editor=getattr(owner, "_level5_editor", None),
         failure_recovery=getattr(owner, "_failure_recovery", None),
         log=getattr(owner, "_log", lambda *_args, **_kwargs: None),

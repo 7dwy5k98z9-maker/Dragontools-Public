@@ -16,15 +16,19 @@ def scheduled_run_context(state, schedule, get_target_paths):
     journal = state.job_journal
     if journal is None or schedule.timing is None:
         return None
+    return make_scheduled_run(journal.data["run_id"], journal.data["codec"], schedule, get_target_paths())
+
+
+def make_scheduled_run(run_id, codec, schedule, target_paths):
     settings = QSettings(APP_ORG, APP_NAME)
     return {
-        "run_id": journal.data["run_id"],
-        "codec": journal.data["codec"],
+        "run_id": run_id,
+        "codec": codec,
         "pid": os.getpid(),
         "timing": schedule.timing.value,
         "deadline": schedule.deadline.isoformat() if schedule.deadline else None,
         "conversion_finished": False,
-        "target_paths": {key: str(value or "") for key, value in get_target_paths().items()},
+        "target_paths": {key: str(value or "") for key, value in target_paths.items()},
         "conflict_mode": settings.value(SET_KEY_MOVE_CONFLICT, "skip", type=str),
         "episode_replacement_mode": settings.value(
             SET_KEY_EPISODE_REPLACEMENT_MODE, DEFAULT_EPISODE_REPLACEMENT_MODE, type=str,

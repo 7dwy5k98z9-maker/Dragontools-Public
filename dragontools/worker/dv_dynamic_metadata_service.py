@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from .hdr10plus_generator_client import hdr10plus_analysis_options
 from .dv_command_runner import DVCommandRunner
 from .dv_pipeline_context import DVPipelineState
 from .frame_count_evidence import FrameCountEvidence
@@ -28,6 +29,7 @@ class DVDynamicMetadataService:
         rpu_service,
         hdr10plus_service,
         generator_client=None,
+        encoder_options=None,
         level5_editor,
         failure_recovery,
         log: Callable[[str, str], None],
@@ -40,6 +42,7 @@ class DVDynamicMetadataService:
         self._rpu_service = rpu_service
         self._hdr10plus_service = hdr10plus_service
         self._generator_client = generator_client
+        self._analysis_options = hdr10plus_analysis_options(encoder_options)
         self._level5_editor = level5_editor
         self._failure_recovery = failure_recovery
         self._log = log
@@ -193,7 +196,7 @@ class DVDynamicMetadataService:
                 self._log("❌ [DV+HDR10+] Generator-Service ist nicht verfügbar.", "error")
                 return None
             self._log("🧠 [DV+HDR10+] Phase: HDR10+-Analyse", "info")
-            generated = self._generator_client.analyze(files.enc_hevc, files.hdr10plus_json)
+            generated = self._generator_client.analyze(files.enc_hevc, files.hdr10plus_json, **self._analysis_options)
             if not generated.success:
                 reason = generated.message or generated.error or f"Exitcode {generated.returncode}"
                 self._temp_state.record_failure(reason=reason, stage="STEP 6/7 HDR10+ Generator")

@@ -45,6 +45,7 @@ class WorkflowServices:
         result_service,
         abort_check=None,
         styled_subtitles=None,
+        generated_dv=None,
     ) -> None:
         self._config = config
         self._temp_state = temp_state
@@ -58,6 +59,7 @@ class WorkflowServices:
         self._result_service = result_service
         self._abort_check = abort_check or (lambda: False)
         self._styled_subtitles = styled_subtitles
+        self._generated_dv = generated_dv
 
     @property
     def _strip_only(self) -> bool:
@@ -145,6 +147,8 @@ class WorkflowServices:
         execution_override = dict(override or {})
         request = PipelineExecutionRequest.from_context(ctx, execution_override)
         ctx.strategy_name = "strip_only" if request.strip_only else request.pipeline
+        if getattr(ctx, "generate_dv81", False):
+            self._generated_dv.preflight(ctx)
 
         if request.pipeline == "standard" and getattr(ctx.analysis, "has_dv", False):
             self._logger.info(
@@ -250,6 +254,15 @@ class WorkflowServices:
 
     def verify(self, ctx: "WorkflowContext") -> None:
         self._verification.verify(ctx)
+        if getattr(ctx, "generate_dv81", False):
+            try:
+                # Generate from the timeline after any regular duration repair.
+                self._generated_dv.apply(ctx)
+            except (OSError, ValueError, RuntimeError):
+                ctx.keep_failed_output = True
+                ctx.pipeline_failure_stage = "Dolby Vision 8.1 erzeugen"
+                raise
+            self._verification.verify(ctx, allow_duration_repair=False)
 
     def replace(self, ctx: "WorkflowContext") -> None:
         self._output_commit.replace(ctx)

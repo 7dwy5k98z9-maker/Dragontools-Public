@@ -82,6 +82,7 @@ class TabManagerDialog(QDialog):
         ("audio_muxer", "Audio Muxer"),
         ("audio_video_matcher", "Audio-Video-Matcher"),
         ("subtitle", "Untertitel"),
+        ("hdr_metadata", "Bildmetadaten"),
         ("movie_renamer", "Renamer"),
         ("general_rename", "Dateien umbenennen"),
         ("quality_tester", "Qualitätstester"),
