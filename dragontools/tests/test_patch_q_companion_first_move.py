@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import pytest
 
 from dragontools.core.move_file_service import MoveFileService
 from dragontools.core.move_sidecars import MoveSidecarService
@@ -25,6 +26,45 @@ def _sidecar_service(*, filme_path: str = "") -> MoveSidecarService:
         append_report=lambda *_a, **_k: None,
         set_last_result=lambda *_a: None,
     )
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_discovered_chapters_json_and_trickplay_follow_move_and_conflict_rename(tmp_path, conflict):
+    from dragontools.core.move_companion_discovery import prepare_move_only_source
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    video = source / "Film.mkv"
+    video.write_bytes(b"new video")
+    chapters = source / "Film_chapters.xml"
+    chapters.write_bytes(b"chapters")
+    metadata = source / "Film.json"
+    metadata.write_bytes(b"metadata")
+    trickplay = source / "Film.trickplay"
+    trickplay.mkdir()
+    (trickplay / "0.jpg").write_bytes(b"sprite")
+    if conflict:
+        (target / video.name).write_bytes(b"existing video")
+    companions = prepare_move_only_source(str(video))
+    mover = MoveFileService(conflict_mode="rename", log=lambda *_: None,
+        wait=lambda: None, abort_immediately=lambda: False, journal=None, episode_replacement_mode="off")
+    prepared = mover.prepare_move(str(video), str(target))
+    assert prepared["ready"]
+    destination = Path(prepared["dest_path"])
+    service = _sidecar_service()
+    stage = service.stage_before_video(str(video), str(target), companions, dest_video_path=str(destination))
+    assert stage["ok"]
+    ok, _result = mover.move(str(video), str(target), prepared=prepared, protected_paths=stage["protected_paths"])
+    assert ok
+    result = service.move_sidecars(str(video), str(target), companions,
+        dest_video_path=str(destination), staged_paths=stage["staged_paths"])
+    assert result["ok"] and destination.read_bytes() == b"new video"
+    assert (target / (destination.stem + "_chapters.xml")).read_bytes() == b"chapters"
+    assert (target / (destination.stem + ".json")).read_bytes() == b"metadata"
+    assert (target / (destination.stem + ".trickplay") / "0.jpg").read_bytes() == b"sprite"
+    assert not any(path.exists() for path in (video, chapters, metadata, trickplay))
+    if conflict:
+        assert (target / video.name).read_bytes() == b"existing video"
 
 
 def test_companions_are_staged_in_nfo_subtitle_trickplay_order(tmp_path: Path) -> None:

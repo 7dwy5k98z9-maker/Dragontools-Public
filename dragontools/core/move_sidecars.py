@@ -455,9 +455,10 @@ class MoveSidecarService:
             return sidecar_name
         if sidecar_name.casefold() == source_stem.casefold():
             return dest_stem
-        prefix = f"{source_stem}."
-        if sidecar_name[: len(prefix)].casefold() == prefix.casefold():
-            return f"{dest_stem}{sidecar_name[len(source_stem):]}"
+        for separator in (".", "_", "-"):
+            prefix = f"{source_stem}{separator}"
+            if sidecar_name[: len(prefix)].casefold() == prefix.casefold():
+                return f"{dest_stem}{sidecar_name[len(source_stem):]}"
         return sidecar_name
 
     def is_film_target(self, target_dir: str) -> bool:

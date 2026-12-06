@@ -65,6 +65,10 @@ def test_move_only_discovers_matching_sidecars_nfo_and_trickplay(tmp_path: Path)
         tmp_path / "Episode 01.ass",
         tmp_path / "Episode 01.nfo",
         tmp_path / "Episode 01.chapters.xml",
+        tmp_path / "Episode 01_chapters.xml",
+        tmp_path / "Episode 01.metadata.json",
+        tmp_path / "Episode 01-poster.jpg",
+        tmp_path / "Episode 01.txt",
         tmp_path / "Episode 01.trickplay",
     ]
     for path in expected[:-1]:
@@ -76,7 +80,8 @@ def test_move_only_discovers_matching_sidecars_nfo_and_trickplay(tmp_path: Path)
     (tmp_path / "Episode 010.de.srt").write_text("wrong", encoding="utf-8")
     (tmp_path / "Episode 010.chapters.xml").write_text("wrong", encoding="utf-8")
     (tmp_path / "movie.nfo").write_text("generic", encoding="utf-8")
-    (tmp_path / "Episode 01.txt").write_text("not a playback sidecar", encoding="utf-8")
+    (tmp_path / "Episode 01.mp4").write_bytes(b"another video")
+    (tmp_path / "Old title.trickplay").mkdir()
 
     found = {Path(value).name for value in discover_move_companions(video)}
     assert found == {path.name for path in expected}
@@ -95,3 +100,19 @@ def test_move_only_merges_with_existing_artifact_sidecars_without_duplicates(tmp
         {str(video): [str(generated), str(subtitle)]},
     )
     assert merged[str(video)] == [str(generated), str(subtitle)]
+
+
+def test_move_only_matches_any_named_type_but_respects_other_video_owners(tmp_path):
+    video = tmp_path / "Film.mkv"
+    video.touch()
+    expected = ["Film.xml", "Film.json", "Film", "Film_chapters.xml", "Film-poster.jpg", "Film.eng.forced.ass"]
+    for name in expected:
+        (tmp_path / name).write_bytes(b"companion")
+    for name in ["Film.de.mkv", "Film_extra.mp4", "Film 2.mkv"]:
+        (tmp_path / name).write_bytes(b"other video")
+    for name in ["Film.de.xml", "Film.de.forced.ass", "Film_extra.json", "Film 2.xml", "Different.xml"]:
+        (tmp_path / name).write_bytes(b"belongs elsewhere")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "Film.xml").write_bytes(b"different folder")
+    assert {Path(p).name for p in discover_move_companions(video)} == set(expected)

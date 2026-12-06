@@ -6,6 +6,7 @@ Neu in 10.0.2 – HDR-Metadaten und Auto-Crop
 - Auto-Crop erhält alle in der Analyse erkannten Bildbereiche. Dunkle Vorspänne verdrängen dadurch nicht mehr die sichtbare Bildfläche anderer untersuchter Szenen.
 - Die Sicherheitsprüfungen für Format, Spuren, Zeitstempel und dynamische Metadaten bleiben aktiv.
 - Statistische Mehrpunktanalyse mit 2–50 Messpunkten, Intro-/Abspannabständen nach Laufzeit oder eigener Vorgabe und frei einstellbarem mittleren Analyseanteil. Die Einstellungen werden gespeichert und von Encoderprofilen übernommen.
+- Nur verschieben übernimmt namensgleiche Begleitdateien und Ordner einschließlich _chapters.xml, JSON, Bildern und Trickplay. Die Rechtsklick-Auswahl erhält neu gefundene Sidecars auch bei vorhandenen Verarbeitungsergebnissen.
 
 Neu in 10.0.1 – Dolby Vision und Stabilisierung
 - Bildmetadaten ergänzt HDR10+ in Profil A oder B und Dolby Vision 8.1 in HEVC-Dateien. Der Tab und der PowerShell-Aufruf verwenden einen geprüften Remux.

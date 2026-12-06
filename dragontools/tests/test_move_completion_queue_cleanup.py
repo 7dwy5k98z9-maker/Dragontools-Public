@@ -281,6 +281,37 @@ def test_move_only_uses_pending_encoded_file_instead_of_original(qtbot, monkeypa
     assert state.fertig == {ready}
 
 
+def test_context_move_only_keeps_newly_discovered_sidecars_over_an_empty_old_bundle(qtbot, monkeypatch, tmp_path):
+    from dragontools.core.conversion_artifacts import ConversionArtifactBundle
+    owner, state, ui, _logs, _popups = _owner(qtbot, monkeypatch)
+    ui.total_lbl = QLabel(owner)
+    video = tmp_path / "Episode.mkv"
+    video.write_bytes(b"video")
+    chapter = tmp_path / "Episode_chapters.xml"
+    chapter.write_bytes(b"chapters")
+    trickplay = tmp_path / "Episode.trickplay"
+    trickplay.mkdir()
+    source, target = str(video), str(tmp_path / "library")
+    ui.file_list.add_path(source)
+    state.run_results[source] = {"output_path": source, "status": "ok"}
+    state.fertig.add(source)
+    state.artifacts_by_input[source] = ConversionArtifactBundle(source, source, status="✅")
+    state.planned_targets[source] = target
+    state.restored_move_context["target_paths"] = {"film": target}
+    captured = []
+    preflight = SimpleNamespace(start_move=lambda *a, **kw: captured.append(state.sidecars_for_move()) or True)
+    coordinator = ConversionStartCoordinator(
+        state=state, ui=ui, log=owner._log, collect_encoder_options=Mock(), get_target_paths=lambda: {},
+        refresh_queue=Mock(), set_start_enabled=Mock(), set_queue_edit=Mock(), preflight=preflight,
+        worker_factory=None, lifecycle=SimpleNamespace(active_worker=lambda: None),
+        progress_presenter=SimpleNamespace(reset=state.reset_for_run), qt_parent=owner,
+    )
+    coordinator.start_move_only((source,))
+    assert len(captured) == 1
+    assert set(captured[0][source]) == {str(chapter), str(trickplay)}
+    assert set(state.artifacts_by_input[source].sidecars) == {str(chapter), str(trickplay)}
+
+
 @pytest.mark.parametrize(("selection", "accepted"), [((0,), True), ((0, 1), True), ((0, 1), False)])
 def test_context_move_only_limits_preflight_and_preserves_other_queue_entries(
     qtbot, monkeypatch, tmp_path, selection, accepted,

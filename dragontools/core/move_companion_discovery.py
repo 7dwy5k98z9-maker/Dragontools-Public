@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
-from .path_syntax import path_compare_key
+from .path_syntax import VIDEO_EXTENSIONS, path_compare_key
 from .transaction_identity import stat_identity
 
 _SUBTITLE_EXTENSIONS = frozenset({".srt", ".ass", ".ssa", ".sup", ".sub", ".idx", ".vtt"})
-_CHAPTER_SUFFIXES = (".chapters.xml", ".chapter.xml", "-chapters.xml")
+_CHAPTER_SUFFIXES = (".chapters.xml", ".chapter.xml", "-chapters.xml", "_chapters.xml")
 
 
 def _file_stems(name: str):
@@ -50,13 +50,40 @@ def _scan_companions(folder: Path) -> dict[str, list[str]]:
 
 
 def discover_move_companions(video_path: str | Path) -> list[str]:
-    """Return sidecars, chapters, NFO and trickplay matching the video stem."""
+    """Return same-folder companions of any type with the video's name.
+
+    Dots, underscores and hyphens separate subtitle qualifiers, chapter and
+    artwork suffixes. Other videos and companions belonging to a more specific
+    neighbouring video are excluded. The renamer keeps its own narrower index.
+    """
     video = Path(video_path)
     try:
-        entries = _scan_companions(video.parent)
+        with os.scandir(video.parent) as entries:
+            candidates = [
+                (entry.name, entry.is_file(follow_symlinks=False))
+                for entry in entries
+                if entry.is_file(follow_symlinks=False) or entry.is_dir(follow_symlinks=False)
+            ]
     except OSError:
         return []
-    names = entries.get(video.stem.casefold(), ())
+    video_stems = {
+        Path(name).stem.casefold() for name, is_file in candidates
+        if is_file and Path(name).suffix.casefold() in VIDEO_EXTENSIONS
+    }
+    stem = video.stem.casefold()
+    names = []
+    for name, is_file in candidates:
+        folded = name.casefold()
+        if is_file and Path(name).suffix.casefold() in VIDEO_EXTENSIONS:
+            continue
+        if not (is_file and folded == stem) and not any(
+            folded.startswith(stem + separator) for separator in (".", "_", "-")
+        ):
+            continue
+        if any(len(other) > len(stem) and any(folded.startswith(other + separator)
+                for separator in (".", "_", "-")) for other in video_stems):
+            continue
+        names.append(name)
     return [str(video.parent / name) for name in sorted(names, key=str.casefold)]
 
 

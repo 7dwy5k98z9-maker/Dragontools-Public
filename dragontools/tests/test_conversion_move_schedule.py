@@ -136,6 +136,11 @@ def test_move_only_uses_original_and_companions_without_running_conversion(run, 
     path.write_bytes(b"untouched media")
     subtitle = path.with_suffix(".de.srt")
     subtitle.write_text("subtitle", encoding="utf-8")
+    chapters = path.with_name(path.stem + "_chapters.xml")
+    chapters.write_text("<Chapters />", encoding="utf-8")
+    trickplay = path.with_suffix(".trickplay")
+    trickplay.mkdir()
+    companions = sorted(map(str, (subtitle, chapters, trickplay)), key=str.casefold)
     source = str(path)
     overrides = {source: {"processing_mode": "move_only"}}
     run.state.file_overrides.update(overrides)
@@ -152,7 +157,7 @@ def test_move_only_uses_original_and_companions_without_running_conversion(run, 
     assert completed.args == [source, source, "✅"]
     conversion.assert_not_called()
     assert path.read_bytes() == b"untouched media"
-    assert worker._sidecar_outputs[source] == [str(subtitle)]
+    assert worker._sidecar_outputs[source] == companions
 
     _choose(run, timing)
     # The GUI still owns the artifact snapshot while the other workers are active.
@@ -161,7 +166,7 @@ def test_move_only_uses_original_and_companions_without_running_conversion(run, 
         run.service._move_schedule.deadline = datetime.now() + timedelta(hours=1)
     run.service.on_file_result(*completed.args)
     assert run.state.fertig == {source}
-    assert run.state.sidecar_outputs_by_video[source] == [str(subtitle)]
+    assert run.state.sidecar_outputs_by_video[source] == companions
     if timing is MoveTiming.EACH:
         run.partial.assert_called_once_with([source])
     else:

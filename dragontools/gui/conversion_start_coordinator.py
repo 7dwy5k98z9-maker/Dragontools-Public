@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import traceback
+from dataclasses import replace
 from typing import Callable
 
 from PyQt6.QtCore import QSettings
@@ -140,6 +141,13 @@ class ConversionStartCoordinator:
             # companions so MoveThread can stage and move them transactionally.
             from ..core.move_companion_discovery import merge_discovered_move_companions
             preserved_sidecars = merge_discovered_move_companions(files, preserved_sidecars)
+            for key, bundle in retained_artifacts.items():
+                if bundle.status == "✅" and bundle.output_path in files:
+                    # The canonical bundle must include newly found companions;
+                    # otherwise it overwrites discovery when the move map is built.
+                    retained_artifacts[key] = replace(
+                        bundle, sidecars=tuple(preserved_sidecars.get(bundle.output_path, ())),
+                    )
 
             target_plan = self._prepare_move_only_targets(files, paths, selective=selective)
             if target_plan is None:

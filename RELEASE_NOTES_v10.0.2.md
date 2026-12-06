@@ -33,6 +33,12 @@ Die Verteilung nutzt entweder den gesamten verbleibenden Bereich oder nur dessen
 
 Messpunktzahl, Bereich und Zeitpositionen erscheinen im Protokoll. Ein leerer Bereich, eine unbekannte Laufzeit oder eine fehlgeschlagene statistische Probe führt zum Überspringen von Auto-Crop. Die Einstellungen werden gespeichert und von Encoderprofilen übernommen.
 
+## Nur verschieben: Sidecars
+
+Der Rechtsklick-Verschiebeweg und der Modus Nur verschieben nehmen namensgleiche Begleitdateien und Ordner aus demselben Quellordner mit. Dazu gehören auch beliebige XML-/JSON-Dateien, Bilder und Kapiteldateien wie Film_chapters.xml. Zusätze nach Punkt, Unterstrich oder Bindestrich bleiben erhalten. Andere Videos und Sidecars mit dem spezifischeren Namen eines anderen Videos werden nicht mitgenommen.
+
+Bei einer konfliktbedingten Umbenennung folgt der Name der Begleitdateien dem Videonamen. Neu entdeckte Sidecars bleiben auch dann im Verschiebeauftrag, wenn die Datei bereits ein älteres Verarbeitungsergebnis besitzt. Abweichend benannte Dateien, etwa mit einem früheren Filmtitel, werden nicht automatisch zugeordnet.
+
 ## Installation
 
 Das Windows-ZIP vollständig entpacken und die EXE neben dem Ordner Daten starten. Externe Medienwerkzeuge werden gemäß TOOLS_INSTALLIEREN.txt separat eingerichtet. Der Dragon HDR10+ Generator ist enthalten.

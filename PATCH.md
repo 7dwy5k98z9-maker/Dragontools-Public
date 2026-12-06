@@ -49,6 +49,8 @@ Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde b
 
 ### Version 10.0.2 – 06.12.2026
 
+- Nur verschieben übernimmt namensgleiche Sidecars aller Dateitypen und Verzeichnisse aus demselben Ordner, einschließlich _chapters.xml. Neu entdeckte Sidecars bleiben bei der Rechtsklick-Auswahl erhalten.
+
 - Statistische Mehrpunktanalyse: 2–50 gleichmäßig verteilte Messpunkte, automatische Laufzeitstaffel, Film-/Serienvorgaben, eigene Intro-/Abspannabstände und ein einstellbarer mittlerer Analysebereich.
 
 - Der HDR-Metadaten-Remux erhält die Videospurkennzeichen einschließlich des dreistufigen Originalsprache-Status und das exakte rationale Pixelseitenverhältnis.
