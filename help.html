@@ -814,10 +814,9 @@ Forced-Untertitel erhalten eine eindeutige Forced-Markierung. Mehrere gleichspra
 <details>
 <summary>Auto-Crop (schwarze Balken entfernen)</summary>
 <div class="content">
-<p>Auto-Crop analysiert die ersten 75 Sekunden (30s vorspulen, 45s analysieren) und 
-erkennt schwarze Balken automatisch.</p>
+<p>Auto-Crop analysiert ausgewählte Ausschnitte und erkennt schwarze Balken automatisch. Standard ist ein 45-Sekunden-Fenster ab Sekunde 30; alternativ stehen feste Prüfintervalle und die statistische Mehrpunktanalyse zur Wahl.</p>
 <ul>
-<li>Häufigster Crop-Wert wird gewählt (robust gegen Ausreißer)</li>
+<li>Alle während der gewählten Analyse erkannten Bildbereiche bleiben erhalten. Dunkle Szenen können die sichtbare Bildfläche anderer untersuchter Szenen nicht verdrängen.</li>
 <li>Ungerade Crop-Kanten werden vor dem Encode auf gerade 4:2:0-Geometrie normalisiert. Dragon Tools erweitert dabei bevorzugt um 1 Pixel nach außen (z. B. 1607 → 1608), statt eine weitere Pixelzeile des erkannten Nutzbildes abzuschneiden.</li>
 <li>Mindestgröße: 50% der Originalbreite/-höhe</li>
 <li>Weniger als 4 Pixel Differenz: kein Crop nötig</li>
@@ -851,7 +850,19 @@ Interstellar). Auto-Crop würde dabei das Bild falsch abschneiden.</p>
 <li><strong>Ein Prüfpunkt:</strong> bisheriges Standardverhalten, schnell und für normale Letterbox-Dateien ausreichend.</li>
 <li><strong>Mehrere Prüfpunkte:</strong> prüft den Film an mehreren Stellen und ist robuster gegen Logos, Intros oder ungewöhnliche Anfangsszenen.</li>
 <li><strong>Startpunkt, Prüfdauer, Intervall:</strong> werden zentral unter Einstellungen → Auto-Crop gespeichert.</li>
+<li><strong>Statistische Mehrpunktanalyse:</strong> 2–50 gleichmäßig verteilte Messfenster (Standard: 5), automatische oder frei eingestellte Abstände zu Intro und Abspann. Statt des gesamten verbleibenden Bereichs kann ein mittlerer Anteil zwischen 1 und 100 Prozent verwendet werden (Vorschlag: 50 Prozent).</li>
 </ul>
+<h4>Statistische Mehrpunktanalyse</h4>
+<p>Wähle die Anzahl Messpunkte und die Prüfdauer je Punkt. Die Anfangs- und Endabstände werden zuerst von der Videolaufzeit abgezogen. Danach kann die Verteilung auf den mittleren Anteil dieses Bereichs beschränkt werden. Zwei Messfenster liegen an dessen Anfang und Ende; weitere Fenster liegen gleichmäßig dazwischen. Kein Messfenster reicht in ausgesparte Abschnitte hinein.</p>
+<p>Abstände: <strong>Film</strong> ignoriert 5 Minuten am Anfang und 15 Minuten am Ende; <strong>Serie</strong> 2 und 5 Minuten. Mit <strong>Eigene Abstände</strong> lassen sich beide Werte in Minuten einstellen. Die <strong>Automatik nach Laufzeit</strong> verwendet folgende Staffel:</p>
+<table><tr><th>Laufzeit</th><th>Anfang ignorieren</th><th>Ende ignorieren</th></tr>
+<tr><td>Unter 10 Minuten</td><td colspan="2">Ein mittiges Messfenster</td></tr>
+<tr><td>10 bis unter 20 Minuten</td><td>30 Sekunden</td><td>1 Minute</td></tr>
+<tr><td>20 bis unter 40 Minuten</td><td>1 Minute</td><td>3 Minuten</td></tr>
+<tr><td>40 bis unter 70 Minuten</td><td>2 Minuten</td><td>5 Minuten</td></tr>
+<tr><td>70 bis unter 115 Minuten</td><td>5 Minuten</td><td>10 Minuten</td></tr>
+<tr><td>Ab 115 Minuten</td><td>8 Minuten</td><td>15 Minuten</td></tr></table>
+<p>Die gewählten Optionen werden gespeichert und von Encoderprofilen übernommen. Im Protokoll stehen die Messpunktzahl, der gewählte Bereich und sämtliche Startzeiten. Bei unbekannter Laufzeit, leerem Bereich oder unvollständiger statistischer Analyse bleibt das Video unbeschnitten. Die Analyse ist eine Stichprobe; bei bekannten Bildformatwechseln kann IMAX Auto-Crop vollständig sperren.</p>
 <h3>IMAX-Auto-Erkennung</h3>
 <ul>
 <li>prüft die aktive Bildfläche per cropdetect statt nur die technische Auflösung</li>

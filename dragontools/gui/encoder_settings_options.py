@@ -24,6 +24,7 @@ from ..core.settings_conversion import (
     SET_KEY_HDR10PLUS_PROFILE, SET_KEY_HDR10PLUS_TARGET_NITS, DEFAULT_HDR10PLUS_TARGET_NITS,
 )
 from ..core.hdr10plus_generation import hdr10plus_analysis_width
+from ..core.autocrop_sampling import statistical_autocrop_options
 from ..core.settings_access import settings_bool, settings_float, settings_int
 from ..core.codec_utils import encoder_quality_range as encoder_quality_range
 from ..core.comfyui_hdr_models import collect_comfyui_hdr_options
@@ -83,8 +84,9 @@ class EncoderSettingsOptionsMixin:
             opts["autocrop_mode"] = self._settings_text(
                 SET_KEY_AUTOCROP_MODE,
                 DEFAULT_AUTOCROP_MODE,
-                allowed={"single", "multi"},
+                allowed={"single", "multi", "statistical"},
             )
+            opts.update(statistical_autocrop_options(profile_policy_settings(self)))
             opts["autocrop_probe_start_s"] = self._settings_int(
                 SET_KEY_AUTOCROP_PROBE_START,
                 DEFAULT_AUTOCROP_PROBE_START_S,

@@ -7,6 +7,7 @@ from ..info_button import InfoButton
 from .comfyui_fields import build_comfyui_fields
 from .video_rate_fields import build_video_rate_fields
 from .base import SettingsSection
+from .autocrop_fields import build_autocrop_fields, load_autocrop_fields, save_autocrop_fields, sync_autocrop_fields
 
 
 class VideoAnalysisSection(SettingsSection):
@@ -62,49 +63,7 @@ class VideoAnalysisSection(SettingsSection):
         ), 4, 2)
         vl.addWidget(container_grp)
 
-        # ── Auto-Crop ─────────────────────────────────────────────────────
-        autocrop_grp = QGroupBox("Auto-Crop")
-        d._section_widgets["autocrop"] = autocrop_grp
-        acg = QGridLayout(autocrop_grp)
-        autocrop_desc = QLabel(
-            "Auto-Crop sucht schwarze Balken per ffmpeg cropdetect. "
-            "Alle in der Analyse erkannten Bildbereiche bleiben erhalten. "
-            "Standard: ein Prüfpunkt ab 30 Sekunden für 45 Sekunden."
-        )
-        autocrop_desc.setWordWrap(True)
-        acg.addWidget(autocrop_desc, 0, 0, 1, 3)
-        acg.addWidget(QLabel("Analysemodus:"), 1, 0)
-        d.autocrop_mode_combo = QComboBox()
-        d.autocrop_mode_combo.addItem("Ein Prüfpunkt (schnell)", "single")
-        d.autocrop_mode_combo.addItem("Mehrere Prüfpunkte", "multi")
-        acg.addWidget(d.autocrop_mode_combo, 1, 1)
-        acg.addWidget(InfoButton(
-            "Ein Prüfpunkt analysiert einen zusammenhängenden Ausschnitt. "
-            "Mehrere Prüfpunkte helfen bei Intros, Logos oder wechselndem Bildinhalt."
-        ), 1, 2)
-        acg.addWidget(QLabel("Startpunkt:"), 2, 0)
-        d.autocrop_start_spin = QSpinBox()
-        d.autocrop_start_spin.setRange(0, 3600)
-        d.autocrop_start_spin.setSuffix(" s")
-        acg.addWidget(d.autocrop_start_spin, 2, 1)
-        acg.addWidget(InfoButton("Zeitpunkt, an dem die erste Crop-Prüfung beginnt."), 2, 2)
-        acg.addWidget(QLabel("Prüfdauer:"), 3, 0)
-        d.autocrop_duration_spin = QSpinBox()
-        d.autocrop_duration_spin.setRange(2, 120)
-        d.autocrop_duration_spin.setSuffix(" s")
-        acg.addWidget(d.autocrop_duration_spin, 3, 1)
-        acg.addWidget(InfoButton("Wie lange ffmpeg je Prüfpunkt cropdetect laufen lässt."), 3, 2)
-        acg.addWidget(QLabel("Intervall bei Mehrpunkt:"), 4, 0)
-        d.autocrop_interval_spin = QSpinBox()
-        d.autocrop_interval_spin.setRange(60, 1800)
-        d.autocrop_interval_spin.setSingleStep(60)
-        d.autocrop_interval_spin.setSuffix(" s")
-        acg.addWidget(d.autocrop_interval_spin, 4, 1)
-        acg.addWidget(InfoButton(
-            "Abstand zwischen den Prüfpunkten, wenn der Mehrpunkt-Modus aktiv ist."
-        ), 4, 2)
-        d.autocrop_mode_combo.currentIndexChanged.connect(d.sync_autocrop_mode)
-        vl.addWidget(autocrop_grp)
+        build_autocrop_fields(d, vl)
 
         # ── IMAX Auto-Erkennung ────────────────────────────────────────────
         imax_grp = QGroupBox("IMAX Auto-Erkennung")
@@ -339,13 +298,7 @@ class VideoAnalysisSection(SettingsSection):
                 type=bool,
             ))
         )
-        autocrop_mode = s.value(cfg.SET_KEY_AUTOCROP_MODE, cfg.DEFAULT_AUTOCROP_MODE, type=str)
-        idx = d.autocrop_mode_combo.findData(autocrop_mode)
-        d.autocrop_mode_combo.setCurrentIndex(idx if idx >= 0 else 0)
-        d.autocrop_start_spin.setValue(int(s.value(cfg.SET_KEY_AUTOCROP_PROBE_START, cfg.DEFAULT_AUTOCROP_PROBE_START_S, type=int)))
-        d.autocrop_duration_spin.setValue(int(s.value(cfg.SET_KEY_AUTOCROP_PROBE_DURATION, cfg.DEFAULT_AUTOCROP_PROBE_DURATION_S, type=int)))
-        d.autocrop_interval_spin.setValue(int(s.value(cfg.SET_KEY_AUTOCROP_PROBE_INTERVAL, cfg.DEFAULT_AUTOCROP_PROBE_INTERVAL_S, type=int)))
-        self.sync_autocrop_mode()
+        load_autocrop_fields(d, s)
         d.imax_probe_interval_spin.setValue(int(s.value(cfg.SET_KEY_IMAX_PROBE_INTERVAL, cfg.DEFAULT_IMAX_PROBE_INTERVAL_S, type=int)))
         d.imax_probe_duration_spin.setValue(int(s.value(cfg.SET_KEY_IMAX_PROBE_DURATION, cfg.DEFAULT_IMAX_PROBE_DURATION_S, type=int)))
         d.imax_min_variance_spin.setValue(int(s.value(cfg.SET_KEY_IMAX_MIN_VARIANCE_PERCENT, cfg.DEFAULT_IMAX_MIN_VARIANCE_PERCENT, type=int)))
@@ -418,10 +371,7 @@ class VideoAnalysisSection(SettingsSection):
             s.setValue(cfg.SET_KEY_DV_REMUX_KEEP_DV7_MKV, d.dv_remux_keep_dv7_mkv_cb.isChecked())
             s.setValue(cfg.SET_KEY_DV_REMUX_ENCODE_DV5, d.dv_remux_encode_dv5_cb.isChecked())
         if self.is_visible("autocrop"):
-            s.setValue(cfg.SET_KEY_AUTOCROP_MODE, d.autocrop_mode_combo.currentData() or cfg.DEFAULT_AUTOCROP_MODE)
-            s.setValue(cfg.SET_KEY_AUTOCROP_PROBE_START, d.autocrop_start_spin.value())
-            s.setValue(cfg.SET_KEY_AUTOCROP_PROBE_DURATION, d.autocrop_duration_spin.value())
-            s.setValue(cfg.SET_KEY_AUTOCROP_PROBE_INTERVAL, d.autocrop_interval_spin.value())
+            save_autocrop_fields(d, s)
         if self.is_visible("imax"):
             s.setValue(cfg.SET_KEY_IMAX_PROBE_INTERVAL, d.imax_probe_interval_spin.value())
             s.setValue(cfg.SET_KEY_IMAX_PROBE_DURATION, d.imax_probe_duration_spin.value())
@@ -462,5 +412,4 @@ class VideoAnalysisSection(SettingsSection):
         return True
 
     def sync_autocrop_mode(self) -> None:
-        d = self.dialog
-        d.autocrop_interval_spin.setEnabled(d.autocrop_mode_combo.currentData() == "multi")
+        sync_autocrop_fields(self.dialog)

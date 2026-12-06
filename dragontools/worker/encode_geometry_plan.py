@@ -55,7 +55,7 @@ def detect_encode_crop(input_path, pipeline, options, *, imax, src_width, src_he
         logger.info("Auto-Crop global deaktiviert.")
     else:
         autocrop_mode = active_options.get("autocrop_mode", "single")
-        if autocrop_mode == "multi" and duration_s is None:
+        if autocrop_mode in {"multi", "statistical"} and duration_s is None:
             duration_s = (probe_duration_ms(input_path) or 0) / 1000
         crop = detect_crop(
             input_path,
@@ -66,6 +66,7 @@ def detect_encode_crop(input_path, pipeline, options, *, imax, src_width, src_he
             _safe_int(active_options.get("autocrop_probe_duration_s"), 45) or 45,
             _safe_int(active_options.get("autocrop_probe_interval_s"), 600) or 600,
             duration_s,
+            **({"statistical_options": active_options} if autocrop_mode == "statistical" else {}),
         )
         if crop and src_width > 0 and src_height > 0:
             raw_crop = crop

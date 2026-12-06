@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 
 from ..core import settings_conversion as keys
+from ..core.autocrop_sampling import STATISTICAL_AUTOCROP_FIELDS
 
 
 _UI_OPTIONS = frozenset({
@@ -13,6 +14,7 @@ _UI_OPTIONS = frozenset({
 })
 
 _POLICY_KEYS = {
+    **{key: name for key, name, *_ in STATISTICAL_AUTOCROP_FIELDS},
     keys.SET_KEY_AUTOCROP_MODE: 'autocrop_mode',
     keys.SET_KEY_AUTOCROP_PROBE_START: 'autocrop_probe_start_s',
     keys.SET_KEY_AUTOCROP_PROBE_DURATION: 'autocrop_probe_duration_s',

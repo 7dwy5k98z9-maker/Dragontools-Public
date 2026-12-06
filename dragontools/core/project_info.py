@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1427,
-    total_lines=232262,
-    code_lines=196394,
-    test_package_files=433,
-    test_files=426,
-    static_tests=3804,
+    python_files=1430,
+    total_lines=232624,
+    code_lines=196703,
+    test_package_files=434,
+    test_files=427,
+    static_tests=3817,
     dynamic=False,
 )
 

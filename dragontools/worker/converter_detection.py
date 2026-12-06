@@ -15,6 +15,7 @@ from pathlib import Path
 
 
 from ..core.process_runner import subprocess_no_window_kwargs as _no_window_kwargs
+from ..core.autocrop_sampling import statistical_autocrop_plan
 from .crop_geometry import CropRect, normalize_crop_rect
 
 
@@ -36,7 +37,8 @@ def _sanitize_imax_interval(value) -> int:
 
 
 def _sanitize_autocrop_mode(value) -> str:
-    return "multi" if str(value or "").strip().lower() == "multi" else "single"
+    value = str(value or "").strip().lower()
+    return value if value in {"multi", "statistical"} else "single"
 
 
 def _sanitize_autocrop_start(value) -> int:
@@ -131,6 +133,7 @@ class ConverterDetectionHelper:
         probe_duration_s: int = 45,
         interval_s: int = 600,
         duration_s: float | None = None,
+        *, statistical_options: dict | None = None,
     ) -> str | None:
         """
         Cropdetect via ffmpeg. Alignment: mod 2 (Codec-Pflicht).
@@ -151,6 +154,18 @@ class ConverterDetectionHelper:
                 start_s=start_s,
                 interval_s=interval_s,
             )
+        elif mode == "statistical":
+            plan = statistical_autocrop_plan(duration_s, probe_duration_s, statistical_options)
+            if plan is None:
+                worker.log("Auto-Crop übersprungen: Laufzeit oder statistischer Analysebereich ist ungültig.", "warn")
+                return None
+            offsets, probe_duration_s = plan.offsets, plan.probe_duration_s
+            worker._logger.info(
+                f"Statistische Mehrpunktanalyse: {len(offsets)} Messpunkt(e), "
+                f"Bereich {plan.region_start_s:.1f}–{plan.region_end_s:.1f} s, "
+                f"je {probe_duration_s:.1f} s; Startzeiten: "
+                + ", ".join(f"{offset:.1f} s" for offset in offsets)
+            )
         raw_parts: list[str] = []
         try:
             for offset in offsets:
@@ -170,8 +185,18 @@ class ConverterDetectionHelper:
                         f"(rc={getattr(r, 'returncode', '?')}); Ergebnis wird ignoriert.",
                         "warn",
                     )
+                    if mode == "statistical":
+                        worker.log("Statistische Auto-Crop-Analyse unvollständig; Bild bleibt unbeschnitten.", "warn")
+                        return None
                     continue
-                raw_parts.append((r.stderr or "") + (r.stdout or ""))
+                part = (r.stderr or "") + (r.stdout or "")
+                if mode == "statistical":
+                    rectangle = _crop_envelope_from_output(part, source_w=w, source_h=h)
+                    if rectangle is None:
+                        worker.log(f"Statistische Auto-Crop-Probe bei {offset:.1f} s ohne verwertbare Bildfläche; kein Beschnitt.", "warn")
+                        return None
+                    worker._logger.info(f"Auto-Crop-Messpunkt bei {offset:.1f} s: {rectangle.as_filter()}")
+                raw_parts.append(part)
         except Exception as e:
             worker.log(
                 f"⚠️ Auto-Crop-Erkennung fehlgeschlagen bei {Path(path).name}: {e}",
@@ -211,7 +236,7 @@ class ConverterDetectionHelper:
         if cx + cw > w or cy + ch > h:
             return None
         crop = f"crop={cw}:{ch}:{cx}:{cy}"
-        mode_note = "Mehrpunkt" if mode == "multi" else "Einzelpunkt"
+        mode_note = {"multi": "Mehrpunkt", "statistical": "Statistische Mehrpunktanalyse"}.get(mode, "Einzelpunkt")
         worker._logger.info(
             f"Auto-Crop: {crop} ({mode_note}, Quelle: {w}x{h}, beschnitten: {w-cw}×{h-ch}px; "
             "alle erkannten Bildbereiche bleiben erhalten)"

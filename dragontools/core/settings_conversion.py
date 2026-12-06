@@ -45,6 +45,12 @@ DEFAULT_AUTOCROP_MODE = "single"
 DEFAULT_AUTOCROP_PROBE_START_S = 30
 DEFAULT_AUTOCROP_PROBE_DURATION_S = 45
 DEFAULT_AUTOCROP_PROBE_INTERVAL_S = 600
+SET_KEY_AUTOCROP_STAT_POINTS = "convert/autocrop_stat_points"
+SET_KEY_AUTOCROP_STAT_OFFSETS = "convert/autocrop_stat_offsets"
+SET_KEY_AUTOCROP_STAT_SKIP_START = "convert/autocrop_stat_skip_start_s"
+SET_KEY_AUTOCROP_STAT_SKIP_END = "convert/autocrop_stat_skip_end_s"
+SET_KEY_AUTOCROP_STAT_REGION = "convert/autocrop_stat_region"
+SET_KEY_AUTOCROP_STAT_CENTRAL_PERCENT = "convert/autocrop_stat_central_percent"
 
 SET_KEY_IMAX_DETECT = "convert/imax_auto_detect"
 SET_KEY_IMAX_PROBE_INTERVAL = "convert/imax_probe_interval_s"
