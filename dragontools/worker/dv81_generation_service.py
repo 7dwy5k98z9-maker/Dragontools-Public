@@ -52,6 +52,37 @@ def _track_metadata(row):
     )
 
 
+def _mkv_video_options(video):
+    tags = video.get("tags", {})
+    disposition = video.get("disposition", {})
+    options = [
+        "--language", f"0:{tags.get('language', 'und')}",
+        "--track-name", f"0:{tags.get('title', '')}",
+    ]
+    for key, flag in (
+        ("default", "default-track-flag"), ("forced", "forced-display-flag"),
+        ("comment", "commentary-flag"),
+        ("hearing_impaired", "hearing-impaired-flag"),
+        ("visual_impaired", "visual-impaired-flag"),
+        ("descriptions", "text-descriptions-flag"),
+    ):
+        options += [f"--{flag}", f"0:{int(bool(disposition.get(key, 0)))}"]
+    # Matroska distinguishes absent, true (original) and false (dubbed).
+    # Setting an absent original flag to false would introduce FFmpeg's dub flag.
+    if disposition.get("original") or disposition.get("dub"):
+        options += ["--original-flag", f"0:{int(bool(disposition.get('original', 0)))}"]
+    sar = video.get("sample_aspect_ratio")
+    if sar and sar != "N/A":
+        # mkvmerge rounds the display width derived from a raw HEVC stream's
+        # SAR. Explicit integer display dimensions preserve the exact ratio.
+        ratio = Fraction(sar.replace(":", "/")) * Fraction(video["width"], video["height"])
+        if ratio <= 0:
+            raise ValueError("Die Videospur hat ein ungültiges Pixelseitenverhältnis.")
+        factor = max(1, video["height"] // ratio.denominator)
+        options += ["--display-dimensions", f"0:{ratio.numerator * factor}x{ratio.denominator * factor}"]
+    return options
+
+
 def _level6(side_data):
     mastering = next((row for row in side_data if row["side_data_type"] == "Mastering display metadata"), {})
     light = next((row for row in side_data if row["side_data_type"] == "Content light level metadata"), {})
@@ -375,19 +406,15 @@ class HDRMetadataRemuxService:
             wrapped = directory / "video.mkv"
             self._run([
                 self.tools.mkvmerge, "-o", wrapped, "--timestamp-scale", "1000",
-                "--timestamps", f"0:{timecodes}", stream,
+                "--timestamps", f"0:{timecodes}", *_mkv_video_options(video), stream,
             ], "HDR-Videospur vorbereiten", success_codes=(0, 1))
             stream.unlink()
             self._mux_mp4(source_path, candidate, wrapped, source, video)
             wrapped.unlink()
             return
-        tags = video.get("tags", {})
-        disposition = video.get("disposition", {})
         self._run([
             self.tools.mkvmerge, "-o", candidate, "--timestamps", f"0:{timecodes}",
-            "--language", f"0:{tags.get('language', 'und')}", "--track-name", f"0:{tags.get('title', '')}",
-            "--default-track-flag", f"0:{disposition.get('default', 0)}",
-            "--forced-display-flag", f"0:{disposition.get('forced', 0)}",
+            *_mkv_video_options(video),
             stream, "--no-video", source_path,
         ], "HDR-Metadaten MKV-Remux", success_codes=(0, 1))
         stream.unlink()

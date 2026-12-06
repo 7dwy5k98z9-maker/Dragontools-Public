@@ -68,7 +68,8 @@ class VideoAnalysisSection(SettingsSection):
         acg = QGridLayout(autocrop_grp)
         autocrop_desc = QLabel(
             "Auto-Crop sucht schwarze Balken per ffmpeg cropdetect. "
-            "Der alte Standard bleibt ein einzelner Prüfpunkt bei 30 Sekunden für 45 Sekunden."
+            "Alle in der Analyse erkannten Bildbereiche bleiben erhalten. "
+            "Standard: ein Prüfpunkt ab 30 Sekunden für 45 Sekunden."
         )
         autocrop_desc.setWordWrap(True)
         acg.addWidget(autocrop_desc, 0, 0, 1, 3)
@@ -78,7 +79,7 @@ class VideoAnalysisSection(SettingsSection):
         d.autocrop_mode_combo.addItem("Mehrere Prüfpunkte", "multi")
         acg.addWidget(d.autocrop_mode_combo, 1, 1)
         acg.addWidget(InfoButton(
-            "Ein Prüfpunkt entspricht dem bisherigen Verhalten. "
+            "Ein Prüfpunkt analysiert einen zusammenhängenden Ausschnitt. "
             "Mehrere Prüfpunkte helfen bei Intros, Logos oder wechselndem Bildinhalt."
         ), 1, 2)
         acg.addWidget(QLabel("Startpunkt:"), 2, 0)

@@ -378,10 +378,13 @@ def test_real_built_hdr10plus_generator_exe_uses_explicit_tool_paths(tmp_path: P
     )
 
 
-@pytest.mark.parametrize(("container", "hdrplus_mode"), [
-    ("mkv", "generate"), ("mp4", "generate"), ("mkv", "existing"), ("mkv", "off"),
+@pytest.mark.parametrize(("container", "hdrplus_mode", "video_flags"), [
+    ("mkv", "generate", "default+original+comment+hearing_impaired+visual_impaired+descriptions"),
+    ("mp4", "generate", "default+original"),
+    ("mkv", "existing", "default"), ("mkv", "off", "default+original"),
+    ("mkv", "generate", "default+dub"), ("mkv", "generate", "default"),
 ])
-def test_real_dv81_generation_preserves_timing_and_tracks(tmp_path, container, hdrplus_mode):
+def test_real_dv81_generation_preserves_timing_and_tracks(tmp_path, container, hdrplus_mode, video_flags):
     from dragontools.worker.dv81_generation_service import HDRMetadataRemuxService
     from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClient
 
@@ -403,11 +406,13 @@ def test_real_dv81_generation_preserves_timing_and_tracks(tmp_path, container, h
         env.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=24:d=2",
         "-f", "lavfi", "-i", "sine=d=2", "-i", str(subs), "-i", str(chapters),
         "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map_chapters", "3",
-        "-vf", "setpts=PTS+gte(N\\,15)", "-fps_mode", "vfr",
+        "-vf", "setpts=PTS+gte(N\\,15),setsar=4320/4319:max=10000", "-fps_mode", "vfr",
         "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
         "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
         "-c:a", "aac", "-metadata:s:a:0", "language=jpn", "-c:s", "mov_text" if container == "mp4" else "srt",
-        "-metadata:s:s:0", "language=deu", "-disposition:s:0", "forced", str(source),
+        "-metadata:s:s:0", "language=deu", "-disposition:s:0", "forced",
+        "-disposition:v:0", video_flags,
+        str(source),
     ])
     if hdrplus_mode == "existing":
         metadata = tmp_path / "source.json"

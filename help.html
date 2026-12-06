@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V10.0.1 – Hilfe</title>
+<title>Dragon Tools V10.0.2 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -105,8 +105,8 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V10.0.1</h1>
-<p>Stand 05.12.2026. Version 10.0.1 ergänzt Dolby Vision 8.1, HDR10+ Profil B und den Tab Bildmetadaten. Der Regelsimulator zeigt geplante HDR-Ausgaben und die Logs nennen Auftrag und Umfang.</p>
+<h1>🐉 Dragon Tools V10.0.2</h1>
+<p>Stand 06.12.2026. Version 10.0.2 korrigiert die Übernahme von Videospurkennzeichen und Pixelseitenverhältnis beim HDR-Metadaten-Remux. Auto-Crop erhält alle während der Analyse erkannten Bildbereiche und schützt dadurch vor zu starkem Beschnitt bei dunklen Vorspännen.</p>
 <p>DragonTools unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
 <p style="text-align:center;color:#64748b;">
   Multifunktionales Video-Konvertierungstool · H.264 · H.265 · AV1 · DV · HDR10+ · Remux · ISO-Remux · Videomerge  
@@ -1451,6 +1451,7 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <li>Nach einer SDR→HDR-Konvertierung verwendet die Erzeugung das fertige PQ/BT.2020-Bild. Die RPU enthält automatisch abgeleitete Helligkeitsdaten. Ein manuelles Dolby-Vision-Grading ist ein eigener Arbeitsschritt.</li>
 </ul>
 <h3>Bildmetadaten ohne erneutes Encoding</h3>
+<p>Der Remux erhält die Videospurkennzeichen einschließlich Originalsprache und das exakte Pixelseitenverhältnis, auch nach Crop und Skalierung. Die Ausgabeprüfung kontrolliert weiterhin Spuren, Format, Zeitstempel und dynamische Metadaten.</p>
 <p>Füge im Haupttab <strong>Bildmetadaten</strong> HEVC-Main-10-Dateien mit HDR10-kompatiblem PQ/BT.2020 in MKV oder MP4 hinzu. Wähle HDR10+, Dolby Vision 8.1 oder beide Formate. Für neues HDR10+ kannst du Profil A oder B einstellen. Bei der gemeinsamen Erzeugung genügt eine Bildanalyse.</p>
 <p>Der Tab ergänzt fehlende Metadaten und übernimmt vorhandenes HDR10+ und Dolby Vision 8.1. Die Ausgabe behält den Container und kopiert die Spuren. Als Ausgabe stehen eine separate Datei und <strong>Original nach Prüfung ersetzen</strong> zur Wahl. SDR-Dateien werden mit einem Hinweis abgelehnt.</p>
 <p>Das Protokoll zeigt Videolaufzeit sowie Verarbeitungsdauer pro Datei und Stapel. Unter Verschieben stehen der Abschluss jeder Datei, der gesamte Stapel und eine lokale Uhrzeit zur Wahl. Bei leerem Verschiebeziel gelten die H.265-Verschieberegeln. Geprüfte Ausgaben werden in der vorhandenen Verschiebeplanung gespeichert.</p><p><strong>PowerShell im Hauptprojekt</strong></p>
@@ -1733,7 +1734,7 @@ WHERE upper(ni.severity) = 'ERROR';</code></pre>
 <div class="panel">
 <p>TMDB und TheTVDB können getrennt oder gemeinsam verwendet werden. Bei <strong>Beide</strong> ist die Provider-Präferenz nur ein Tie-Breaker bei gleicher Match-Qualität; sie blendet den zweiten Provider nicht aus.</p>
 <table class="table" style="border-collapse:collapse;">
-<tr><th>Bereich</th><th>Verhalten in V10.0.1</th></tr>
+<tr><th>Bereich</th><th>Verhalten in V10.0.2</th></tr>
 <tr><td>Nur ein Provider</td><td>Bis zu 6 gültige Kandidaten.</td></tr>
 <tr><td>TMDB + TheTVDB</td><td>Bis zu 6 Kandidaten je Provider, also maximal 12.</td></tr>
 <tr><td>Serienkandidaten</td><td>Mehrere echte Serienresultate werden geprüft. Existiert SxxExx beim Provider, wird der Episodentreffer verwendet. Ist die Episode noch nicht angelegt, kann ein eindeutiger Serientreffer mit <code>Folge XX</code> als abgesenktem Fallback weiterverwendet werden.</td></tr>
@@ -1999,7 +2000,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.1 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
+<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.2 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -2188,7 +2189,7 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
 <div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
 <div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.1</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.2</span></div>
 </div>
 </body>
 </html>

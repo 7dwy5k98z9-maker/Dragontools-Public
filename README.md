@@ -1,4 +1,6 @@
-# DragonTools V10.0.1
+# DragonTools V10.0.2
+
+Version 10.0.2 vom 06.12.2026 korrigiert den HDR-Metadaten-Remux: Videospurkennzeichen und das exakte Pixelseitenverhältnis bleiben erhalten. Auto-Crop berücksichtigt alle in der Analyse erkannten Bildbereiche und verhindert so den übermäßigen Beschnitt durch dunkle Vorspänne.
 
 Version 10.0.1 vom 05.12.2026 ergänzt Dolby Vision 8.1, HDR10+ Profil B und den Tab Bildmetadaten. Die Aktualisierung verbessert außerdem Simulator, Protokolle, Verschiebeplanung und das Einfügen von Untertiteln.
 

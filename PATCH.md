@@ -1,4 +1,4 @@
-# Dragon Tools – Patchprotokoll bis Version 10.0.1
+# Dragon Tools – Patchprotokoll bis Version 10.0.2
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
@@ -46,6 +46,12 @@ Stand 02.12.2026 · Geplant · Hauptprojekt Dragon Tools 9.9.6. Die neue Runde b
 11. **Main, Public und Releases veröffentlichen (mittel).** Den geprüften Main-Stand als Basis verwenden, den Public-Arbeitsordner anonymisiert abgleichen und die neue Version im Releases-Arbeitsordner unter `artifacts` ergänzen. Die drei Git-Projekte jeweils committen und auf ihre vorgesehenen Remotes pushen. Abnahme mit Versionsabgleich, Datenschutzprüfung für Public und die Release-Artefakte sowie Kontrolle der veröffentlichten Git-Stände.
 
 ## Umgesetzte Patches
+
+### Version 10.0.2 – 06.12.2026
+
+- Der HDR-Metadaten-Remux erhält die Videospurkennzeichen einschließlich des dreistufigen Originalsprache-Status und das exakte rationale Pixelseitenverhältnis.
+- Auto-Crop erhält die gemeinsame Bildfläche aller gültigen Erkennungen, statt den häufigsten Ausschnitt dunkler Szenen zu übernehmen.
+- Regressionstests decken dunkle Vorspänne, wechselnde Bildbereiche, Kennzeichen und Seitenverhältnisse ab.
 
 ### Version 10.0.1 – 05.12.2026
 

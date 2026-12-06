@@ -1,5 +1,10 @@
-DragonTools V10.0.1 · Stand 05.12.2026
+DragonTools V10.0.2 · Stand 06.12.2026
 - Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Diese Übersicht beschreibt die Entwicklung der Funktionen nach Fachbereichen.
+
+Neu in 10.0.2 – HDR-Metadaten und Auto-Crop
+- Der HDR-Metadaten-Remux erhält Videospurkennzeichen einschließlich Originalsprache und Synchronfassung sowie das exakte Pixelseitenverhältnis nach Crop und Skalierung.
+- Auto-Crop erhält alle in der Analyse erkannten Bildbereiche. Dunkle Vorspänne verdrängen dadurch nicht mehr die sichtbare Bildfläche anderer untersuchter Szenen.
+- Die Sicherheitsprüfungen für Format, Spuren, Zeitstempel und dynamische Metadaten bleiben aktiv.
 
 Neu in 10.0.1 – Dolby Vision und Stabilisierung
 - Bildmetadaten ergänzt HDR10+ in Profil A oder B und Dolby Vision 8.1 in HEVC-Dateien. Der Tab und der PowerShell-Aufruf verwenden einen geprüften Remux.

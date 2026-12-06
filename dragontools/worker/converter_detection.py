@@ -90,6 +90,30 @@ def _best_crop_from_output(
     return max(counts, key=lambda crop: (counts[crop], crop[0] * crop[1]))
 
 
+def _crop_envelope_from_output(raw: str, *, source_w: int, source_h: int) -> CropRect | None:
+    """Only remove borders outside every valid detected picture rectangle.
+
+    Dark scenes and titles can dominate the frequency count while covering
+    much less than the actual picture. Include all probe points and frames,
+    so a brighter scene or a changing aspect ratio protects visible content.
+    """
+    rectangles = [
+        CropRect(*(int(part) for part in match))
+        for match in re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", raw or "")
+    ]
+    valid = [rect for rect in rectangles if (
+        rect.width > 0 and rect.height > 0
+        and rect.x + rect.width <= source_w and rect.y + rect.height <= source_h
+    )]
+    if not valid:
+        return None
+    left = min(rect.x for rect in valid)
+    top = min(rect.y for rect in valid)
+    right = max(rect.x + rect.width for rect in valid)
+    bottom = max(rect.y + rect.height for rect in valid)
+    return CropRect(right - left, bottom - top, left, top)
+
+
 class ConverterDetectionHelper:
     """Bündelt die Erkennungs-Funktionen (Crop, IMAX)."""
 
@@ -156,15 +180,9 @@ class ConverterDetectionHelper:
             worker.log(traceback.format_exc(), "error")
             return None
         raw = "\n".join(raw_parts)
-        matches = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", raw)
-        if not matches:
+        raw_crop = _crop_envelope_from_output(raw, source_w=w, source_h=h)
+        if raw_crop is None:
             return None
-        c = {}
-        for m in matches:
-            k = tuple(int(x) for x in m)
-            c[k] = c.get(k, 0) + 1
-        cw, ch, cx, cy = max(c, key=lambda k: (c[k], k[0] * k[1]))
-        raw_crop = CropRect(width=cw, height=ch, x=cx, y=cy)
         try:
             normalized_crop = normalize_crop_rect(
                 raw_crop,
@@ -195,7 +213,8 @@ class ConverterDetectionHelper:
         crop = f"crop={cw}:{ch}:{cx}:{cy}"
         mode_note = "Mehrpunkt" if mode == "multi" else "Einzelpunkt"
         worker._logger.info(
-            f"Auto-Crop: {crop} ({mode_note}, Quelle: {w}x{h}, beschnitten: {w-cw}×{h-ch}px)"
+            f"Auto-Crop: {crop} ({mode_note}, Quelle: {w}x{h}, beschnitten: {w-cw}×{h-ch}px; "
+            "alle erkannten Bildbereiche bleiben erhalten)"
         )
         return crop
 
