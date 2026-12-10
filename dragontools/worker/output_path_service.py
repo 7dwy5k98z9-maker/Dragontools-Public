@@ -33,10 +33,10 @@ class OutputPathService:
         if self._overwrite_original:
             tmp_dir = self.temp_overwrite_dir(base_dir)
             tmp_dir.mkdir(exist_ok=True)
-            output_path = str(_reserve_unique_output_path(tmp_dir / f"{stem}.{container}"))
+            output_path = str(reserve_unique_output_path(tmp_dir / f"{stem}.{container}"))
         else:
             candidate = base_dir / f"{stem}_{tag}.{container}"
-            output_path = str(_reserve_unique_output_path(candidate))
+            output_path = str(reserve_unique_output_path(candidate))
         return base_dir, output_path
 
     def temp_overwrite_dir(self, base_dir: Path) -> Path:
@@ -50,10 +50,10 @@ def release_output_path_reservation(path: str | Path | None) -> None:
         _RESERVED_OUTPUT_PATHS.discard(_reservation_key(Path(path)))
 
 
-def _reserve_unique_output_path(candidate: Path) -> Path:
+def reserve_unique_output_path(candidate: Path, *, first_suffix: int = 1) -> Path:
     with _RESERVED_OUTPUT_PATHS_LOCK:
         current = candidate
-        counter = 1
+        counter = first_suffix
         while current.exists() or _reservation_key(current) in _RESERVED_OUTPUT_PATHS:
             current = candidate.with_name(f"{candidate.stem}_{counter}{candidate.suffix}")
             counter += 1

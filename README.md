@@ -1,6 +1,6 @@
 # DragonTools V10.0.4
 
-Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner.
+Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner. Bildmetadaten verarbeitet bis zu drei Dateien gleichzeitig. Extraktion, Metadaten-Erzeugung und Injektion laufen je Datei in der erforderlichen Reihenfolge. Der Verschiebedialog gibt „Starten“ erst nach der Zielordnersuche und der Auswahl bei mehrdeutigen Treffern frei.
 
 Version 10.0.3 ergänzt die verlustfreie HDR10+-Bearbeitung, Wiedergabeprofile für HEVC und die Jellyfin-Wiedergabeprüfung. HDR10+ lässt sich nachträglich entfernen, aus vorhandenen Szenendaten auf Profil B umstellen oder neu analysieren. Der DV-Generator ist direkt neben dem HDR+-Generator schaltbar.
 

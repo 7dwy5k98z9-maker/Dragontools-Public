@@ -89,6 +89,8 @@ class PreFlightDialog(QDialog):
         super().reject()
 
     def accept(self) -> None:
+        if not self._start_button.isEnabled():
+            return
         self._metadata_cancelled = True
         super().accept()
 
@@ -122,6 +124,7 @@ class PreFlightDialog(QDialog):
                 widget.mark_metadata_lookup_started(online_enabled)
             else:
                 widget.mark_metadata_lookup_started()
+        self._refresh_start_state()
         if not jobs:
             return
 
@@ -157,6 +160,7 @@ class PreFlightDialog(QDialog):
             widget.mark_metadata_lookup_started(online_enabled)
         else:
             widget.mark_metadata_lookup_started()
+        self._refresh_start_state()
 
         local_queue: queue.Queue = queue.Queue()
         thread = threading.Thread(
@@ -179,15 +183,12 @@ class PreFlightDialog(QDialog):
                     timer.deleteLater()
                     if timer in self._metadata_single_timers:
                         self._metadata_single_timers.remove(timer)
+                    self._metadata_request_guard.finish(widget, request_generation)
+                    self._refresh_start_state()
                     return
-                current_identity = metadata_job_identity(widget.metadata_lookup_job())
-                result_identity = (str(result_kind), str(_result_key))
-                if (
-                    not self._metadata_cancelled
-                    and self._metadata_request_guard.is_current(widget, request_generation)
-                    and current_identity == expected_identity == result_identity
-                ):
-                    apply_metadata_result(widget, suggestion)
+                self._apply_lookup_result(
+                    widget, request_generation, expected_identity, (str(result_kind), str(_result_key)), suggestion,
+                )
 
         timer.timeout.connect(poll)
         timer.start(120)
@@ -224,18 +225,43 @@ class PreFlightDialog(QDialog):
                     self._metadata_timer.stop()
                     self._metadata_timer.deleteLater()
                     self._metadata_timer = None
+                for widget, generation in self._metadata_targets.values():
+                    self._metadata_request_guard.finish(widget, generation)
+                self._refresh_start_state()
                 return
             target = self._metadata_targets.get((kind, key))
-            if target is not None and not self._metadata_cancelled:
+            if target is not None:
                 widget, request_generation = target
-                current_identity = metadata_job_identity(widget.metadata_lookup_job())
-                if (
-                    self._metadata_request_guard.is_current(widget, request_generation)
-                    and current_identity == (str(kind), str(key))
-                ):
-                    apply_metadata_result(widget, suggestion)
+                identity = (str(kind), str(key))
+                self._apply_lookup_result(widget, request_generation, identity, identity, suggestion)
+
+    def _apply_lookup_result(self, widget, generation, expected_identity, result_identity, suggestion):
+        guard = self._metadata_request_guard
+        try:
+            if (not self._metadata_cancelled and guard.is_current(widget, generation)
+                    and metadata_job_identity(widget.metadata_lookup_job()) == expected_identity == result_identity):
+                apply_metadata_result(widget, suggestion)
+        finally:
+            guard.finish(widget, generation)
+            self._refresh_start_state()
+
+    def _start_allowed(self) -> bool:
+        return self._metadata_started and self._metadata_request_guard.pending_count == 0
+
+    def _refresh_start_state(self) -> None:
+        pending = self._metadata_request_guard.pending_count
+        searching = not self._start_allowed()
+        waiting_choice = not searching and any(not widget.validate()[0] for widget in self._widgets)
+        self._start_button.setEnabled(not searching and not waiting_choice)
+        if searching:
+            self._start_status.setText(f"Zielordnersuche läuft ({pending} offen) …" if pending else "Zielordnersuche startet …")
+        elif waiting_choice:
+            self._start_status.setText("Bitte wähle oder korrigiere die noch offenen Zielordner.")
+        self._start_status.setVisible(searching or waiting_choice)
 
     def _accept_with_validation(self) -> None:
+        if not self._start_allowed():
+            return
         for widget in self._widgets:
             if isinstance(widget, SeriesGroupWidget):
                 ok, error = widget.validate()

@@ -69,6 +69,7 @@ def build_preflight_view(dialog, files, tv_path, anime_path, filme_path, *, seri
                 default_type=series_default_type,
             )
             w.set_metadata_refresh_callback(dialog._lookup_widget_metadata)
+            w.target_changed.connect(dialog._refresh_start_state)
             w.setStyleSheet(
                 "SeriesGroupWidget{background:#f0f9ff;"
                 "border:1px solid #bae6fd;border-radius:5px;}")
@@ -86,6 +87,7 @@ def build_preflight_view(dialog, files, tv_path, anime_path, filme_path, *, seri
 
         for path in films:
             w = FilmWidget(path, filme_path, release_warnings=release_style_warnings(user_path_name(path)))
+            w.target_changed.connect(dialog._refresh_start_state)
             w.setStyleSheet(
                 "FilmWidget{background:#fdf4ff;"
                 "border:1px solid #e9d5ff;border-radius:5px;}")
@@ -119,9 +121,14 @@ def build_preflight_view(dialog, files, tv_path, anime_path, filme_path, *, seri
     btns = QDialogButtonBox(
         QDialogButtonBox.StandardButton.Ok |
         QDialogButtonBox.StandardButton.Cancel)
-    btns.button(QDialogButtonBox.StandardButton.Ok).setText("✅ Starten")
+    dialog._start_status = QLabel()
+    dialog._start_status.setWordWrap(True)
+    v.addWidget(dialog._start_status)
+    dialog._start_button = btns.button(QDialogButtonBox.StandardButton.Ok)
+    dialog._start_button.setText("✅ Starten")
     btns.button(QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
     btns.accepted.connect(dialog._accept_with_validation)
     btns.rejected.connect(dialog.reject)
     v.addWidget(btns)
+    dialog._refresh_start_state()
     QTimer.singleShot(0, dialog._start_online_metadata_lookup)

@@ -138,13 +138,14 @@ def test_metadata_moves_use_the_durable_queue(qapp, tmp_path, monkeypatch, timin
         hdr10plus=True, dv81=True, encoder_options={}, replace_original=True,
         move_run=run, move_target=str(destination),
     )
-    monkeypatch.setattr(worker.service, "remux", lambda source, *_a, **_kw: SimpleNamespace(
+    monkeypatch.setattr(module.HDRMetadataRemuxService, "remux", lambda _service, source, *_a, **_kw: SimpleNamespace(
         output=source if source == successful else None, duration_s=3600,
     ))
     enqueued, logs = [], []
     worker.move_scheduled.connect(enqueued.append)
     worker.log_line.connect(logs.append)
     worker.run()
+    qapp.processEvents()
     saved, = scheduled_moves.scheduled_move_runs()
     assert len(enqueued) == 1 and enqueued[0]["run_id"] == saved["run_id"]
     assert saved["timing"] == timing and saved["deadline"] == run["deadline"]
@@ -153,3 +154,48 @@ def test_metadata_moves_use_the_durable_queue(qapp, tmp_path, monkeypatch, timin
     assert not blocked and list(ready) == [str(successful)]
     assert any("Videolaufzeit" in line for line in logs)
     assert any("Gesamtdauer" in line for line in logs)
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_three_metadata_files_run_together_and_share_batch_cancellation(qtbot, tmp_path, monkeypatch, abort):
+    from queue import Queue
+    from threading import Event
+    from dragontools.worker import hdr_metadata_thread as module
+
+    entered, finish = Queue(), Event()
+    paths = [tmp_path / f"film-{index}.mkv" for index in range(4)]
+    for path in paths:
+        path.write_bytes(b"fixture")
+
+    def remux(service, source, output, **options):
+        assert options["hdr10plus"] and options["dv81"]
+        entered.put((source, service.worker))
+        assert finish.wait(5)
+        if service.worker.abort_requested:
+            raise RuntimeError("cancelled")
+        return SimpleNamespace(output=output, duration_s=None)
+
+    monkeypatch.setattr(module.HDRMetadataRemuxService, "remux", remux)
+    worker = module.HDRMetadataThread(
+        paths, tools=SimpleNamespace(hdr10plus_tool="", dovi_tool=""),
+        hdr10plus=True, dv81=True, encoder_options={}, replace_original=False,
+    )
+    outcomes, progress = [], []
+    worker.file_outcome.connect(lambda path, status, _details: outcomes.append((Path(path), status)))
+    worker.progress.connect(progress.append)
+    try:
+        with qtbot.waitSignal(worker.finished, timeout=8000):
+            worker.start()
+            qtbot.waitUntil(lambda: entered.qsize() == 3)
+            active = [entered.get_nowait() for _ in range(3)]
+            assert {path for path, _owner in active} == set(paths[:3])
+            assert len({id(owner) for _path, owner in active}) == 3
+            if abort:
+                worker.request_abort()
+                assert all(owner.abort_requested for _path, owner in active)
+            finish.set()
+    finally:
+        finish.set()
+        assert worker.wait(6000)
+    assert progress == list(range(1, (3 if abort else 4) + 1))
+    assert dict(outcomes) == dict.fromkeys(paths[:3] if abort else paths, "Abgebrochen" if abort else "Gespeichert")

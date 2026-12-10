@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QLineEdit
 
 from ..rules.move_rules import default_film_series_name, normalize_relative_move_subpath, resolve_film_target_for_path
@@ -18,6 +19,8 @@ from .preflight_film_hints import (
 from .preflight_widget_common import _safe_stem, _fmt_path, _planned_target_entry, _base_path_key
 
 class FilmWidget(QWidget):
+    target_changed = pyqtSignal()
+
     def __init__(self, path: str, filme_path: str | None, parent=None, release_warnings=()):
         super().__init__(parent)
         self.path       = path
@@ -101,6 +104,7 @@ class FilmWidget(QWidget):
         except ValueError as exc:
             self._preview.setText(f"  [ungültig] {exc}")
             self._preview.setStyleSheet("color:#dc2626; font-size:11px;")
+            self.target_changed.emit()
             return
         if t:
             self._preview.setText(f"  → {_fmt_path(t)}")
@@ -108,6 +112,7 @@ class FilmWidget(QWidget):
         else:
             self._preview.setText("  ⚠️ Kein Film-Pfad – wird nicht verschoben")
             self._preview.setStyleSheet("color:#dc2626; font-size:11px;")
+        self.target_changed.emit()
 
     def _normalized_relative_subpath(self) -> str:
         return normalize_relative_move_subpath(self._subpath_edit.text())
@@ -115,7 +120,7 @@ class FilmWidget(QWidget):
     def metadata_lookup_job(self) -> tuple[str, str, Any] | None:
         if not self.filme_path:
             return None
-        return ("movie", self.path, {"path": self.path, "movie_base": self.filme_path})
+        return ("movie", f"{id(self)}:{self.path}", {"path": self.path, "movie_base": self.filme_path})
 
     def mark_metadata_lookup_started(self) -> None:
         self._metadata_hint.setText(metadata_lookup_started_text())

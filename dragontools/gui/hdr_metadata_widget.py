@@ -35,6 +35,7 @@ class HDRMetadataWidget(QWidget):
     def __init__(self, parent=None, *, on_move_scheduled=None):
         super().__init__(parent)
         self._worker = None
+        self._active_phases = {}
         self._on_move_scheduled = on_move_scheduled
         root = QVBoxLayout(self)
         hint = QLabel("HDR10+ und Dolby Vision 8.1 zu HEVC-HDR-Dateien in MKV oder MP4 hinzufügen. Video und Audio werden kopiert.")
@@ -152,24 +153,48 @@ class HDRMetadataWidget(QWidget):
         self.log.appendPlainText(text)
 
     def _show_phase(self, event):
-        self.phase_progress.setFormat(phase_progress_text(event))
+        item = self._file_row(event.path)
+        if item is None or item.data(_RESULT_ROLE) is not None:
+            return
+        self._active_phases[event.path] = event
+        item.setText(f"{phase_progress_text(event)} · {Path(event.path).name}")
+        self._update_phase_progress()
+
+    def _update_phase_progress(self):
+        if not self._active_phases:
+            self.phase_progress.hide()
+            return
+        event = next(iter(self._active_phases.values()))
+        caption = phase_progress_text(event)
+        if len(self._active_phases) > 1:
+            caption = f"{Path(event.path).name} · {caption}"
+        self.phase_progress.setFormat(caption)
         self.phase_progress.setValue(event.percent or 0)
         remaining = eta_text(event.eta)
         self.phase_progress.setToolTip(f"Restdauer Bildanalyse: ca. {remaining}" if remaining else "")
         self.phase_progress.setVisible(True)
 
     def _file_processed(self, index):
-        self.phase_progress.setVisible(False)
         self.progress.setValue(index)
+        if index == self.progress.maximum():
+            self._active_phases.clear()
+            self._update_phase_progress()
 
-    def _show_outcome(self, path, status, details):
+    def _file_row(self, path):
         for index in range(self.files.count()):
             item = self.files.item(index)
             if item.data(Qt.ItemDataRole.UserRole) == path:
-                item.setData(_RESULT_ROLE, status)
-                item.setText(f"{status} · {Path(path).name}")
-                item.setToolTip(f"{path}\n{details}" if details else path)
-                break
+                return item
+        return None
+
+    def _show_outcome(self, path, status, details):
+        self._active_phases.pop(path, None)
+        self._update_phase_progress()
+        item = self._file_row(path)
+        if item is not None:
+            item.setData(_RESULT_ROLE, status)
+            item.setText(f"{status} · {Path(path).name}")
+            item.setToolTip(f"{path}\n{details}" if details else path)
 
     def _update_retry_button(self):
         failed = any(self.files.item(i).data(_RESULT_ROLE) == "Fehler" for i in range(self.files.count()))
@@ -300,6 +325,7 @@ class HDRMetadataWidget(QWidget):
 
     def _finished(self):
         worker, self._worker = self._worker, None
-        self.phase_progress.setVisible(False)
+        self._active_phases.clear()
+        self._update_phase_progress()
         self.set_utility_running(False)
         worker.deleteLater()

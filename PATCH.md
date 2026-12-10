@@ -12,6 +12,8 @@ Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwi
 
 ## Umgesetzt in 10.0.4
 
+- Bildmetadaten verarbeitet bis zu drei Dateien gleichzeitig. Extraktion, Metadaten-Erzeugung und Injektion laufen je Datei in der erforderlichen Reihenfolge.
+- Der Verschiebedialog gibt „Starten“ erst nach der Zielordnersuche und der Auswahl bei mehrdeutigen Treffern frei.
 - Die Stapelvorschau verwendet den Codec der einzelnen Datei, reserviert Ausgabenamen innerhalb des Stapels und meldet mehrfach geplante endgültige Ziele.
 - Schreibprobe und freier Speicher werden je Zielordner und Vorprüfung einmal ermittelt. Zielkonflikte werden weiterhin je Datei geprüft.
 - Standarduntertitel folgen der geplanten Standardtonspur im Ausgabecontainer. Die Konvertierung und der Simulator verwenden den bereits berechneten Audioplan.

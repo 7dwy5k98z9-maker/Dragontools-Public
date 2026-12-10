@@ -150,9 +150,10 @@ class SeriesWidgetViewMixin:
         if target:
             self._preview.setText(f"  ℹ️ {_fmt_path(target)}")
             self._preview.setStyleSheet("color:#059669; font-size:11px;")
-            return
-        self._preview.setText("  ⚠️ Kein Zielpfad – wird nicht verschoben")
-        self._preview.setStyleSheet("color:#dc2626; font-size:11px;")
+        else:
+            self._preview.setText("  ⚠️ Kein Zielpfad – wird nicht verschoben")
+            self._preview.setStyleSheet("color:#dc2626; font-size:11px;")
+        self.target_changed.emit()
 
     def _series_text_changed(self) -> None:
         combo = self.__dict__.get("_folder_choice_combo")

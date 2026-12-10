@@ -80,15 +80,26 @@ class MetadataRequestGuard:
     """
 
     _generations: dict[int, int] = field(default_factory=dict)
+    _pending: dict[int, int] = field(default_factory=dict)
 
     def begin(self, target: object) -> int:
         key = id(target)
         generation = self._generations.get(key, 0) + 1
         self._generations[key] = generation
+        self._pending[key] = generation
         return generation
 
     def is_current(self, target: object, generation: int) -> bool:
         return self._generations.get(id(target), 0) == int(generation)
+
+    @property
+    def pending_count(self) -> int:
+        return len(self._pending)
+
+    def finish(self, target: object, generation: int) -> None:
+        key = id(target)
+        if self._pending.get(key) == generation:
+            del self._pending[key]
 
 
 def metadata_job_identity(job: object) -> tuple[str, str] | None:

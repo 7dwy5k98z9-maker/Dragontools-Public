@@ -2,6 +2,7 @@
 """Seriengruppen-Widget des Move-Preflights."""
 from __future__ import annotations
 
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QWidget
 
 from .preflight_series_metadata import SeriesWidgetMetadataMixin
@@ -16,6 +17,8 @@ class SeriesGroupWidget(
     QWidget,
 ):
     """Schmale Widget-Fassade; Fachbereiche liegen in den drei Mixins."""
+
+    target_changed = pyqtSignal()
 
     def __init__(
         self,
