@@ -10,6 +10,7 @@ from typing import Callable, Iterable
 
 from ..core.callback_dispatch import invoke_callback
 from ..core.move_source_probe import probe_companions, probe_move_source
+from ..core.move_phase_timing import measure_move_phase
 from .move_completion_service import MoveCompletionService
 
 
@@ -205,7 +206,8 @@ class MoveBatchExecutor:
             # and route() sees it, or the edit is rejected afterwards.
             self._journal.start_file(path)
 
-            target = self._router.route(path)
+            with measure_move_phase(self._log, path, "Zielordnersuche"):
+                target = self._router.route(path)
             if not target:
                 self._mark_file_error(path, "Kein gültiges Verschiebeziel ermittelt", "übersprungen")
                 result.error_count += 1

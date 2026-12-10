@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .move_journal import MoveJournalWriteError
+from .move_phase_timing import measure_move_phase
 from .move_transaction import (
     copy_path_to_staging, publish_staged_no_replace, remove_path, unique_staging_path,
 )
@@ -71,29 +72,32 @@ class MoveTransferExecutor:
             if linked:
                 destination_installed = True
                 installed_identity = source_receipt['identity'][:2]
-                self._verify_hardlink_commit(src_p, dst_p, source_receipt, verify_copy_size, hook)
+                with measure_move_phase(self.log, src_p, "Prüfung der Dateiverknüpfung"):
+                    self._verify_hardlink_commit(src_p, dst_p, source_receipt, verify_copy_size, hook)
             else:
                 tmp_p = unique_staging_path(dst_p)
-                if source_receipt['kind'] == 'symlink':
-                    copy_path_to_staging(src_p, tmp_p)
-                    stage_identity = object_identity(tmp_p)
-                else:
-                    progress_hook = hook
-                    with open(src_p, 'rb') as fsrc, open(tmp_p, 'xb') as fdst:
+                with measure_move_phase(self.log, src_p, "Kopie"):
+                    if source_receipt['kind'] == 'symlink':
+                        copy_path_to_staging(src_p, tmp_p)
                         stage_identity = object_identity(tmp_p)
-                        self.check_abort()
-                        while buf := fsrc.read(8 * 1024 * 1024):
-                            fdst.write(buf)
-                            if progress_hook is not None and not self.notify_progress(progress_hook, len(buf)):
-                                progress_hook = None
+                    else:
+                        progress_hook = hook
+                        with open(src_p, 'rb') as fsrc, open(tmp_p, 'xb') as fdst:
+                            stage_identity = object_identity(tmp_p)
                             self.check_abort()
-                        fdst.flush()
-                        os.fsync(fdst.fileno())
-                    shutil.copystat(src_p, tmp_p)
+                            while buf := fsrc.read(8 * 1024 * 1024):
+                                fdst.write(buf)
+                                if progress_hook is not None and not self.notify_progress(progress_hook, len(buf)):
+                                    progress_hook = None
+                                self.check_abort()
+                            fdst.flush()
+                            os.fsync(fdst.fileno())
+                        shutil.copystat(src_p, tmp_p)
                 self.check_abort()
-                stage_receipt = move_path_receipt(tmp_p, verify_size=verify_copy_size)
-                if verify_copy_size:
-                    self._verify_copied_file(src_p, tmp_p, source_receipt, stage_receipt)
+                with measure_move_phase(self.log, src_p, "Kopie prüfen"):
+                    stage_receipt = move_path_receipt(tmp_p, verify_size=verify_copy_size)
+                    if verify_copy_size:
+                        self._verify_copied_file(src_p, tmp_p, source_receipt, stage_receipt)
                 self.journal.set_commit_proof(src_p, source_receipt, stage_receipt)
                 self.check_abort()
                 if not receipt_matches(tmp_p, stage_receipt) or not receipt_matches(src_p, source_receipt):

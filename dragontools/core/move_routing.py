@@ -63,6 +63,7 @@ class MoveRouter:
         self._planned_target_for = planned_target_for
         self._ask = ask
         self._log = log
+        self._series_roots: dict[tuple[str, str], str] = {}
 
     def route(self, path: str) -> str:
         planned_entry = self._planned_target_for(path)
@@ -120,7 +121,14 @@ class MoveRouter:
     def find_series_dir(self, base: str, series_name: str, season: int, year: int | None = None) -> str:
         if year:
             series_name = f"{_strip_dir_year_suffix(series_name)} ({int(year)})"
-        candidates = [Path(p) for p in find_series_dir_candidates(base, series_name)]
+        cache_key = (str(Path(base)), series_name)
+        cached = self._series_roots.get(cache_key)
+        if cached and Path(cached).is_dir():
+            candidates = []
+            series_dir = cached
+        else:
+            candidates = [Path(p) for p in find_series_dir_candidates(base, series_name)]
+            series_dir = ""
         if len(candidates) == 1:
             series_dir = str(candidates[0])
         elif len(candidates) > 1:
@@ -132,7 +140,7 @@ class MoveRouter:
             if resp.get("abort"):
                 return ""
             series_dir = str(resp.get("path", str(candidates[0])))
-        else:
+        elif not series_dir:
             series_dir = resolve_series_root_dir(base, series_name)
         target = resolve_target_path(
             kind="series",
@@ -144,6 +152,8 @@ class MoveRouter:
         if not target:
             return ""
         Path(target).mkdir(parents=True, exist_ok=True)
+        if len(candidates) <= 1:
+            self._series_roots[cache_key] = series_dir
         return target
 
     def handle_film(self, path: str, stem: str) -> str:

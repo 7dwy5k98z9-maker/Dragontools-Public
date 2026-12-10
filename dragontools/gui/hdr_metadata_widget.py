@@ -11,17 +11,24 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core.settings_access import app_qsettings, settings_int, settings_text
+from ..core.hdr10plus_profile_edit import HDR10PLUS_REGENERATE, HDR10PLUS_REMOVE, HDR10PLUS_TO_B
 from ..core.settings_conversion import (
     DEFAULT_HDR10PLUS_TARGET_NITS, SET_KEY_HDR10PLUS_ANALYSIS_WIDTH, SET_KEY_HDR10PLUS_PROFILE,
     SET_KEY_HDR10PLUS_TARGET_NITS,
 )
 from ..core.tool_paths import get_tool_paths
 from ..worker.hdr_metadata_thread import HDRMetadataThread
+from .conversion_progress_display import eta_text, phase_progress_text
 from .conversion_move_schedule import ConversionMoveSchedule, MoveTiming, next_move_time
 from .conversion_scheduled_storage import make_scheduled_run
 from .convert_widget_paths import ConvertWidgetTargetPathService
 from .utility_worker_start import connect_owned_signal, owned_utility_start, start_utility_worker, utility_workers
+from .video_folder_intake import VideoFolderIntake
 from .video_file_input import VideoDropListWidget, add_video_paths_to_list
+
+
+_RESULT_ROLE = Qt.ItemDataRole.UserRole + 1
+_VIDEO_EXTENSIONS = frozenset({".mkv", ".mp4"})
 
 
 class HDRMetadataWidget(QWidget):
@@ -34,18 +41,22 @@ class HDRMetadataWidget(QWidget):
         hint.setWordWrap(True)
         root.addWidget(hint)
 
-        self.files = VideoDropListWidget(self, on_paths_dropped=self._add_paths)
+        self.files = VideoDropListWidget(self, on_paths_dropped=self._scan_paths)
         self.files.setAlternatingRowColors(True)
         root.addWidget(self.files, 1)
+        self._intake = VideoFolderIntake(self.files, extensions=_VIDEO_EXTENSIONS, reject_symlinks=True)
+        root.addWidget(self._intake)
 
         file_actions = QHBoxLayout()
         self.add_files = QPushButton("➕ Dateien")
+        self.add_folder = QPushButton("📁 Ordner")
         self.remove_files = QPushButton("➖ Entfernen")
         self.clear_files = QPushButton("🗑️ Leeren")
         self.add_files.clicked.connect(self._choose_files)
+        self.add_folder.clicked.connect(self._choose_folder)
         self.remove_files.clicked.connect(self._remove_selected)
-        self.clear_files.clicked.connect(self.files.clear)
-        for button in (self.add_files, self.remove_files, self.clear_files):
+        self.clear_files.clicked.connect(self._clear_files)
+        for button in (self.add_files, self.add_folder, self.remove_files, self.clear_files):
             file_actions.addWidget(button)
         file_actions.addStretch()
         root.addLayout(file_actions)
@@ -57,6 +68,9 @@ class HDRMetadataWidget(QWidget):
         self.mode.addItem("HDR10+", (True, False))
         self.mode.addItem("Dolby Vision 8.1", (False, True))
         self.mode.addItem("HDR10+ und Dolby Vision 8.1", (True, True))
+        self.mode.addItem("HDR10+ entfernen", HDR10PLUS_REMOVE)
+        self.mode.addItem("HDR10+ auf Profil B umstellen", HDR10PLUS_TO_B)
+        self.mode.addItem("HDR10+ neu analysieren", HDR10PLUS_REGENERATE)
         form.addRow("Metadaten", self.mode)
         self.profile = QComboBox()
         self.profile.addItem("Profil A · Szenenstatistik", "A")
@@ -109,18 +123,27 @@ class HDRMetadataWidget(QWidget):
         root.addWidget(self.options)
 
         self.progress = QProgressBar()
+        self.phase_progress = QProgressBar()
+        self.phase_progress.setVisible(False)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(3000)
         root.addWidget(self.progress)
+        root.addWidget(self.phase_progress)
         root.addWidget(self.log, 1)
         actions = QHBoxLayout()
-        self.start_button = QPushButton("Metadaten erzeugen")
+        self.start_button = QPushButton("Metadaten bearbeiten")
+        self.retry_button = QPushButton("Fehlgeschlagene erneut starten")
         self.abort_button = QPushButton("Abbrechen")
         self.abort_button.setEnabled(False)
-        self.start_button.clicked.connect(self._start)
+        self.retry_button.setEnabled(False)
+        self.start_button.clicked.connect(lambda: self._start())
+        self.retry_button.clicked.connect(lambda: self._start(retry_failed=True))
         self.abort_button.clicked.connect(self._abort)
+        self.files.model().rowsRemoved.connect(self._update_retry_button)
+        self._intake.busy_changed.connect(self._intake_busy_changed)
         actions.addWidget(self.start_button)
+        actions.addWidget(self.retry_button)
         actions.addWidget(self.abort_button)
         actions.addStretch()
         root.addLayout(actions)
@@ -128,22 +151,68 @@ class HDRMetadataWidget(QWidget):
     def _append_log(self, text):
         self.log.appendPlainText(text)
 
+    def _show_phase(self, event):
+        self.phase_progress.setFormat(phase_progress_text(event))
+        self.phase_progress.setValue(event.percent or 0)
+        remaining = eta_text(event.eta)
+        self.phase_progress.setToolTip(f"Restdauer Bildanalyse: ca. {remaining}" if remaining else "")
+        self.phase_progress.setVisible(True)
+
+    def _file_processed(self, index):
+        self.phase_progress.setVisible(False)
+        self.progress.setValue(index)
+
+    def _show_outcome(self, path, status, details):
+        for index in range(self.files.count()):
+            item = self.files.item(index)
+            if item.data(Qt.ItemDataRole.UserRole) == path:
+                item.setData(_RESULT_ROLE, status)
+                item.setText(f"{status} · {Path(path).name}")
+                item.setToolTip(f"{path}\n{details}" if details else path)
+                break
+
+    def _update_retry_button(self):
+        failed = any(self.files.item(i).data(_RESULT_ROLE) == "Fehler" for i in range(self.files.count()))
+        self.retry_button.setEnabled(self._worker is None and not self._intake.busy and failed)
+
+    def _intake_busy_changed(self, busy):
+        self.start_button.setEnabled(not busy and self._worker is None)
+        self._update_retry_button()
+
     def _add_paths(self, paths):
+        if self._intake.busy:
+            self._scan_paths(paths)
+            return
         files = [path for path in paths if Path(path).is_file() and not Path(path).is_symlink()]
-        add_video_paths_to_list(self.files, files, extensions={".mkv", ".mp4"})
+        add_video_paths_to_list(self.files, files, extensions=_VIDEO_EXTENSIONS)
+
+    def _scan_paths(self, paths):
+        if self._worker is None:
+            self._intake.add(paths)
 
     def _choose_files(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "Videodateien wählen", "", "Video (*.mkv *.mp4)")
         self._add_paths(paths)
+
+    def _choose_folder(self):
+        target = QFileDialog.getExistingDirectory(self, "Videoordner wählen")
+        if target:
+            self._scan_paths([target])
+
+    def _clear_files(self):
+        self._intake.cancel()
+        self.files.clear()
 
     def _remove_selected(self):
         for item in self.files.selectedItems():
             self.files.takeItem(self.files.row(item))
 
     def _update_profile_fields(self):
-        hdr10plus, _ = self.mode.currentData()
-        self.profile.setEnabled(hdr10plus)
-        self.target.setEnabled(hdr10plus and self.profile.currentData() == "B")
+        mode = self.mode.currentData()
+        analyze_hdrplus = mode == HDR10PLUS_REGENERATE or isinstance(mode, tuple) and mode[0]
+        self.profile.setEnabled(analyze_hdrplus)
+        self.width.setEnabled(analyze_hdrplus or mode == (False, True))
+        self.target.setEnabled(mode == HDR10PLUS_TO_B or analyze_hdrplus and self.profile.currentData() == "B")
 
     def _choose_move_target(self):
         target = QFileDialog.getExistingDirectory(self, "Verschiebeziel wählen", self.move_target.text())
@@ -174,12 +243,19 @@ class HDRMetadataWidget(QWidget):
         return run, target
 
     @owned_utility_start("_worker")
-    def _start(self):
-        paths = [self.files.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.files.count())]
+    def _start(self, *, retry_failed=False):
+        if self._intake.busy:
+            return
+        rows = [self.files.item(i) for i in range(self.files.count())]
+        if retry_failed:
+            rows = [item for item in rows if item.data(_RESULT_ROLE) == "Fehler"]
+        paths = [item.data(Qt.ItemDataRole.UserRole) for item in rows]
         if not paths:
             self._append_log("Bitte mindestens eine Videodatei hinzufügen.")
             return
-        hdr10plus, dv81 = self.mode.currentData()
+        mode = self.mode.currentData()
+        hdrplus_edit = mode if isinstance(mode, str) else None
+        hdr10plus, dv81 = mode if isinstance(mode, tuple) else (False, False)
         move_run, move_target = self._move_plan()
         self.progress.setRange(0, len(paths))
         self.progress.setValue(0)
@@ -192,23 +268,30 @@ class HDRMetadataWidget(QWidget):
                 "hdr10plus_analysis_width": self.width.currentData(),
             },
             replace_original=bool(self.output.currentData()), move_run=move_run,
-            move_target=move_target, parent=self,
+            move_target=move_target, hdrplus_edit=hdrplus_edit, parent=self,
         )
-        connect_owned_signal(self, "_worker", worker, worker.progress, self.progress.setValue)
+        connect_owned_signal(self, "_worker", worker, worker.progress, self._file_processed)
+        connect_owned_signal(self, "_worker", worker, worker.file_outcome, self._show_outcome)
+        connect_owned_signal(self, "_worker", worker, worker.worker_event, self._show_phase)
         connect_owned_signal(self, "_worker", worker, worker.log_line, self._append_log)
         if self._on_move_scheduled is not None:
             connect_owned_signal(self, "_worker", worker, worker.move_scheduled, self._on_move_scheduled)
         connect_owned_signal(self, "_worker", worker, worker.finished, self._finished)
+        for item, path in zip(rows, paths):
+            item.setData(_RESULT_ROLE, None)
+            item.setText(Path(path).name)
+            item.setToolTip(path)
         self.set_utility_running(True)
         start_utility_worker(self, worker)
 
     def set_utility_running(self, running):
-        for control in (self.files, self.add_files, self.remove_files, self.clear_files, self.options, self.start_button):
+        for control in (self.files, self.add_files, self.add_folder, self.remove_files, self.clear_files, self.options, self.start_button):
             control.setEnabled(not running)
         self.abort_button.setEnabled(running)
+        self._update_retry_button()
 
     def iter_shutdown_workers(self):
-        return utility_workers(self, "_worker")
+        return utility_workers(self, "_worker") + self._intake.iter_shutdown_workers()
 
     def _abort(self):
         if self._worker is not None:
@@ -217,5 +300,6 @@ class HDRMetadataWidget(QWidget):
 
     def _finished(self):
         worker, self._worker = self._worker, None
+        self.phase_progress.setVisible(False)
         self.set_utility_running(False)
         worker.deleteLater()

@@ -7,6 +7,7 @@ from typing import Any
 
 from .online_metadata_tvdb_helpers import _tvdb_record_id
 from .online_metadata_common import OnlineMetadataError, _int_or_none, compare_metadata_text
+from .renamer_lookup_scope import current_renamer_lookup
 
 
 def _search_languages(client) -> tuple[str, ...]:
@@ -74,6 +75,8 @@ def collect_candidate_records(client, request: dict[str, Any]) -> list[dict[str,
 
     if successful_calls == 0 and errors:
         raise errors[-1]
+    if errors and (lookup := current_renamer_lookup()) is not None:
+        lookup.unavailable_providers.add("TheTVDB")
 
     if cache is not None and not errors:
         payload = deepcopy(records)

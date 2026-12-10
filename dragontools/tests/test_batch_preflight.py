@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from dragontools.core.batch_preflight import (
     build_batch_preflight_rows,
@@ -97,6 +98,10 @@ def test_preflight_size_target_can_reduce_or_raise_the_required_storage(tmp_path
     hdr = storage._planned_storage(dict(preview(500), pipeline="hdrplus"), 400 * mib)
     assert hdr["output_required_bytes"] == 1925 * mib
     assert hdr["move_required_bytes"] == 525 * mib
+
+    dv_generated = storage._planned_storage(dict(preview(500), generate_dv81=True), 400 * mib)
+    assert dv_generated["output_required_bytes"] == 1541 * mib
+    assert dv_generated["move_required_bytes"] == 525 * mib
 
 
 def test_batch_storage_checks_separate_move_volumes_using_estimates(monkeypatch):
@@ -482,3 +487,24 @@ def test_batch_preflight_pipeline_summary_shows_manual_encoder_override():
     assert "Encoder: NVENC CQ 20 | 1080p" in rows[0]["pipeline"]
     assert rows[0]["profile"] == "Manueller Encoder (NVENC)"
     assert any("Encoder/Skalierung = NVENC, CQ 20, 1080p" in reason for reason in rows[0]["decision_reasons"])
+def test_batch_reserves_unique_outputs_and_probes_shared_folders_once(tmp_path, monkeypatch):
+    from dragontools.core import batch_preflight_storage as storage
+
+    sources = [tmp_path / name for name in ("Folge.mkv", "Folge.mp4", "Weitere.mkv")]
+    for path in sources:
+        path.write_bytes(b"fixture")
+    target = tmp_path / "NAS"
+    target.mkdir()
+    writes, free = [], []
+    monkeypatch.setattr(storage, "_can_write_probe", lambda path: (writes.append(path) or True, None))
+    monkeypatch.setattr(storage, "_disk_free", lambda path: free.append(path) or 10**10)
+
+    def preview(path, **_kwargs):
+        codec = "h264" if Path(path).stem == "Weitere" else "h265"
+        return _base_preview(target_container="mkv", target_codec=codec, move={"planned_target": str(target)})
+
+    rows = build_batch_preflight_rows([str(path) for path in sources], preview_builder=preview, filesystem_checks=True)
+    assert [Path(row["filesystem"]["output_path"]).name for row in rows] == [
+        "Folge_H265.mkv", "Folge_H265_1.mkv", "Weitere_H264.mkv",
+    ]
+    assert writes == free == [tmp_path, target]

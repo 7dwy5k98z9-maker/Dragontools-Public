@@ -35,6 +35,7 @@ class StyledSubtitleService:
             ctx.analysis, override, ctx.container, ctx.strip_only, self.rules,
             subtitle_planner=compute_subtitle_plan, mp4_storage_planner=build_mp4_subtitle_storage_plan,
             externalized_subtitle_stream_indices=externalized,
+            audio_plan=getattr(ctx, "audio_plan", None),
         )
         styled = [
             ordinal for ordinal, stream in enumerate(selected)

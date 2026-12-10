@@ -93,13 +93,29 @@ def test_actual_default_audio_and_remux_without_language_selection(rules):
     sound['max_languages'] = 2
     original = [audio(1, 'de'), audio(2, 'jpn', True)]
     plan = compute_subtitle_plan([sub(3)], audio_streams=original, subtitle_rules=settings)
-    assert plan.keep_streams[0].default
+    assert not plan.keep_streams[0].default
     sound['max_languages'] = 1
     plan = compute_subtitle_plan([sub(3)], audio_streams=original, subtitle_rules=settings)
     assert not plan.keep_streams[0].default
     plan = compute_subtitle_plan([sub(3)], audio_streams=original, subtitle_rules=settings,
                                  apply_audio_language_rules=False)
     assert plan.keep_streams[0].default
+
+
+def test_subtitle_default_uses_final_mp4_audio_plan_instead_of_mkv_reselection(rules):
+    sound, settings = rules
+    sound.update(language_priority=["de"], fallback_if_no_priority_match="keep_best")
+    sound["transcode_rules"].pop("flac", None)
+    sound["passthrough_codecs"].append("flac")
+    sound["channel_rules"]["surround_71"]["downmix_mode"] = "never"
+    original = [AudioStream(1, "ja", False, None, "flac", 8, bitrate=1_000_000),
+                AudioStream(2, "fr", False, None, "aac", 8, bitrate=900_000)]
+    settings["default_subtitle"] = {"mode": "audio_differs", "audio_language": "fr", "language_priority": ["de"]}
+    selected = audio_plan.compute_audio_track_plan(original, None, "mp4", rules=sound)
+    assert selected[0].stream.language == "fr"
+    assert compute_subtitle_plan([sub(3)], audio_streams=original, subtitle_rules=settings).keep_streams[0].default
+    assert not compute_subtitle_plan([sub(3)], audio_streams=original, subtitle_rules=settings,
+                                     audio_plan=selected, container="mp4").keep_streams[0].default
 
 
 def test_mismatched_priorities_empty_audio_and_explicit_subtitle_selection(rules):

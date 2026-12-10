@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+HDR_GENERATION = "HDR+ Generierung"
+HDR_MUX = "HDR/DV Mux"
+
 
 @dataclass(frozen=True)
 class WorkerEvent:
@@ -17,6 +20,23 @@ class WorkerEvent:
     output_path: str | None = None
     status: str | None = None
     report: dict | None = None
+
+
+@dataclass(frozen=True)
+class FilePhaseProgress:
+    path: str
+    phase: str
+    percent: int | None = None
+    eta: float | None = None
+    frames: int | None = None
+    total_frames: int | None = None
+    estimated: bool = False
+
+
+def emit_file_phase(worker, path, phase, **progress) -> None:
+    emit = getattr(getattr(worker, "worker_event", None), "emit", None)
+    if path and callable(emit):
+        emit(FilePhaseProgress(str(path), phase, **progress))
 
 
 def progress_event(path: str, percent: int, eta: float | None = None) -> WorkerEvent:

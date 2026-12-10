@@ -1,14 +1,23 @@
-# Dragon Tools – Patchprotokoll bis Version 10.0.2
+# Dragon Tools – Patchprotokoll bis Version 10.0.4
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 10.0.1
+**Zielversion / aktueller Stand:** Dragon Tools 10.0.4
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 05.12.2026
+**Letzte Aktualisierung:** 10.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
 ---
+
+## Umgesetzt in 10.0.4
+
+- Die Stapelvorschau verwendet den Codec der einzelnen Datei, reserviert Ausgabenamen innerhalb des Stapels und meldet mehrfach geplante endgültige Ziele.
+- Schreibprobe und freier Speicher werden je Zielordner und Vorprüfung einmal ermittelt. Zielkonflikte werden weiterhin je Datei geprüft.
+- Standarduntertitel folgen der geplanten Standardtonspur im Ausgabecontainer. Die Konvertierung und der Simulator verwenden den bereits berechneten Audioplan.
+- Abgeschlossene Zwischenstände können bei gleicher Quelle und gleichen Verarbeitungseinstellungen erneut geprüft werden. Der Auftrag setzt bei Ausgabeprüfung, Dolby-Vision-8.1-Erzeugung oder Dateiübernahme an. Ein neuer Encode ist dann entbehrlich.
+- In den Audioregeln bleibt die Einstellung Alle erhalten. Die automatische Auswahl setzt eine Standardspur und erklärt ausgelassene Spuren. Als Sprachrückfall kann DragonTools die beste vorhandene Spur wählen.
+- Automatische und manuelle Renamer-Suchen verwenden dieselben Zeitgrenzen. Unvollständige Antworten der Metadatenanbieter werden angezeigt.
 
 ## In Vorbereitung für das nächste Release
 

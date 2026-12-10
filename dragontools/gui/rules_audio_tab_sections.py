@@ -15,11 +15,12 @@ class AudioTabSectionsMixin:
             priority=self._data.get("language_priority") or (
                 list(self._data.get("preferred_languages", [])) + list(self._data.get("fallback_languages", []))
             ),
-            max_languages=int(self._data.get("max_languages", self._data.get("max_tracks", 1)) or 1),
-            tracks_per_language=int(self._data.get("tracks_per_language", 1) or 1),
+            max_languages=_ar.safe_int(self._data.get("max_languages", self._data.get("max_tracks")), 1),
+            tracks_per_language=_ar.safe_int(self._data.get("tracks_per_language"), 1),
             fallback_policy=self._data.get("fallback_if_no_priority_match", "keep_all"),
             fallback_options=[
                 ("keep_all", "Alle Audiospuren übernehmen"),
+                ("keep_best", "Beste vorhandene Tonspur übernehmen"),
                 ("keep_first", "Erste Audiospur übernehmen"),
                 ("keep_none", "Keine Audiospur übernehmen"),
             ],

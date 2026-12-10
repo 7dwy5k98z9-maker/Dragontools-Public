@@ -45,6 +45,7 @@ class MergeWidget(QWidget):
         self._btn_abort: QPushButton | None = None
         self._worker: MergeThread | None = None
         self._worker_mode: str | None = None
+        self._checked_inputs = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -238,20 +239,12 @@ class MergeWidget(QWidget):
             if len(files) < 2:
                 QMessageBox.warning(self, "Zu wenige Dateien", "Bitte mindestens zwei Dateien hinzufügen.")
                 return
-            output_path = self.output_edit.text().strip() if self.output_edit is not None else ""
-            if not output_path:
-                QMessageBox.warning(self, "Keine Zieldatei", "Bitte zuerst eine Zieldatei wählen.")
-                return
-            if not self._validate_output_path(output_path):
-                return
-
             self._append_log("")
-            self._append_log("Prüfe Lossless-Kompatibilität ...")
+            self._append_log("Prüfe Lossless-Kompatibilität für MKV …")
             if self.progress_bar is not None:
                 self.progress_bar.setValue(0)
             self._worker = MergeThread(
                 files=files,
-                output_path=output_path,
                 mode="check_only",
                 parent=self,
             )
@@ -293,6 +286,7 @@ class MergeWidget(QWidget):
                 output_path=output_path,
                 mode=mode,
                 parent=self,
+                checked_inputs=self._checked_inputs,
             )
             self._worker_mode = mode
             connect_owned_signal(self, "_worker", self._worker, self._worker.log_line, self._append_log)
@@ -348,6 +342,7 @@ class MergeWidget(QWidget):
         self._set_running(False)
         self._append_log("")
         if self._worker_mode == "check_only":
+            self._checked_inputs = getattr(self._worker, "checked_inputs", None)
             self._append_log("🏁 Kompatibilitätsprüfung abgeschlossen.")
         else:
             self._append_log("🏁 Merge abgeschlossen.")

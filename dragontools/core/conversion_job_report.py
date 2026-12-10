@@ -15,6 +15,8 @@ class ConversionJobReport:
         self.tools = Counter()
         self.content_reads = 0
         self.content_bytes = 0
+        self.content_by_phase = {}
+        self._phase = None
         self.packet_scans = 0
 
     @contextmanager
@@ -27,10 +29,18 @@ class ConversionJobReport:
 
     def measure(self, phase, callback, *args):
         started = perf_counter()
+        previous, self._phase = self._phase, phase
         try:
             return callback(*args)
         finally:
             self.phases[phase] = perf_counter() - started
+            self._phase = previous
+
+    def add_content_read(self, size):
+        self.content_reads += 1
+        self.content_bytes += size
+        counters = self.content_by_phase.setdefault(self._phase or "Außerhalb einer Phase", Counter())
+        counters.update(reads=1, bytes=size)
 
     def snapshot(self):
         return {
@@ -39,6 +49,7 @@ class ConversionJobReport:
             "tools": dict(self.tools),
             "content_reads": self.content_reads,
             "content_bytes": self.content_bytes,
+            "content_by_phase": {phase: dict(counters) for phase, counters in self.content_by_phase.items()},
             "packet_scans": self.packet_scans,
         }
 
@@ -46,10 +57,15 @@ class ConversionJobReport:
         phases = " | ".join(f"{name} {seconds:.2f} s" for name, seconds in self.phases.items())
         tools = ", ".join(f"{name} ×{count}" for name, count in sorted(self.tools.items())) or "keine"
         detail = f" | Laufzeitreparatur {repair_method or 'versucht'}" if repair_attempted else ""
+        content_phases = ", ".join(
+            f"{phase} {counters['reads']}× / {counters['bytes']} Byte"
+            for phase, counters in self.content_by_phase.items()
+        )
+        sha_detail = f" [{content_phases}]" if content_phases else ""
         return (
             f"Auftragsbericht {Path(source).name} [{outcome}] – Gesamt {perf_counter() - self.started:.2f} s"
             f" | {phases} | Erfasste Werkzeugstarts {tools}"
-            f" | Datei-SHA-Lesungen {self.content_reads} ({self.content_bytes} Byte)"
+            f" | Datei-SHA-Lesungen {self.content_reads} ({self.content_bytes} Byte){sha_detail}"
             f" | Paket-SHA-Scans {self.packet_scans}{detail}"
         )
 
@@ -63,8 +79,7 @@ def record_tool_start(command):
 def record_content_read(size):
     report = _active_report.get()
     if report is not None:
-        report.content_reads += 1
-        report.content_bytes += size
+        report.add_content_read(size)
 
 
 def record_packet_scan():

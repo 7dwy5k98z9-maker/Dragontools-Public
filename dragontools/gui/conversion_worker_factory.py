@@ -13,15 +13,10 @@ from typing import Callable
 from ..rules.rule_loader import load_subtitle_rules
 from ..worker.converter_config import ConverterConfig
 from ..core.preflight_metadata_identity import with_planned_metadata
+from ..core.encoder_profile_override import SCALE_LABELS_TO_MODE
 
 
-_SCALE_MAP = {
-    "original": "original",
-    "4K (2160p)": "4k",
-    "1080p": "1080p",
-    "720p": "720p",
-    "480p": "480p",
-}
+_SCALE_MAP = SCALE_LABELS_TO_MODE
 
 
 class ConversionConfigBuilder:

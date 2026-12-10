@@ -7,10 +7,11 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QMenu, QMessageBox
 
 from .media_info_dialog import MediaInfoDialog
+from .playback_diagnostics import show_playback_test
 from .file_worker_pause import add_file_worker_pause_action
 from ..core.models import normalize_override_dict
-from ..core.file_override_normalization import is_move_only
-from ..core.encoder_profile_override import file_override_may_enable_encoder_option
+from ..core.file_override_normalization import effective_strip_only, is_move_only
+from ..core.encoder_profile_override import effective_encoder_settings, file_override_may_enable_encoder_option
 from ..core.path_syntax import display_name
 from ..rules.move_rules import planned_target_dir
 
@@ -76,10 +77,34 @@ class ConvertWidgetQueueContextActionsMixin:
         )
         menu.addAction("🏷 Encoder-Profil …", lambda: self._assign_encoder_profile(path))
         menu.addAction("\U0001F3AC IMAX AN/AUS", lambda: self._toggle_imax(path))
+        menu.addAction("Auto-Crop-Vorschau …", lambda: self._show_autocrop_preview(path))
+        menu.addAction("Kurzen Wiedergabetest erstellen …", lambda: show_playback_test(self, path))
         menu.addAction("\U0001F50E Quellbildprüfung ausführen", lambda: self._show_source_visual_check(path))
         menu.addAction("\u26a0\ufe0f Quellbildprüfung übergehen", lambda: self._allow_suspicious_source(path))
         menu.addAction("\u2796 Entfernen", lambda: self._remove_path(path))
         menu.exec(self._ui.file_list.mapToGlobal(pos))
+
+    def _show_autocrop_preview(self, path):
+        from .autocrop_preview_dialog import AutoCropPreviewDialog
+        from .dialog_ownership import exec_owned_dialog
+
+        override = dict(self._state.file_overrides.get(path) or {})
+        if is_move_only(override) or effective_strip_only(self.strip_cb.isChecked(), override):
+            QMessageBox.information(self, "Auto-Crop-Vorschau", "Bei diesem Auftrag bleibt das Video unverändert.")
+            return
+        defaults = self._rule_test_preview_options(probe_generator=False)
+        options = effective_encoder_settings(
+            default_codec=self.default_codec, default_crf=defaults["default_crf"], default_preset=defaults["default_preset"],
+            default_scale_mode=defaults["default_scale_mode"], default_encoder_options=defaults["default_encoder_options"],
+            file_override=override,
+        )["encoder_options"]
+        preview = AutoCropPreviewDialog(path, tools=self.tools, options=options, override=override, parent=self)
+        self._autocrop_preview = preview
+        try:
+            preview.worker.start()
+            exec_owned_dialog(preview)
+        finally:
+            self._autocrop_preview = None
 
 
     def _terminate_current_ffmpeg_for_path(self, path: str) -> None:

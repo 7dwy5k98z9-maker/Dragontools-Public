@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..core.result_status import POSTPROCESS_PENDING_ICON
+from ..worker.worker_events import FilePhaseProgress
 from .conversion_progress_display import ConversionProgressDisplay, eta_text as _eta
 from .conversion_progress_focus import ConversionProgressFocusController, PROGRESS_FOCUS_ACTIVE_TOTAL
 from .file_worker_pause import file_pause_caption
@@ -55,17 +56,9 @@ class ConversionProgressPresenter:
 
     def on_encode_stage_complete(self, input_path: str, _output_path: str) -> None:
         path = str(input_path)
-        if path in self._state.completed_inputs:
+        if path in self._state.completed_inputs or path in getattr(self._state, "active_file_phases", {}):
             return
-        self._state.active_file_progress[path] = 90
-        self._state.active_file_eta.pop(path, None)
-        self._set_file_list_item_text(
-            path,
-            file_pause_caption(f"🧬 HEVC fertig · DV/HDR+/Mux läuft · {Path(path).name}",
-                               worker=self._state.thread, path=path),
-        )
-        self.update_file_progress_display(changed_path=path, changed_pct=90, changed_eta=None)
-        self._refresh_queue()
+        self.on_worker_phase(FilePhaseProgress(path, "HDR/DV Nachbearbeitung"))
 
     def on_total_progress(self, pct: int) -> None:
         self._ui.progress_bar.setValue(pct)
@@ -74,11 +67,27 @@ class ConversionProgressPresenter:
             return
         self._ui.total_lbl.setText(self._total_activity_label(done, n, worker))
 
+    def on_worker_phase(self, event) -> None:
+        if not isinstance(event, FilePhaseProgress) or event.path in self._state.completed_inputs:
+            return
+        state, path = self._state, event.path
+        state.active_file_phases[path] = event
+        state.active_file_progress.setdefault(path, 90)
+        state.active_file_eta.pop(path, None)
+        self._set_file_list_item_text(
+            path, file_pause_caption(f"⏳ {event.phase} · {Path(path).name}", worker=state.thread, path=path),
+        )
+        self.update_file_progress_display()
+        self.refresh_queue_after_file_progress(event.percent or 0)
+
     def on_file_progress(self, path: str, pct: int, eta_s) -> None:
         state, path_str = self._state, str(path)
         if path_str in state.completed_inputs:
             return
         pct = max(0, min(100, int(pct or 0)))
+        if path_str in getattr(state, "active_file_phases", {}):
+            self._update_total_from_file_progress(pct)
+            return
         self._mark_file_started(path_str)
         eta_str = self.format_eta(eta_s)
         postprocess_pending = pct >= 100 and path_str in getattr(
@@ -115,8 +124,11 @@ class ConversionProgressPresenter:
     def on_file_result_cleanup(self, input_path: str, _output_path: str, _status: str) -> None:
         path = str(input_path)
         self._state.active_file_progress.pop(path, None); self._state.active_file_eta.pop(path, None)
+        phase = getattr(self._state, "active_file_phases", {}).pop(path, None)
         if self._state.progress_focus_path == path: self._state.progress_focus_path = None
         self.update_file_progress_display()
+        if phase is not None and not self._state.active_file_progress:
+            self._display.show_phase_result(path, _status)
 
     def refresh_queue_after_file_progress(self, pct: int) -> None:
         total = int(self._state.total_files or self._ui.file_list.count() or 0)

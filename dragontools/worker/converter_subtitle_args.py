@@ -14,13 +14,15 @@ def _subtitle_disposition(stream) -> str:
     return "+".join(flags) if flags else "0"
 
 
-def build_subtitle_args(worker, input_path, mi, ov, *, container: str, subtitle_rules: dict, exclude_mkv_stream_indices: set[int] | None = None):
+def build_subtitle_args(worker, input_path, mi, ov, *, container: str, subtitle_rules: dict,
+                        exclude_mkv_stream_indices: set[int] | None = None, audio_plan=None):
     ov = normalize_override_dict(ov)
     from ..rules import subtitle_rules as subtitle_module
     plan = subtitle_module.compute_subtitle_plan(
         mi.subtitle_streams, audio_streams=mi.audio_streams, file_override=ov,
         subtitle_rules=subtitle_rules, container_copy_supported=True,
         media_duration_s=getattr(mi, "duration_s", None),
+        audio_plan=audio_plan, container=container,
     )
     burn_sub = plan.burn_sub
     keep = list(plan.keep_streams)

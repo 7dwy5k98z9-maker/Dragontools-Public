@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..worker.audio_mux_thread import AudioMuxThread
+from .video_folder_intake import VideoFolderIntake
 from .video_file_input import (
     VIDEO_EXTENSIONS as _VIDEO_EXTS,
     VideoDropListWidget as _DropListWidget,
@@ -50,9 +51,11 @@ class AudioMuxerWidget(QWidget):
         files_box = QGroupBox("Quelldateien")
         files_layout = QVBoxLayout(files_box)
 
-        self.file_list = _DropListWidget(self, on_paths_dropped=self._add_paths)
+        self.file_list = _DropListWidget(self, on_paths_dropped=self._scan_paths)
         self.file_list.setAlternatingRowColors(True)
         files_layout.addWidget(self.file_list)
+        self._intake = VideoFolderIntake(self.file_list, extensions=_VIDEO_EXTS)
+        files_layout.addWidget(self._intake)
 
         row = QHBoxLayout()
         btn_add_files = QPushButton("➕ Dateien")
@@ -63,7 +66,7 @@ class AudioMuxerWidget(QWidget):
         btn_add_files.clicked.connect(self._pick_files)
         btn_add_dir.clicked.connect(self._pick_dir)
         btn_remove.clicked.connect(self._remove_selected)
-        btn_clear.clicked.connect(self.file_list.clear)
+        btn_clear.clicked.connect(self._clear_files)
 
         row.addWidget(btn_add_files)
         row.addWidget(btn_add_dir)
@@ -120,6 +123,7 @@ class AudioMuxerWidget(QWidget):
 
         self.btn_start.clicked.connect(self._start)
         self.btn_cancel.clicked.connect(self._cancel)
+        self._intake.busy_changed.connect(lambda busy: self.btn_start.setEnabled(not busy and self._worker is None))
 
         ctrl.addWidget(self.btn_start)
         ctrl.addWidget(self.btn_cancel)
@@ -130,6 +134,9 @@ class AudioMuxerWidget(QWidget):
         return iter_video_files_from_dir(folder, extensions=_VIDEO_EXTS)
 
     def _add_paths(self, paths: list[str]) -> None:
+        if self._intake.busy:
+            self._scan_paths(paths)
+            return
         added = add_video_paths_to_list(self.file_list, paths, extensions=_VIDEO_EXTS)
         if added:
             self.log.append(f"ℹ️  {added} Datei(en) hinzugefügt.")
@@ -142,7 +149,15 @@ class AudioMuxerWidget(QWidget):
     def _pick_dir(self) -> None:
         folder = choose_directory(self)
         if folder:
-            self._add_paths([folder])
+            self._scan_paths([folder])
+
+    def _scan_paths(self, paths) -> None:
+        if self._worker is None:
+            self._intake.add(paths)
+
+    def _clear_files(self) -> None:
+        self._intake.cancel()
+        self.file_list.clear()
 
     def _remove_selected(self) -> None:
         for item in self.file_list.selectedItems():
@@ -156,7 +171,7 @@ class AudioMuxerWidget(QWidget):
 
     @owned_utility_start("_worker")
     def _start(self) -> None:
-        if self._worker is not None:
+        if self._worker is not None or self._intake.busy:
             return
         try:
             files = [
@@ -195,7 +210,7 @@ class AudioMuxerWidget(QWidget):
         self._set_running(running)
 
     def iter_shutdown_workers(self) -> tuple:
-        return utility_workers(self, "_worker")
+        return utility_workers(self, "_worker") + self._intake.iter_shutdown_workers()
 
     def _cancel(self) -> None:
         if self._worker is not None:

@@ -46,6 +46,7 @@ def _internal_subtitles(
     subtitle_planner,
     mp4_storage_planner,
     externalized_subtitle_stream_indices=(),
+    audio_plan=None,
 ):
     plan = subtitle_planner(
         list(getattr(media_info, "subtitle_streams", []) or []),
@@ -54,6 +55,7 @@ def _internal_subtitles(
         subtitle_rules=subtitle_rules,
         container_copy_supported=True,
         media_duration_s=getattr(media_info, "duration_s", None),
+        audio_plan=audio_plan, container=container,
     )
     excluded = {int(index) for index in (externalized_subtitle_stream_indices or ())}
     target_container = str(container or "").lower()
@@ -93,6 +95,7 @@ def _build_subtitle_tracks(
     mp4_storage_planner,
     subtitle_codec_family,
     externalized_subtitle_stream_indices=(),
+    audio_plan=None,
 ):
     target_container = str(container or "").lower()
     streams = _internal_subtitles(
@@ -104,6 +107,7 @@ def _build_subtitle_tracks(
         subtitle_planner=subtitle_planner,
         mp4_storage_planner=mp4_storage_planner,
         externalized_subtitle_stream_indices=externalized_subtitle_stream_indices,
+        audio_plan=audio_plan,
     )
     return tuple(
         ExpectedSubtitleTrack(
@@ -133,6 +137,10 @@ def _expected_dimensions(media_info, strip_only: bool, scale_mode: str | None, c
 
     if strip_only:
         return source_width or None, source_height or None
+    if mode == "1080p_fit":
+        from ..core.rules_preview_video import fit_full_hd
+        width, height = (int(crop[0]), int(crop[1])) if crop else (source_width, source_height)
+        return fit_full_hd(width, height) if width and height else (None, None)
     if mode in {"1080p", "720p", "480p", "4k"}:
         target_height = {"1080p": 1080, "720p": 720, "480p": 480, "4k": 2160}[mode]
         effective_height = int(crop[1]) if crop is not None else source_height
@@ -233,6 +241,11 @@ def build_media_contract(
     audio_codec_family: Callable[[str | None], str],
     subtitle_codec_family: Callable[[str | None], str],
 ) -> ExpectedMediaContract:
+    if audio_plan is None:
+        audio_plan = audio_planner(
+            audio_streams=list(getattr(media_info, "audio_streams", []) or []),
+            file_override=file_override, container=container,
+        )
     audio_tracks = _build_audio_tracks(
         media_info,
         file_override,
@@ -251,6 +264,7 @@ def build_media_contract(
         mp4_storage_planner=mp4_storage_planner,
         subtitle_codec_family=subtitle_codec_family,
         externalized_subtitle_stream_indices=externalized_subtitle_stream_indices,
+        audio_plan=audio_plan,
     )
     primary = getattr(media_info, "primary_video", None)
     source_codec = normalize_video_codec(getattr(primary, "codec", ""))

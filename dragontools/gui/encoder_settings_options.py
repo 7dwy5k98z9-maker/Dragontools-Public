@@ -24,6 +24,7 @@ from ..core.settings_conversion import (
     SET_KEY_HDR10PLUS_PROFILE, SET_KEY_HDR10PLUS_TARGET_NITS, DEFAULT_HDR10PLUS_TARGET_NITS,
 )
 from ..core.hdr10plus_generation import hdr10plus_analysis_width
+from ..core.device_playback import apply_conversion_playback
 from ..core.autocrop_sampling import statistical_autocrop_options
 from ..core.settings_access import settings_bool, settings_float, settings_int
 from ..core.codec_utils import encoder_quality_range as encoder_quality_range
@@ -186,7 +187,8 @@ class EncoderSettingsOptionsMixin:
             opts["hdr10plus_target_nits"] = self._settings_int(
                 SET_KEY_HDR10PLUS_TARGET_NITS, DEFAULT_HDR10PLUS_TARGET_NITS, minimum=1, maximum=10000,
             )
-            return opts
+            playback = getattr(self, "playback_target", None)
+            return apply_conversion_playback(opts, playback.currentData()) if playback is not None else opts
     @staticmethod
     def _combo_value(combo) -> str:
             if combo is None:

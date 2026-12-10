@@ -40,6 +40,42 @@ def test_merge_plan_is_a_deep_snapshot():
     assert plan['infos'][0]['audio_structure'][0]['codec'] == 'aac'
 
 
+def test_merge_check_needs_no_destination_and_reuses_only_unchanged_sources(tmp_path, monkeypatch):
+    from dragontools.core.transaction_identity import path_receipt
+    from dragontools.worker.merge_thread import MergeThread
+
+    paths = [tmp_path / 'a.mkv', tmp_path / 'b.mkv']
+    for path in paths:
+        path.write_bytes(b'input')
+    files = [str(path) for path in paths]
+
+    def analyze(inputs):
+        return [dict(_merge_info(), path=path, source_receipt=path_receipt(path)) for path in inputs]
+
+    checker = MergeThread(files, mode='check_only', tools=SimpleNamespace())
+    monkeypatch.setattr(checker, '_analyze_inputs', analyze)
+    results = []
+    checker.file_result.connect(lambda *args: results.append(args))
+    checker.run()
+    assert results == [('', True, 'Lossless Merge möglich.')]
+    assert checker.checked_inputs is not None
+
+    target = str(tmp_path / 'out.mkv')
+    worker = MergeThread(files, output_path=target, tools=SimpleNamespace(), checked_inputs=checker.checked_inputs)
+    fresh_analysis = Mock(side_effect=analyze)
+    monkeypatch.setattr(worker, '_analyze_inputs', fresh_analysis)
+    plans = []
+    monkeypatch.setattr(worker, '_run_lossless_merge', lambda plan: plans.append(plan) or True)
+    worker.run()
+    fresh_analysis.assert_not_called()
+    assert plans[-1]['output_path'] == target
+
+    paths[0].write_bytes(b'other')
+    worker.run()
+    fresh_analysis.assert_called_once_with(files)
+    assert plans[-1]['infos'][0]['source_receipt'] == path_receipt(paths[0])
+
+
 def test_merge_verified_media_survives_late_destination_collision(tmp_path, monkeypatch):
     from dragontools.worker import merge_executor as module
     class Host(module.MergeExecutorMixin):

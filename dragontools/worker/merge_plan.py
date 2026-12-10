@@ -56,10 +56,10 @@ class MergePlanMixin:
     def _build_merge_plan(
         self,
         infos: list[dict[str, Any]],
-        output_path: str,
+        output_path: str | None,
         mode: str,
     ) -> dict[str, Any]:
-        target_container = container_from_path(output_path)
+        target_container = "mkv" if mode == "check_only" and output_path is None else container_from_path(output_path)
         lossless_possible, reasons = self._check_lossless_merge_possible(
             infos,
             target_container,

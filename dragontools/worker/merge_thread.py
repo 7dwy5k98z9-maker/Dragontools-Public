@@ -7,6 +7,7 @@ from PyQt6.QtCore import pyqtSignal
 
 from ..core.logger import create_worker_logger
 from ..core.tool_paths import get_tool_paths
+from ..core.transaction_identity import reuse_content_digests
 from .base_worker import BaseWorker
 from .merge_analysis import MergeAnalysisMixin
 from .merge_common import (
@@ -46,15 +47,18 @@ class MergeThread(MergeAnalysisMixin, MergePlanMixin, MergeExecutorMixin, BaseWo
         tools=None,
         mode: str = "lossless",
         parent=None,
+        *, checked_inputs=None,
     ) -> None:
         super().__init__(parent)
         self.files = [str(Path(path).resolve()) for path in (files or [])]
         self.output_path = str(Path(output_path).resolve()) if output_path else None
         self.tools = tools or get_tool_paths()
         self.mode = mode
+        self.checked_inputs = checked_inputs
         self._logger = create_worker_logger(gui_callback=self.log_line.emit)
         self.log_file_path = str(self._logger.log_file) if self._logger.log_file else None
 
+    @reuse_content_digests()
     def run(self) -> None:
         self.progress.emit(0)
         self._logger.header([], "merge", len(self.files), "merge", None, self.mode)
@@ -64,20 +68,20 @@ class MergeThread(MergeAnalysisMixin, MergePlanMixin, MergeExecutorMixin, BaseWo
                 self._emit_rejected(validation_error)
                 return
 
-            infos = self._analyze_inputs(self.files)
+            infos = self._load_inputs()
             if self.abort_requested:
-                self.file_result.emit(self.output_path, False, "Abgebrochen")
+                self.file_result.emit(self.output_path or "", False, "Abgebrochen")
                 return
 
             plan = self._build_merge_plan(infos, self.output_path, self.mode)
-            self.file_progress.emit(self.output_path, 35, plan)
+            self.file_progress.emit(self.output_path or "", 35, plan)
             self.progress.emit(35)
 
             if self.mode == "check_only":
                 reason_text = "; ".join(plan["reasons"]) or "Lossless Merge möglich."
                 self.progress.emit(100)
                 self.file_result.emit(
-                    self.output_path,
+                    self.output_path or "",
                     bool(plan["lossless_possible"]),
                     reason_text,
                 )
@@ -118,7 +122,7 @@ class MergeThread(MergeAnalysisMixin, MergePlanMixin, MergeExecutorMixin, BaseWo
             return f"Merge-Modus '{self.mode}' wird nicht unterstützt."
         if len(self.files) < 2:
             return "Für Merge werden mindestens zwei Eingabedateien benötigt."
-        if not self.output_path:
+        if self.mode != "check_only" and not self.output_path:
             return "Keine Zieldatei gesetzt."
         return ""
 

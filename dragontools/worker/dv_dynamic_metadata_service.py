@@ -10,12 +10,19 @@ from .hdr10plus_generator_client import hdr10plus_analysis_options
 from .dv_command_runner import DVCommandRunner
 from .dv_pipeline_context import DVPipelineState
 from .frame_count_evidence import FrameCountEvidence
+from .worker_events import HDR_MUX
 from .dv_pipeline_timeouts import (
     timeout_dovi_editor as _TIMEOUT_DOVI_EDITOR,
     timeout_hevc_extract as _TIMEOUT_HEVC_EXTRACT,
     timeout_rpu_extract as _TIMEOUT_RPU_EXTRACT,
     timeout_rpu_inject as _TIMEOUT_RPU_INJECT,
 )
+
+
+def _report_mux(runner, path):
+    report = getattr(runner, "report_file_phase", None)
+    if callable(report):
+        report(path, HDR_MUX)
 
 
 class DVDynamicMetadataService:
@@ -156,6 +163,8 @@ class DVDynamicMetadataService:
             return False
 
         self._log("ℹ️  [DV][STEP 6/7] Dynamische Metadaten (DV/HDR10+)", "info")
+        if not requires_hdr10plus:
+            _report_mux(runner, getattr(req, "input_path", None))
         run_rpu_inject = runner.adapter(
             timeout=_TIMEOUT_RPU_INJECT(),
             label="STEP 6/7 RPU-Injektion",
@@ -190,13 +199,23 @@ class DVDynamicMetadataService:
         generate: bool,
     ) -> Path | None:
         files = state.files
+        path = getattr(getattr(state, "request", None), "input_path", None)
+        report = getattr(runner, "report_file_phase", None)
         if generate:
             self._vlog("[DV+HDR10+][DETAIL] Finalen DV-Encode mit externem HDR10+-Generator analysieren")
             if self._generator_client is None:
                 self._log("❌ [DV+HDR10+] Generator-Service ist nicht verfügbar.", "error")
                 return None
             self._log("🧠 [DV+HDR10+] Phase: HDR10+-Analyse", "info")
-            generated = self._generator_client.analyze(files.enc_hevc, files.hdr10plus_json, **self._analysis_options)
+            encoded = getattr(state, "encoded_frame_evidence", None)
+            progress = {}
+            if path and callable(report):
+                progress["progress_path"] = path
+                if encoded is not None and encoded.is_reliable_for(files.enc_hevc):
+                    progress["expected_frames"] = encoded.count
+            generated = self._generator_client.analyze(
+                files.enc_hevc, files.hdr10plus_json, **self._analysis_options, **progress,
+            )
             if not generated.success:
                 reason = generated.message or generated.error or f"Exitcode {generated.returncode}"
                 self._temp_state.record_failure(reason=reason, stage="STEP 6/7 HDR10+ Generator")
@@ -230,6 +249,8 @@ class DVDynamicMetadataService:
                 )
 
         self._log("🧬 [DV+HDR10+] Phase: HDR10+-Injection", "info")
+        if callable(report):
+            report(path, HDR_MUX)
         self._vlog("[DV+HDR10+][DETAIL] HDR10+-Metadaten injizieren")
         run_hdr_inject = runner.adapter(
             timeout=_TIMEOUT_RPU_INJECT(), label="DV+HDR10+ Metadata-Injection"

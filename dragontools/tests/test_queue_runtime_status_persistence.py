@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 pytest.importorskip("PyQt6")
-from PyQt6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
+from PyQt6.QtWidgets import QComboBox, QLabel, QProgressBar, QPushButton, QWidget
 
 from dragontools.core.result_status import POSTPROCESS_PENDING_STATUS
 from dragontools.core.source_analysis_cache import source_analysis_key
@@ -148,6 +148,7 @@ def test_remove_and_readd_starts_with_fresh_badges(queue, qtbot):
 
 
 def test_delayed_progress_cannot_replace_finished_or_moved_caption(queue, qtbot):
+    from dragontools.worker.worker_events import FilePhaseProgress, HDR_GENERATION
     owner, source, results = queue
     results.on_file_result(str(source), str(source), "✅")
     presenter = ConversionProgressPresenter(
@@ -157,8 +158,57 @@ def test_delayed_progress_cannot_replace_finished_or_moved_caption(queue, qtbot)
     set_file_list_item_text(owner.file_list, str(source), f"📦 Verschoben  {source.name}")
     presenter.on_file_progress(str(source), 90, 30)
     presenter.on_encode_stage_complete(str(source), str(source))
+    presenter.on_worker_phase(FilePhaseProgress(str(source), HDR_GENERATION, 90))
     _refresh_preview(owner, qtbot)
     assert owner.file_list.item(0).text() == f"📦 Verschoben  {source.name}"
+
+
+def test_hdr_analysis_reuses_file_bar_without_regressing_batch_progress(queue):
+    from dragontools.worker.worker_events import FilePhaseProgress, HDR_GENERATION, HDR_MUX
+
+    owner, source, _results = queue
+    path = str(source)
+    presenter = ConversionProgressPresenter(
+        state=owner._state, ui=owner._ui, log=Mock(), refresh_queue=owner._refresh_queue_window,
+        set_file_list_item_text=lambda path, text: set_file_list_item_text(owner.file_list, path, text),
+    )
+    presenter.reset(1)
+    presenter.on_file_progress(path, 98, 1)
+    assert owner._ui.file_bar.text() == "Encode · 98%"
+    presenter.on_worker_phase(FilePhaseProgress(path, HDR_GENERATION, 50, 40, 1000, 2000))
+    assert owner._ui.file_bar.text() == "HDR+ Generierung · 50% · 1.000/2.000 Bilder"
+    assert owner._ui.progress_bar.value() == 98
+    presenter.on_file_progress(path, 100, None)
+    assert owner._ui.file_bar.value() == 50
+    presenter.on_worker_phase(FilePhaseProgress(path, HDR_MUX))
+    assert owner._ui.file_bar.text() == "HDR/DV Mux"
+    presenter.on_file_result_cleanup(path, path, "✅")
+    assert owner._ui.file_bar.text() == "Datei abgeschlossen"
+    assert not owner._state.active_file_phases
+
+
+def test_parallel_encode_and_hdr_analysis_keep_individual_progress(queue, tmp_path):
+    from dragontools.worker.worker_events import FilePhaseProgress, HDR_GENERATION
+
+    owner, source, _results = queue
+    hdr_path, encode_path = str(source), str(tmp_path / "next.mkv")
+    owner.file_list.add_path(encode_path)
+    owner._ui.file_focus_combo = combo = QComboBox(owner)
+    owner.show()
+    presenter = ConversionProgressPresenter(
+        state=owner._state, ui=owner._ui, log=Mock(), refresh_queue=owner._refresh_queue_window,
+        set_file_list_item_text=lambda path, text: set_file_list_item_text(owner.file_list, path, text),
+    )
+    presenter.connect_focus_selector()
+    presenter.reset(2)
+    presenter.on_worker_phase(FilePhaseProgress(hdr_path, HDR_GENERATION, 50))
+    presenter.on_encode_stage_complete(hdr_path, hdr_path)
+    presenter.on_file_progress(encode_path, 20, None)
+    assert owner._ui.file_bar.text() == "Datei für Phasenfortschritt auswählen"
+    combo.setCurrentIndex(combo.findData(hdr_path))
+    assert owner._ui.file_bar.text() == "HDR+ Generierung · 50%"
+    combo.setCurrentIndex(combo.findData(encode_path))
+    assert owner._ui.file_bar.text() == "Encode · 20%"
 
 
 def test_queued_options_keep_updating_without_runtime_status(queue, qtbot):

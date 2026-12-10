@@ -9,6 +9,8 @@ from PyQt6.QtWidgets import (
 )
 from ..core.settings_conversion import SET_KEY_AUTOCROP_ENABLED, SET_KEY_IMAX_DETECT
 from ..core.settings_access import settings_bool, settings_value, ui_section_expanded_key
+from ..core.device_playback import CONVERSION_PLAYBACK_PRESETS, SET_KEY_CONVERSION_PLAYBACK
+from ..core.encoder_profile_override import MODE_TO_SCALE_LABEL
 from .convert_widget_custom_widgets import BannerLabel, DragonProgressBar, _find_banner_single
 from .convert_widget_file_queue import FileListWidget
 from .info_button import InfoButton
@@ -81,9 +83,26 @@ class ConvertWidgetLayoutOptionsMixin:
         )
         el.addWidget(QLabel("📐 Skalierung:"), 0, 3)
         self.w.scale_combo = QComboBox()
-        self.w.scale_combo.addItems(["original", "4K (2160p)", "1080p", "720p", "480p"])
+        self.w.scale_combo.addItems(list(MODE_TO_SCALE_LABEL.values()))
         el.addWidget(self.w.scale_combo, 0, 4)
         el.addWidget(InfoButton("Zielaufl\u00f6sung. 'original' = Aufl\u00f6sung bleibt unver\u00e4ndert."), 0, 5)
+        if self.default_codec == "h265":
+            playback = QComboBox()
+            for key, label in CONVERSION_PLAYBACK_PRESETS.items():
+                playback.addItem(label, key)
+            saved = settings_value(self.settings, SET_KEY_CONVERSION_PLAYBACK, "")
+            playback.setCurrentIndex(max(0, playback.findData(saved)))
+            playback.setToolTip("Vorgabe für neue Encodes. Dateivorgaben haben Vorrang. Für vorhandene MKVs die gewünschte HDR-Aktion im Reiter Bildmetadaten wählen.")
+            playback.currentIndexChanged.connect(
+                lambda: self.settings.setValue(SET_KEY_CONVERSION_PLAYBACK, playback.currentData())
+            )
+            playback.currentIndexChanged.connect(
+                lambda: self.w._pipeline_preview.refresh() if hasattr(self.w, "_pipeline_preview") else None
+            )
+            self.enc_settings.playback_target = playback
+            self.w.playback_target = playback
+            el.addWidget(QLabel("Wiedergabeprofil"), 1, 0)
+            el.addWidget(playback, 1, 1, 1, 4)
 
         # Dummy-Felder damit bestehender Code nicht bricht (werden nicht angezeigt)
         self.w.crf_spin = QSpinBox()

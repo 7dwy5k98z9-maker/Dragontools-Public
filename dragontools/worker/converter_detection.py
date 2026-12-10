@@ -119,8 +119,17 @@ def _crop_envelope_from_output(raw: str, *, source_w: int, source_h: int) -> Cro
 class ConverterDetectionHelper:
     """Bündelt die Erkennungs-Funktionen (Crop, IMAX)."""
 
-    def __init__(self, worker):
+    def __init__(self, worker, *, probe_runner=None, on_crop_sample=None):
         self.worker = worker
+        self._probe_runner = probe_runner or self._default_probe_runner
+        self._on_crop_sample = on_crop_sample
+
+    @staticmethod
+    def _default_probe_runner(cmd, timeout):
+        return subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", **_no_window_kwargs(), timeout=timeout,
+        )
 
     # ------------------------------------------------------------------
     def detect_crop(
@@ -142,6 +151,7 @@ class ConverterDetectionHelper:
         """
         worker = self.worker
         if not w or not h:
+            worker.log("Auto-Crop übersprungen: Auflösung der Quelle ist unbekannt.", "warn")
             return None
         mode = _sanitize_autocrop_mode(mode)
         start_s = _sanitize_autocrop_start(start_s)
@@ -174,11 +184,7 @@ class ConverterDetectionHelper:
                     "-t", str(probe_duration_s), "-vf", "cropdetect=limit=0.08:round=2:reset=1",
                     "-an", "-sn", "-f", "null", "-",
                 ]
-                r = subprocess.run(
-                    cmd, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", **_no_window_kwargs(),
-                    timeout=max(20, probe_duration_s + 45),
-                )
+                r = self._probe_runner(cmd, max(20, probe_duration_s + 45))
                 if getattr(r, "returncode", 0) != 0:
                     worker.log(
                         f"⚠️ Auto-Crop-Probe bei Offset {offset}s fehlgeschlagen "
@@ -190,12 +196,14 @@ class ConverterDetectionHelper:
                         return None
                     continue
                 part = (r.stderr or "") + (r.stdout or "")
-                if mode == "statistical":
-                    rectangle = _crop_envelope_from_output(part, source_w=w, source_h=h)
-                    if rectangle is None:
-                        worker.log(f"Statistische Auto-Crop-Probe bei {offset:.1f} s ohne verwertbare Bildfläche; kein Beschnitt.", "warn")
-                        return None
+                rectangle = _crop_envelope_from_output(part, source_w=w, source_h=h)
+                if self._on_crop_sample is not None:
+                    self._on_crop_sample(offset, rectangle)
+                if rectangle is not None:
                     worker._logger.info(f"Auto-Crop-Messpunkt bei {offset:.1f} s: {rectangle.as_filter()}")
+                elif mode == "statistical":
+                    worker.log(f"Statistische Auto-Crop-Probe bei {offset:.1f} s ohne verwertbare Bildfläche; kein Beschnitt.", "warn")
+                    return None
                 raw_parts.append(part)
         except Exception as e:
             worker.log(
@@ -207,6 +215,7 @@ class ConverterDetectionHelper:
         raw = "\n".join(raw_parts)
         raw_crop = _crop_envelope_from_output(raw, source_w=w, source_h=h)
         if raw_crop is None:
+            worker.log("Auto-Crop ohne verwertbare Messergebnisse.", "warn")
             return None
         try:
             normalized_crop = normalize_crop_rect(
@@ -230,8 +239,10 @@ class ConverterDetectionHelper:
             normalized_crop.y,
         )
         if cw < w * 0.5 or ch < h * 0.5:
+            worker.log("Auto-Crop verworfen: Die gemessene Bildfläche ist zu klein.", "warn")
             return None
         if (w - cw) < 4 and (h - ch) < 4:
+            worker._logger.info("Auto-Crop: Die Messpunkte zeigen keinen durchgängigen Beschnitt ab 4 Pixeln.")
             return None
         if cx + cw > w or cy + ch > h:
             return None
@@ -273,11 +284,7 @@ class ConverterDetectionHelper:
                     "-t", str(probe_duration_s), "-vf", "cropdetect=limit=0.08:round=2:reset=1",
                     "-an", "-sn", "-f", "null", "-",
                 ]
-                r = subprocess.run(
-                    cmd, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", **_no_window_kwargs(),
-                    timeout=max(20, probe_duration_s + 20),
-                )
+                r = self._probe_runner(cmd, max(20, probe_duration_s + 20))
                 if getattr(r, "returncode", 0) != 0:
                     worker.log(
                         f"⚠️ IMAX-Auto-Probe bei Offset {offset}s fehlgeschlagen "

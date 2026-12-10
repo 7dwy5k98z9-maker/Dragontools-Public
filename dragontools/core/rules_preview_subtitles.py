@@ -45,8 +45,11 @@ def build_subtitle_preview(
     subtitle_rules: dict[str, Any] | None,
     pipeline: str,
     container: str,
+    *,
+    audio_plan=None,
 ) -> dict[str, Any]:
     from dataclasses import replace
+    from functools import partial
     from ..rules.subtitle_output_plan import select_sidecar_streams
     from ..rules.subtitle_storage import mkv_internal_subtitle_streams, pgs_original_storage, pgs_to_srt_enabled
     from .models import normalize_override_dict
@@ -57,7 +60,8 @@ def build_subtitle_preview(
         mi.subtitle_streams, audio_streams=mi.audio_streams,
         media_duration_s=getattr(mi, "duration_s", None), file_override=ov,
         subtitle_rules=subtitle_rules or {}, preserve_burn_candidate=strip_only,
-        normalize_override=normalize_override_dict, compute_plan=compute_subtitle_plan,
+        normalize_override=normalize_override_dict,
+        compute_plan=partial(compute_subtitle_plan, audio_plan=audio_plan, container=target_container),
         build_storage_plan=build_mp4_subtitle_storage_plan,
         sidecars_enabled=mp4_sidecars_enabled,
         additional_sidecars_enabled=additional_sidecars_enabled,

@@ -53,8 +53,9 @@ class ConverterStreamArgsHelper:
     def audio_input_args(self, mi, ov, container):
         return build_audio_input_args(mi, ov, container)
 
-    def sub_args(self, input_path, mi, ov, container="mkv"):
-        return build_subtitle_args(self.worker, input_path, mi, ov, container=container, subtitle_rules=_subtitle_rules(self.worker))
+    def sub_args(self, input_path, mi, ov, container="mkv", *, audio_plan=None):
+        return build_subtitle_args(self.worker, input_path, mi, ov, container=container,
+                                   subtitle_rules=_subtitle_rules(self.worker), audio_plan=audio_plan)
 
     def base_vf_args(self, pre_filters: list[str], post_filters: list[str] | None = None) -> list:
         return _base_vf_args(pre_filters, post_filters)

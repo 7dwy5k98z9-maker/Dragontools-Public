@@ -50,6 +50,7 @@ class PipelineExecutionRequest:
     preserve_hdrplus: bool = False
     generate_hdr10plus: bool = False
     generate_hdr10plus_postprocess: bool = False
+    audio_plan: tuple | None = None
 
     def __post_init__(self) -> None:
         # Frozen attributes alone do not isolate nested profile/track mappings.
@@ -86,6 +87,7 @@ class PipelineExecutionRequest:
             generate_hdr10plus_postprocess=bool(
                 getattr(ctx, "generate_hdr10plus_postprocess", False)
             ),
+            audio_plan=tuple(ctx.audio_plan) if getattr(ctx, "audio_plan", None) is not None else None,
         )
 
 

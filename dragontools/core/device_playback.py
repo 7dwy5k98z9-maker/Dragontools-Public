@@ -43,7 +43,26 @@ PLAYBACK_PROFILES = (
     PlaybackProfile("mkv_av1", "MKV · AV1 · 4K HDR10", frozenset({"mkv"}), frozenset({"av1"}),
                     3840, 2160, 10, frozenset({"sdr", "hdr10"}), frozenset({"aac", "ac3", "eac3", "opus"}),
                     6, frozenset({"subrip"})),
+    PlaybackProfile("lg_b5_dv", "LG B5 · Dolby Vision / HDR10", frozenset({"mkv", "mp4"}), frozenset({"hevc"}),
+                    3840, 2160, 10, frozenset({"sdr", "hdr10", "hlg", "dolby_vision"}),
+                    frozenset({"aac", "ac3", "eac3"}), 8, frozenset({"subrip", "mov_text"}), max_fps=120),
 )
+
+SET_KEY_CONVERSION_PLAYBACK = "conversion/h265_playback_target"
+CONVERSION_PLAYBACK_PRESETS = {
+    "": "Eigene Einstellungen",
+    "lg_b5_dv": "LG B5 · Dolby Vision / HDR10",
+    "dv_hdr10plus_b": "Dolby Vision + HDR10+ Profil B",
+}
+
+
+def apply_conversion_playback(options, key):
+    if key not in {"lg_b5_dv", "dv_hdr10plus_b"}:
+        return options
+    generate_b = key == "dv_hdr10plus_b"
+    return {**options, "preserve_dv": True, "preserve_hdrplus": False,
+            "hdr10plus_generator_enabled": generate_b,
+            "hdr10plus_profile": "B" if generate_b else options.get("hdr10plus_profile", "A")}
 
 PLAYBACK_ACTIONS = {
     "direct": "Entspricht dem Profil",

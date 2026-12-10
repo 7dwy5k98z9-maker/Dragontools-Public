@@ -121,6 +121,15 @@ class HDR10PlusBitstreamService:
         self._log(f"HDR10+: Metadaten erfolgreich injiziert -> {output_hevc.name}", "info")
         return True
 
+    def remove_metadata(self, run_cmd, *, input_hevc: Path, output_hevc: Path) -> bool:
+        if metadata_output_conflicts_with_sources(output_hevc, input_hevc):
+            return False
+        output_hevc.unlink(missing_ok=True)
+        rc = run_cmd([
+            self._hdr10plus_tool_path, "remove", "-i", input_hevc, "-o", output_hevc,
+        ], allow_error=True)
+        return rc == 0 and self._valid_stream(output_hevc)
+
     def verify_metadata(
         self,
         run_cmd,

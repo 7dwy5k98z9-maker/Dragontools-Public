@@ -17,7 +17,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from ..core.disk_space import check_hdr_workspace, hdr_remux_workspace_bytes
 from ..core.media_metadata import normalize_video_codec
+from ..core.video_rate_control import VideoRateControl
 from .dv_subtitle_mux_service import DVSubtitleMuxService, dv_subtitle_storage
 from .hdrplus_encode_service import HDRPlusEncodeService
 from .hdrplus_runtime_models import HDRPlusExecutionContext, HDRPlusPipelineOutcome
@@ -199,6 +201,9 @@ class HDRPlusPipelineCoordinator:
                 self._log("❌ HDR10+-Postprozess: vorhandener Medienoutput fehlt oder ist unplausibel klein.", "error")
                 return HDRPlusPipelineOutcome(False)
 
+            output_bytes = output.stat().st_size
+            self._check_generation_disk(output.parent, output_bytes + hdr_remux_workspace_bytes(output_bytes),
+                                        minimum=output_bytes)
             workspace = HDRPlusWorkspace(output.parent, "dragontools_hdr10plus_post_")
             paths = HDRPlusPipelinePaths.create(workspace.root, workspace)
             candidate = paths.root / f"candidate.{context.container}"
@@ -208,7 +213,7 @@ class HDRPlusPipelineCoordinator:
                 return self._archive_failure(
                     context, paths, "post_extract", extra_paths=(candidate,), force_preserve_output=True, include_output=False
                 )
-            if not self._step_generate_metadata(paths, hooks):
+            if not self._step_generate_metadata(paths, hooks, output_bytes=output_bytes):
                 return self._archive_failure(
                     context, paths, "post_generator", extra_paths=(candidate,), force_preserve_output=True, include_output=False
                 )
@@ -297,6 +302,11 @@ class HDRPlusPipelineCoordinator:
         if context.generate_hdr10plus:
             # Generated metadata is measured from the freshly encoded HEVC stream,
             # therefore no source-bitstream metadata extraction is required.
+            source = Path(context.input_path)
+            if source.is_file():
+                target_mib = VideoRateControl.from_options(context.encoder.encoder_options).size_mib
+                estimated = target_mib * 1024**2 if target_mib else source.stat().st_size
+                self._check_generation_disk(Path(context.output_path).parent, estimated + hdr_remux_workspace_bytes(estimated))
             return True
 
         if temporal_mapping_for_filters(context.vf_args) != 'preserved':
@@ -426,12 +436,25 @@ class HDRPlusPipelineCoordinator:
         self,
         paths: HDRPlusPipelinePaths,
         hooks: HDRPlusPipelineHooks,
+        *, output_bytes: int | None = None,
     ) -> bool:
+        if paths.encoded_hevc.is_file():
+            video_bytes = paths.encoded_hevc.stat().st_size
+            if output_bytes is None:
+                donor_bytes = paths.stream_donor.stat().st_size if paths.stream_donor.is_file() else 0
+                output_bytes = video_bytes + donor_bytes
+            self._check_generation_disk(paths.root, hdr_remux_workspace_bytes(output_bytes, video_bytes),
+                                        minimum=video_bytes + output_bytes)
         self._log(
             "HDR10+: Schritt 2/5 -> finalen HEVC-Videostream analysieren und hdr10plus.json erzeugen",
             "info",
         )
         return hooks.generate_metadata(str(paths.encoded_hevc), str(paths.metadata_json))
+
+    def _check_generation_disk(self, directory, required, *, minimum=0):
+        warning = check_hdr_workspace(directory, required, minimum=minimum)
+        if warning:
+            self._log(warning, "warn")
 
     def _step_inject(self, paths: HDRPlusPipelinePaths, hooks: HDRPlusPipelineHooks) -> bool:
         self._log("HDR10+: Schritt 3/5 -> HDR10+-Metadaten injizieren", "info")

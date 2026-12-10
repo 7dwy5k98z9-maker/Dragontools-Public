@@ -64,7 +64,7 @@ def test_queue_action_collaborators_are_bounded_and_single_owner():
             assert method.name not in owners, f"{method.name} duplicated in {filename} and {owners[method.name]}"
             owners[method.name] = filename
 
-    assert len(owners) == 59
+    assert len(owners) == 60
 
 
 def test_queue_action_mixins_keep_unique_aggregation_surface():
@@ -122,6 +122,7 @@ def test_queue_action_mixins_keep_unique_aggregation_surface():
         "_postprocess_badge_parts",
         "_source_visual_settings_for_manual_check",
         "_show_source_visual_check",
+        "_show_autocrop_preview",
         "_source_visual_result_ready",
         "_source_visual_failed",
         "_source_visual_finished",

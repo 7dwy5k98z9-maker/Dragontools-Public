@@ -61,7 +61,10 @@ def test_report_measures_only_reached_phases_and_keeps_job_outcome(tmp_path, fai
         assert "[Fehler]" in report
         assert "Ausgabeprüfung" not in report and "Dateiübernahme" not in report
         assert "Datei-SHA-Lesungen 0 (0 Byte)" in report
+        assert record["content_by_phase"] == {}
     else:
         assert "[Erfolgreich]" in report
         assert "Datei-SHA-Lesungen 1 (4 Byte)" in report
+        assert "Dateiübernahme 1× / 4 Byte" in report
+        assert record["content_by_phase"] == {"Dateiübernahme": {"reads": 1, "bytes": 4}}
         assert "Paket-SHA-Scans 1" in report and "Laufzeitreparatur remux" in report

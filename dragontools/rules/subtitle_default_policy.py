@@ -12,7 +12,7 @@ from .subtitle_rule_config import migrate_subtitle_rules
 
 def apply_subtitle_default_policy(
     plan, *, audio_streams, file_override, subtitle_rules,
-    audio_rules=None, apply_audio_language_rules=True,
+    audio_rules=None, apply_audio_language_rules=True, audio_decisions=None, container="mkv",
 ):
     """Set one selected output default without changing source/forced flags."""
     selected = list(plan.keep_streams) + list(plan.external_streams)
@@ -27,7 +27,7 @@ def apply_subtitle_default_policy(
         return plan
     priority = default['language_priority']
     if mode != 'always':
-        if not audio_streams:
+        if not audio_streams and audio_decisions is None:
             return plan
         rules = migrate_audio_rules(audio_rules if audio_rules is not None else audio_plan.load_audio_rules())
         audio_priority = normalize_language_priority(rules.get('language_priority'))
@@ -39,7 +39,10 @@ def apply_subtitle_default_policy(
             if not priority or not audio_priority or priority[0] != audio_priority[0]:
                 return plan
             reference = priority[0]
-        language = _playback_language(audio_streams, file_override, rules, apply_audio_language_rules)
+        language = _playback_language(
+            audio_streams, file_override, rules, apply_audio_language_rules,
+            decisions=audio_decisions, container=container,
+        )
         if language is None or not reference or language == reference:
             return plan
         if mode == 'legacy' and language in {'', 'und', 'mul', 'zxx'}:
@@ -68,11 +71,12 @@ def apply_subtitle_default_policy(
     )
 
 
-def _playback_language(audio_streams, file_override, rules, apply_language_rules):
-    decisions = audio_plan.compute_audio_track_plan(
-        list(audio_streams), file_override, 'mkv', rules=rules,
-        apply_language_rules=apply_language_rules,
-    )
+def _playback_language(audio_streams, file_override, rules, apply_language_rules, *, decisions=None, container="mkv"):
+    if decisions is None:
+        decisions = audio_plan.compute_audio_track_plan(
+            list(audio_streams or ()), file_override, container, rules=rules,
+            apply_language_rules=apply_language_rules,
+        )
     playback = [d for d in decisions if not d.is_extra_stereo]
     if not playback:
         return None

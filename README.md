@@ -1,4 +1,8 @@
-# DragonTools V10.0.2
+# DragonTools V10.0.4
+
+Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner.
+
+Version 10.0.3 ergänzt die verlustfreie HDR10+-Bearbeitung, Wiedergabeprofile für HEVC und die Jellyfin-Wiedergabeprüfung. HDR10+ lässt sich nachträglich entfernen, aus vorhandenen Szenendaten auf Profil B umstellen oder neu analysieren. Der DV-Generator ist direkt neben dem HDR+-Generator schaltbar.
 
 Version 10.0.2 vom 06.12.2026 korrigiert den HDR-Metadaten-Remux: Videospurkennzeichen und das exakte Pixelseitenverhältnis bleiben erhalten. Auto-Crop berücksichtigt alle in der Analyse erkannten Bildbereiche und verhindert so den übermäßigen Beschnitt durch dunkle Vorspänne. Die neue statistische Mehrpunktanalyse verteilt eine einstellbare Zahl von Messfenstern über einen gewählten Bereich und berücksichtigt automatische oder eigene Abstände zu Intro und Abspann. Nur verschieben übernimmt namensgleiche Begleitdateien einschließlich Kapitel-XML, JSON, Bildern und Trickplay.
 

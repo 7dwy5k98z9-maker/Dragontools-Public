@@ -129,7 +129,9 @@ def build_rules_preview(
         mi, pipeline_ctx, effective_options, container,
         strip_only=strip_only, sdr_hdr_applied=sdr_hdr_preview["sdr_hdr_applied"],
     )
-    audio_plan = compute_audio_track_plan(mi.audio_streams, ov, container, explain_selection=True)
+    audio_exclusions = {}
+    audio_plan = compute_audio_track_plan(mi.audio_streams, ov, container, explain_selection=True,
+                                          excluded_reasons=audio_exclusions)
     rate_plan, rate_error = {}, ""
     if not strip_only:
         try:
@@ -182,8 +184,9 @@ def build_rules_preview(
         "video_rate_details": video_rate_description(rate_plan),
         "video_rate_plan": rate_plan,
         "video_rate_error": rate_error,
-        "audio": _build_audio_preview(mi, ov, container, audio_plan=audio_plan),
-        "subtitles": _build_subtitle_preview(mi, processing_override, subtitle_rules, pipeline, container),
+        "audio": _build_audio_preview(mi, ov, container, audio_plan=audio_plan, excluded_reasons=audio_exclusions),
+        "subtitles": _build_subtitle_preview(mi, processing_override, subtitle_rules, pipeline, container,
+                                            audio_plan=audio_plan),
         "encoder": encoder_settings,
         "target_video": target_video,
         "overrides": ov,

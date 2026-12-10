@@ -45,11 +45,6 @@ class RenamerResolveJobQueue:
             self._active_paused = False
             return job
 
-    @property
-    def active_priority(self) -> bool:
-        with self._condition:
-            return self._active_priority
-
     def should_pause(self) -> bool:
         with self._condition:
             if not self._active_priority and self._priority_jobs:

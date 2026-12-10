@@ -84,6 +84,7 @@ class ConversionSessionState:
         """Aktuelle Datei-Fortschritte im Parallelbetrieb  (input_path -> Prozent)."""
 
         self.active_file_eta: dict[str, object] = {}
+        self.active_file_phases = {}
         """Aktuelle ETA-Werte im Parallelbetrieb  (input_path -> Sekunden/None)."""
 
         self.progress_focus_path: str | None = None
@@ -184,7 +185,7 @@ class ConversionSessionState:
                 self.artifacts_by_input.pop(input_path, None)
         for values in (self.completed_inputs, self.pending_remove_paths, self.pending_postprocess_inputs):
             values.difference_update(p for p in list(values) if path_compare_key(p) == key)
-        for mapping in (self.run_results, self.active_file_progress, self.active_file_eta):
+        for mapping in (self.run_results, self.active_file_progress, self.active_file_eta, self.active_file_phases):
             for p in list(mapping):
                 if path_compare_key(p) == key:
                     if mapping is self.run_results and mapping[p].get("output_path"):
@@ -203,6 +204,7 @@ class ConversionSessionState:
         self.preflight_rows_by_path.pop(path, None)
         self.active_file_progress.pop(path, None)
         self.active_file_eta.pop(path, None)
+        self.active_file_phases.pop(path, None)
         if self.progress_focus_path == path:
             self.progress_focus_path = None
 
@@ -235,6 +237,7 @@ class ConversionSessionState:
         self.retired_move_threads.clear()
         self.active_file_progress.clear()
         self.active_file_eta.clear()
+        self.active_file_phases.clear()
         self.progress_focus_path = None
 
     def clear_all(self) -> None:
@@ -258,6 +261,7 @@ class ConversionSessionState:
         self.last_total_pct = 0
         self.active_file_progress.clear()
         self.active_file_eta.clear()
+        self.active_file_phases.clear()
         self.progress_focus_path = None
         self.current_log_path = None
         self.job_journal = None

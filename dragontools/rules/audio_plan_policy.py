@@ -92,17 +92,28 @@ def select_streams_for_plan(
     custom_tracks_declared: bool = False,
     output: Callable[[AudioStream], AudioOutput] | None = None,
     selection_notes: dict[int, str] | None = None,
+    excluded_reasons: dict[int, str] | None = None,
 ) -> list[AudioStream]:
     """Select streams while preserving the precedence of custom track mapping."""
     if audio_mode == "custom" and (custom_track_map or custom_tracks_declared):
         stream_map = {int(stream.index): stream for stream in audio_streams}
-        return [
+        selected = [
             stream_map[index]
             for index in custom_track_map
             if index in stream_map and custom_track_map[index].get("mode") != "drop"
         ]
+        if excluded_reasons is not None:
+            kept = {stream.index for stream in selected}
+            for index in stream_map.keys() - kept:
+                excluded_reasons[index] = (
+                    "Für diese Datei manuell abgewählt."
+                    if custom_track_map.get(index, {}).get("mode") == "drop" else
+                    "Im manuellen Spurplan für diese Datei nicht ausgewählt."
+                )
+        return selected
     if apply_language_rules:
-        return choose_audio_streams(audio_streams, rules, output=output, selection_notes=selection_notes)
+        return choose_audio_streams(audio_streams, rules, output=output, selection_notes=selection_notes,
+                                    excluded_reasons=excluded_reasons)
     return list(audio_streams)
 
 

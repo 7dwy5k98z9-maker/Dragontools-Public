@@ -214,13 +214,16 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
 
 
 def _provider_results(clients, query):
+    lookup = current_renamer_lookup()
+
     def call(client):
         try:
             return client, query(client), None
         except OnlineMetadataError as exc:
+            if lookup is not None:
+                lookup.unavailable_providers.add(_client_provider_label(client))
             return client, None, exc
 
-    lookup = current_renamer_lookup()
     if lookup is not None and len(clients) > 1:
         return lookup.query_providers(clients, call)
     return (call(client) for client in clients)

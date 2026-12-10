@@ -106,6 +106,12 @@ class JellyfinClient:
             operating_system=str(payload.get("OperatingSystem") or ""),
         )
 
+    def get_sessions(self) -> list[dict]:
+        payload = self._request_json("GET", "/Sessions")
+        if not isinstance(payload, list):
+            raise JellyfinApiError("Jellyfin lieferte eine ungültige Sitzungsliste.")
+        return [entry for entry in payload if isinstance(entry, dict)]
+
     def get_physical_paths(self) -> list[str]:
         """Return the media roots exactly as Jellyfin sees them.
 

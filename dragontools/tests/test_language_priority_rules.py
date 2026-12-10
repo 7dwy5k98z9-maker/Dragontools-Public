@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from dragontools.core.models import AudioStream, SubtitleStream
 
 
@@ -65,6 +69,43 @@ def test_audio_fallback_uebernimmt_alle_wenn_keine_prioritaet_passt():
     assert [stream.index for stream in chosen] == [1, 2]
 
 
+def test_audio_fallback_selects_japanese_surround_ahead_of_stereo():
+    from dragontools.rules.audio_plan import compute_audio_track_plan
+
+    stereo = _audio(2, "jpn", codec="flac", channels=2)
+    surround = _audio(1, "jpn", codec="dts", channels=6)
+    commentary = _audio(4, "jpn", title="Director Commentary", channels=8)
+    rules = {"language_priority": ["de", "en"], "fallback_if_no_priority_match": "keep_best"}
+
+    decision, = compute_audio_track_plan(
+        [stereo, commentary, surround], None, "mkv", rules, explain_selection=True,
+    )
+
+    assert decision.stream is surround
+    assert (decision.target_codec, decision.target_channels, decision.target_bitrate) == ("eac3", 6, 640_000)
+    assert "Keine bevorzugte Sprache gefunden" in decision.selection_note
+
+    english = _audio(3, "eng", channels=2)
+    preferred, = compute_audio_track_plan([surround, english], None, "mkv", rules)
+    assert preferred.stream is english
+
+
+@pytest.mark.parametrize("language_priority", [["de", "en"], ["ja"]])
+def test_audio_priority_uses_configured_channel_bitrate_floor(language_priority):
+    from dragontools.rules.audio_plan import compute_audio_track_plan
+
+    stereo = replace(_audio(2, "jpn", codec="aac", channels=2), bitrate=200_000)
+    surround = replace(_audio(1, "jpn", codec="eac3", channels=6), bitrate=224_000)
+    rules = {"language_priority": language_priority, "fallback_if_no_priority_match": "keep_best"}
+
+    best, = compute_audio_track_plan([surround, stereo], None, "mkv", rules)
+    assert best.stream is stereo
+
+    rules["channel_rules"] = {"surround_51": {"copy_min_bitrate_k": 200}}
+    best, = compute_audio_track_plan([surround, stereo], None, "mkv", rules)
+    assert best.stream is surround
+
+
 def test_audio_kommentarspur_wird_uebersprungen():
     from dragontools.rules.audio_rules import choose_audio_streams
 
@@ -97,6 +138,20 @@ def test_audio_max_sprachen_begrenzt_sprachgruppen():
     chosen = choose_audio_streams(streams, rules)
 
     assert [stream.index for stream in chosen] == [1, 2]
+
+
+def test_audio_rules_dialog_preserves_unlimited_values(qtbot, monkeypatch):
+    from dragontools.gui import rules_audio_tab
+
+    monkeypatch.setattr(rules_audio_tab, "_load", lambda _name: {
+        "language_priority": ["de", "en"], "max_languages": 0, "tracks_per_language": 0,
+    })
+    tab = rules_audio_tab._AudioTab()
+    qtbot.addWidget(tab)
+
+    assert tab.language_editor.max_languages.text() == "Alle"
+    assert tab.language_editor.tracks_per_language.text() == "Alle"
+    assert tab.get_data()["max_languages"] == tab.get_data()["tracks_per_language"] == 0
 
 
 def test_untertitel_burn_nutzt_feste_burn_sprache():

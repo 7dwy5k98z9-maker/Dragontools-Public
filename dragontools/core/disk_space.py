@@ -34,6 +34,28 @@ class DiskSpaceCheckResult:
         return any(issue.level == "warning" for issue in self.issues)
 
 
+def hdr_remux_workspace_bytes(container_bytes: int, video_bytes: int | None = None) -> int:
+    """Peak of the new container plus one working stream, including metadata."""
+    if video_bytes is None:
+        video_bytes = container_bytes
+    return container_bytes + video_bytes + max(16 * 1024**2, container_bytes // 50)
+
+
+def check_hdr_workspace(directory: Path, required: int, *, minimum: int = 0) -> str:
+    """Reject insufficient space for known data and return an estimate warning."""
+    probe = _existing_probe_path(directory)
+    try:
+        free = shutil.disk_usage(probe).free
+    except OSError:
+        return f"Freier Speicher für den HDR-Arbeitsbereich konnte nicht ermittelt werden ({probe})."
+    detail = f"{_format_bytes(free)} frei · {_format_bytes(required)} geschätzt benötigt · {probe}"
+    if free < minimum:
+        raise OSError(f"Zu wenig freier Speicher für den HDR-Arbeitsbereich ({detail}).")
+    if free < required:
+        return f"Freier Speicher für den HDR-Arbeitsbereich ist knapp ({detail})."
+    return ""
+
+
 def check_conversion_disk_space(
     files: list[str],
     *,

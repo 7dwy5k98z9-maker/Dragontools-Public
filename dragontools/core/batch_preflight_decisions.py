@@ -72,12 +72,12 @@ def _append_hdr_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
 def _append_audio_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
     audio = dict(preview.get("audio") or {})
     selected_audio = [dict(entry) for entry in audio.get("selected_streams") or []]
+    excluded_audio = list(audio.get("excluded_streams") or [])
     if not selected_audio:
         if int(audio.get("source_count") or 0) > 0:
             reasons.append("Audio: Keine Spur ausgewählt, weil die Audioregeln keinen Treffer liefern.")
         else:
             reasons.append("Audio: Keine Audiospur in der Quelle erkannt.")
-        return
 
     mode = _text(audio.get("override_mode"), "auto")
     prefix = "Datei-Override" if mode == "custom" else "Audioregel"
@@ -101,9 +101,15 @@ def _append_audio_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
             extra = " als zusätzlicher Stereo-Downmix" if entry.get("is_extra_stereo") else ""
             reasons.append(f"{prefix}: {source} wird zu {target} konvertiert{extra}.")
         reasons.extend(entry.get("reasons") or ())
+        if entry.get("default"):
+            reasons.append(f"Standard-Tonspur #{entry['index']} ({lang}).")
     remaining_audio = len(selected_audio) - 4
     if remaining_audio > 0:
         reasons.append(f"Audio: +{remaining_audio} weitere ausgewählte Spur(en).")
+    for entry in excluded_audio[:4]:
+        reasons.append(f"Tonspur #{entry['index']} ({entry['language']}) entfällt. {entry['reason']}")
+    if len(excluded_audio) > 4:
+        reasons.append(f"Weitere verworfene Tonspuren: {len(excluded_audio) - 4}.")
 
 
 def _append_subtitle_reasons(reasons: list[str], preview: dict[str, Any]) -> None:

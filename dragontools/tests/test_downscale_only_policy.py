@@ -48,6 +48,7 @@ def test_scale_filters_are_downscale_only():
     from dragontools.worker.encoder_args import _scale
 
     assert _scale("1080p") == r"scale=-2:min(1080\,ih)"
+    assert "min(1920" in _scale("1080p_fit")
     assert _scale("720p") == r"scale=-2:min(720\,ih)"
     assert _scale("480p") == r"scale=-2:min(480\,ih)"
     assert _scale("4k") == r"scale=-2:min(2160\,ih)"
@@ -74,6 +75,14 @@ def test_1080p_does_not_upscale_after_autocrop(monkeypatch):
         crop="crop=1920:900:0:90",
     )
     assert contract.expected_height == 900
+
+
+def test_full_hd_bounds_wide_cropped_video_in_preview_and_contract(monkeypatch):
+    from dragontools.core.rules_preview_video import build_target_video_preview
+    contract = _contract(monkeypatch, width=3840, height=2160, scale="1080p_fit", crop="crop=3840:2076:0:42")
+    preview = build_target_video_preview(_media(3840, 2076), {}, {"scale_mode": "1080p_fit"}, autocrop_enabled=False)
+    assert (contract.expected_width, contract.expected_height) == (1920, 1038)
+    assert (preview["width"], preview["height"]) == (1920, 1038)
 
 
 def test_1080p_does_not_upscale_small_source(monkeypatch):

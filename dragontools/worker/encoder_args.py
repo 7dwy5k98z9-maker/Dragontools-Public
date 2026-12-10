@@ -263,12 +263,16 @@ def _scale(scale_mode):
     Das Komma der FFmpeg-Expression muss innerhalb einer Filterkette escaped
     werden, weil es sonst als Trenner zum nächsten Filter interpretiert würde.
     """
+    mode = str(scale_mode or "").strip().lower()
+    if mode == "1080p_fit":
+        return (r"scale=w='max(2\,trunc(min(iw\,min(1920\,iw*1080/ih))/2)*2)'"
+                r":h='max(2\,trunc(min(ih\,min(1080\,ih*1920/iw))/2)*2)'")
     target_height = {
         "1080p": 1080,
         "720p": 720,
         "480p": 480,
         "4k": 2160,
-    }.get(str(scale_mode or "").strip().lower())
+    }.get(mode)
     if target_height is None:
         return None
     return fr"scale=-2:min({target_height}\,ih)"

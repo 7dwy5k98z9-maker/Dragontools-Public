@@ -16,6 +16,7 @@ def build_strip_subtitle_args(worker, mi, ov, container: str, *, exclude_mkv_str
         subtitle_rules=rules,
         container_copy_supported=True,
         media_duration_s=getattr(mi, "duration_s", None),
+        container=container,
     )
     for warning in getattr(plan, "burn_warnings", ()) or ():
         worker.log(f"⚠️ {warning}", "warn")
@@ -78,6 +79,7 @@ def selected_strip_mkv_mov_text_streams(worker, mi, ov, container: str):
         subtitle_rules=rules,
         container_copy_supported=True,
         media_duration_s=getattr(mi, "duration_s", None),
+        container=container,
     )
     streams = ([plan.burn_sub] if plan.burn_sub else []) + list(plan.keep_streams)
     result = []

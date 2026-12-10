@@ -6,7 +6,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .disk_space import hdr_remux_workspace_bytes
 from .move_conflicts import find_target_conflicts, format_conflict_names
+from .path_syntax import path_compare_key
 from .rules_preview_common import preview_uses_strip_only
 
 
@@ -19,8 +21,9 @@ def _planned_storage(preview, source_size):
     staged_ass = bool((preview.get("subtitles") or {}).get("styled_ass_internal"))
     size_mib = (preview.get("video_rate_plan") or {}).get("size_mib")
     if not isinstance(size_mib, int) or size_mib <= 0 or preview_uses_strip_only(preview):
+        workspace = hdr_remux_workspace_bytes(source_size) if preview.get("generate_dv81") else 0
         return {
-            "output_required_bytes": source_size + (source_size if staged_ass else 0),
+            "output_required_bytes": source_size + max(workspace, source_size if staged_ass else 0),
             "move_required_bytes": source_size,
         }
 
@@ -31,6 +34,8 @@ def _planned_storage(preview, source_size):
         # Source extraction and intermediate elementary streams may coexist
         # with the final container in these pipelines.
         workspace_allowance = source_size + 2 * estimated
+    if preview.get("generate_dv81"):
+        workspace_allowance = max(workspace_allowance, hdr_remux_workspace_bytes(estimated))
     return {
         "estimated_output_bytes": estimated,
         "output_required_bytes": estimated + sidecar_allowance + max(
@@ -54,28 +59,35 @@ def _codec_tag(codec: str) -> str:
     )
 
 
-def _unique_output_candidate(base_dir: Path, stem: str, tag: str, container: str) -> Path:
-    candidate = base_dir / f"{stem}_{tag}.{container}"
+def _unique_output_candidate(candidate: Path, reserved: set[str] | None = None) -> Path:
+    original = candidate
     counter = 1
-    while candidate.exists():
-        candidate = base_dir / f"{stem}_{tag}_{counter}.{container}"
+    while candidate.exists() or (reserved is not None and path_compare_key(str(candidate)) in reserved):
+        candidate = original.with_name(f"{original.stem}_{counter}{original.suffix}")
         counter += 1
+    if reserved is not None:
+        reserved.add(path_compare_key(str(candidate)))
     return candidate
 
 
-def _planned_output_paths(path: str, *, codec: str, container: str, overwrite_original: bool) -> dict[str, Any]:
+def _planned_output_paths(
+    path: str, *, codec: str, container: str, overwrite_original: bool, reserved: set[str] | None = None,
+) -> dict[str, Any]:
     src = Path(path)
     base_dir = src.parent
     if overwrite_original:
-        output_path = base_dir / "__temp_overwrite__" / f"{src.stem}.{container}"
+        requested = base_dir / "__temp_overwrite__" / f"{src.stem}.{container}"
+        output_path = _unique_output_candidate(requested, reserved)
         final_path = src.with_suffix(f".{container}")
     else:
-        output_path = _unique_output_candidate(base_dir, src.stem, _codec_tag(codec), container)
+        requested = base_dir / f"{src.stem}_{_codec_tag(codec)}.{container}"
+        output_path = _unique_output_candidate(requested, reserved)
         final_path = output_path
     return {
         "output_path": str(output_path),
         "final_output_path": str(final_path),
         "output_dir": str(output_path.parent),
+        "requested_output_path": str(requested),
     }
 
 
@@ -123,20 +135,34 @@ def _disk_free(directory: Path) -> int | None:
         return None
 
 
+class DirectoryChecks:
+    """Reuse write/free-space checks only within a single preflight run."""
+
+    def __init__(self) -> None:
+        self._results: dict[str, tuple[bool, str | None, int | None]] = {}
+
+    def check(self, directory: Path) -> tuple[bool, str | None, int | None]:
+        key = path_compare_key(str(directory))
+        if key not in self._results:
+            writable, error = _can_write_probe(directory)
+            self._results[key] = (writable, error, _disk_free(directory))
+        return self._results[key]
+
+
 def format_gb(value: int | None) -> str:
     if value is None:
         return "unbekannt"
     return f"{value / (1024 ** 3):.1f} GB"
 
 
-def _move_only_preflight(src, move):
+def _move_only_preflight(src, move, checks):
     try:
         if not src.is_file():
             return {}, ["Quelldatei zum Verschieben nicht vorhanden."], True
         size = src.stat().st_size
     except OSError as exc:
         return {}, [f"Quelldatei nicht erreichbar: {exc}"], True
-    move_info, warnings, error = _move_destination_preflight(dict(move or {}), src, required_bytes=size)
+    move_info, warnings, error = _move_destination_preflight(dict(move or {}), src, required_bytes=size, checks=checks)
     return {
         "final_output_path": str(src), "source_size": size,
         "output_required_bytes": 0, "move_required_bytes": size, **move_info,
@@ -149,29 +175,34 @@ def filesystem_preflight(
     *,
     codec: str,
     overwrite_original: bool,
+    checks: DirectoryChecks | None = None,
+    reserved: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[str], bool]:
     """Prueft geplante Ausgabe und Verschiebeziel ohne die Fachanalyse zu kennen."""
     info: dict[str, Any] = {}
     warnings: list[str] = []
     error = False
+    checks = checks if checks is not None else DirectoryChecks()
 
     src = Path(path)
     if preview.get("pipeline") == "move_only":
-        return _move_only_preflight(src, preview.get("move"))
+        return _move_only_preflight(src, preview.get("move"), checks)
+    source_is_file = src.is_file()
     container = _text(preview.get("target_container"), "mkv").lstrip(".").lower()
-    output_codec = (preview.get("target_codec") or codec) if preview_uses_strip_only(preview) else codec
+    output_codec = preview.get("target_codec") or codec
     paths = _planned_output_paths(
         path,
         codec=output_codec,
         container=container,
         overwrite_original=overwrite_original,
+        reserved=reserved if source_is_file else None,
     )
     info.update(paths)
 
     if not src.exists():
         warnings.append("Quelldatei existiert nicht mehr.")
         return info, warnings, True
-    if not src.is_file():
+    if not source_is_file:
         warnings.append("Quelle ist keine Datei.")
         return info, warnings, True
 
@@ -187,7 +218,7 @@ def filesystem_preflight(
         warnings.append(f"Ausgabeziel ist kein Ordner: {output_dir}")
         error = True
 
-    can_write, write_error = _can_write_probe(output_dir)
+    can_write, write_error, free = checks.check(output_dir)
     if not can_write:
         warnings.append(f"Ausgabeordner nicht beschreibbar: {write_error}")
         error = True
@@ -209,15 +240,15 @@ def filesystem_preflight(
             if final_resolved != input_resolved:
                 warnings.append(f"Zieldatei existiert bereits: {final_path.name}")
                 error = True
-        if output_path.exists():
-            warnings.append(f"Alte temporäre Ausgabedatei vorhanden: {output_path.name}")
+        requested = Path(paths["requested_output_path"])
+        if requested.exists():
+            warnings.append(f"Alte temporäre Ausgabedatei vorhanden: {requested.name}")
 
     for checked_path in (output_path, final_path):
         if len(str(checked_path)) >= LONG_PATH_WARNING_LENGTH:
             warnings.append(f"Langer Pfad kann externe Tools stoeren: {checked_path.name}")
             break
 
-    free = _disk_free(output_dir)
     info["free_bytes"] = free
     if free is not None:
         if free < VERY_LOW_FREE_BYTES:
@@ -233,13 +264,14 @@ def filesystem_preflight(
     move_info, move_warnings, move_error = _move_destination_preflight(
         dict(preview.get("move") or {}), final_path,
         required_bytes=info["move_required_bytes"] if info.get("estimated_output_bytes") else None,
+        checks=checks,
     )
     info.update(move_info)
     warnings.extend(move_warnings)
     return info, warnings, error or move_error
 
 
-def _move_destination_preflight(move: dict[str, Any], final_path: Path, *, required_bytes: int | None):
+def _move_destination_preflight(move: dict[str, Any], final_path: Path, *, required_bytes: int | None, checks: DirectoryChecks):
     info: dict[str, Any] = {}
     warnings: list[str] = []
     error = False
@@ -250,11 +282,10 @@ def _move_destination_preflight(move: dict[str, Any], final_path: Path, *, requi
         if move_dir.exists() and not move_dir.is_dir():
             warnings.append(f"Verschiebe-Ziel ist kein Ordner: {move_dir}")
             return info, warnings, True
-        can_write_move, move_error = _can_write_probe(move_dir)
+        can_write_move, move_error, move_free = checks.check(move_dir)
         if not can_write_move:
             warnings.append(f"Verschiebe-Ziel nicht beschreibbar: {move_error}")
             error = True
-        move_free = _disk_free(move_dir)
         info["move_free_bytes"] = move_free
         if move_free is not None and move_free < VERY_LOW_FREE_BYTES:
             warnings.append(f"Sehr wenig freier Speicher am Verschiebe-Ziel: {format_gb(move_free)}")

@@ -64,7 +64,7 @@ class MovieRenameResolveThread(QThread):
                 return
             lookup = RenamerLookup(
                 executor, self._provider_cooldowns, self._jobs.should_pause,
-                self._jobs.wait_for_pause, priority=self._jobs.active_priority,
+                self._jobs.wait_for_pause,
             )
             try:
                 with lookup.activate():
@@ -72,13 +72,21 @@ class MovieRenameResolveThread(QThread):
             except RenamerLookupInterrupted:
                 proposal = None
             if self._jobs.complete(job) and not self.isInterruptionRequested() and proposal is not None:
-                if lookup.limited and isinstance(proposal, (MovieRenameProposal, SeriesRenameProposal)):
-                    status = {"no_match": "search_timeout", "ok": "search_partial"}.get(
-                        proposal.status, proposal.status,
-                    )
+                if (lookup.limited or lookup.unavailable_providers) and isinstance(
+                    proposal, (MovieRenameProposal, SeriesRenameProposal),
+                ):
+                    warnings = list(proposal.warnings)
+                    if lookup.limited:
+                        warnings.append("Die Suche erreichte ihr Zeitbudget.")
+                    if lookup.unavailable_providers:
+                        providers = ", ".join(sorted(lookup.unavailable_providers))
+                        warnings.append(f"Suche bei {providers} nicht vollständig abgeschlossen.")
+                    status = {
+                        "no_match": "search_timeout" if lookup.limited else "search_partial",
+                        "ok": "search_partial",
+                    }.get(proposal.status, proposal.status)
                     proposal = replace(
-                        proposal, status=status,
-                        warnings=(*proposal.warnings, "Die Suche erreichte ihr Zeitbudget."),
+                        proposal, status=status, warnings=tuple(warnings),
                     )
                 request_id = int(job[-1]) if len(job) > 6 else 0
                 self.proposal_ready.emit(str(job[1]), request_id, proposal)

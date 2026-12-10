@@ -256,6 +256,8 @@ class WorkflowServices:
         self._verification.verify(ctx)
         if getattr(ctx, "generate_dv81", False):
             try:
+                if (save := getattr(ctx, "save_recovery", None)) is not None:
+                    save("dv81")
                 # Generate from the timeline after any regular duration repair.
                 self._generated_dv.apply(ctx)
             except (OSError, ValueError, RuntimeError):
@@ -263,6 +265,13 @@ class WorkflowServices:
                 ctx.pipeline_failure_stage = "Dolby Vision 8.1 erzeugen"
                 raise
             self._verification.verify(ctx, allow_duration_repair=False)
+
+    def verify_recovered_candidate(self, ctx: "WorkflowContext") -> None:
+        self._verification.verify(ctx, allow_duration_repair=False)
+
+    def recovery_settings(self):
+        from ..rules.audio_plan import load_audio_rules
+        return {"audio": load_audio_rules(), "subtitles": self._config.subtitle_rules}
 
     def replace(self, ctx: "WorkflowContext") -> None:
         self._output_commit.replace(ctx)

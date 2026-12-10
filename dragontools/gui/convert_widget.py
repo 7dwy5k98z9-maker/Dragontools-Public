@@ -275,6 +275,9 @@ class ConvertWidget(ConvertWidgetWatchMixin, ConvertWidgetQueueActionsMixin, QWi
         source_visual = getattr(self, "_source_visual_check_thread", None)
         if source_visual is not None and source_visual not in workers:
             workers.append(source_visual)
+        crop_preview = getattr(self, "_autocrop_preview", None)
+        if crop_preview is not None:
+            workers.append(crop_preview.worker)
         return tuple(workers)
 
     def closeEvent(self, event) -> None:

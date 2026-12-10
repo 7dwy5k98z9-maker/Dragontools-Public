@@ -12,6 +12,8 @@ from .online_metadata_types import OnlineMetadataError
 
 
 _active_lookup = ContextVar("renamer_lookup", default=None)
+PROPOSAL_BUDGET_S = 12.0
+PROVIDER_REQUEST_TIMEOUT_S = 5.0
 
 
 class RenamerLookupInterrupted(RuntimeError):
@@ -28,14 +30,14 @@ class RenamerLookup:
     cooldowns: dict[str, float]
     should_pause: Callable[[], bool]
     wait_for_pause: Callable[[float], bool]
-    priority: bool = False
     limited: bool = field(init=False, default=False)
+    unavailable_providers: set[str] = field(init=False, default_factory=set)
     _responses: dict = field(init=False, repr=False, default_factory=dict)
     _failures: dict = field(init=False, repr=False, default_factory=dict)
     _deadline: float = field(init=False)
 
     def __post_init__(self):
-        self._deadline = monotonic() + (12.0 if self.priority else 8.0)
+        self._deadline = monotonic() + PROPOSAL_BUDGET_S
 
     @contextmanager
     def activate(self):
@@ -61,7 +63,7 @@ class RenamerLookup:
         raise RenamerLookupTimeLimit("Zeitbudget für diese Metadatensuche erreicht.")
 
     def timeout(self, default: float) -> float:
-        return min(default, 5.0 if self.priority else 3.0, self._time_left())
+        return min(default, PROVIDER_REQUEST_TIMEOUT_S, self._time_left())
 
     def before_attempt(self, provider: str) -> None:
         self.checkpoint()

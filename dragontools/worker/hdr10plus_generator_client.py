@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -15,9 +16,27 @@ from .hdr10plus_generator_frame_contract import validate_generator_frame_contrac
 from ..core.strict_numbers import nonnegative_integer
 from .hdr_metadata_file_ownership import metadata_output_conflicts_with_sources
 from .tool_runner import ToolRunResult, run_tool
+from .worker_events import HDR_GENERATION, emit_file_phase
 
 
 DEFAULT_ANALYZE_INACTIVITY_TIMEOUT_S = 600
+_SCAN_PROGRESS = re.compile(r"^HDR10\+ scan: (\d+)(?:/(\d+))? frames\b.*?\|\s*(\d+(?:\.\d+)?) fps\b")
+
+
+def _scan_progress(line: str, expected_frames: int | None) -> dict | None:
+    match = _SCAN_PROGRESS.match(line)
+    if not match:
+        return None
+    current, reported, speed = match.groups()
+    current, total, fps = int(current), expected_frames or int(reported or 0), float(speed)
+    if total < current or not total:
+        return {"frames": current}
+    return {
+        "percent": min(99, current * 100 // total),
+        "eta": (total - current) / fps if fps > 0 else None,
+        "frames": current, "total_frames": total,
+        "estimated": not expected_frames and ("geschätzt" in line or "Metadaten" in line),
+    }
 
 
 def hdr10plus_analysis_options(encoder_options, *, include_profile=True) -> dict:
@@ -88,7 +107,7 @@ def probe_generator_version(tools, *, worker=None, log=None) -> bool:
 
 
 class HDR10PlusGeneratorClient:
-    """Invoke the generator without parsing human-readable log messages.
+    """Validate the generator's JSON result independently of live progress.
 
     Contract:
       ``<exe> --version`` -> one JSON object on stdout
@@ -158,6 +177,8 @@ class HDR10PlusGeneratorClient:
         analysis_width: int | None = None,
         profile: str = "A",
         target_nits: int = DEFAULT_HDR10PLUS_TARGET_NITS,
+        progress_path: str | Path | None = None,
+        expected_frames: int | None = None,
     ) -> HDR10PlusGeneratorResult:
         output = Path(output_path)
         source = Path(input_path)
@@ -173,12 +194,15 @@ class HDR10PlusGeneratorClient:
                     False, 2, error="INVALID_TARGET_NITS", message="Profil B benötigt eine Referenzhelligkeit von 1–10000 Nits.",
                 )
         output.unlink(missing_ok=True)
+        emit_file_phase(self._worker, progress_path, HDR_GENERATION,
+                        percent=0 if expected_frames else None, total_frames=expected_frames)
         result = self._invoke(
             self.build_analyze_command(input_path, output, analysis_width=analysis_width, profile=profile, target_nits=target_nits),
             timeout_s=timeout_s,
             label="HDR10+ Generator Analyse",
             activity_file=output,
             timeout_mode="inactivity",
+            stderr_line=lambda line: self._progress_line(line, progress_path, expected_frames),
         )
         if not result.success:
             payload, _error = self._read_output_payload(output)
@@ -245,6 +269,7 @@ class HDR10PlusGeneratorClient:
         label: str,
         activity_file: Path | None = None,
         timeout_mode: TimeoutMode = "absolute",
+        stderr_line=None,
     ) -> HDR10PlusGeneratorResult:
         if not generator_executable_available(self.executable):
             return HDR10PlusGeneratorResult(
@@ -263,7 +288,7 @@ class HDR10PlusGeneratorClient:
             abort_on_request=True,
             activity_file=str(activity_file) if activity_file is not None else None,
             timeout_mode=timeout_mode,
-            stderr_line=self._progress_line if label == "HDR10+ Generator Analyse" else None,
+            stderr_line=stderr_line,
         )
         if tool_result.aborted:
             return HDR10PlusGeneratorResult(
@@ -310,11 +335,14 @@ class HDR10PlusGeneratorClient:
         )
 
 
-    def _progress_line(self, line: str) -> None:
+    def _progress_line(self, line: str, path=None, expected_frames=None) -> None:
         text = str(line or "").strip()
         if not text:
             return
         if text.startswith("HDR10+ scan:"):
+            progress = _scan_progress(text, expected_frames)
+            if progress is not None:
+                emit_file_phase(self._worker, path, HDR_GENERATION, **progress)
             if callable(self._log):
                 self._log(f"🧠 {text}", "info")
             return

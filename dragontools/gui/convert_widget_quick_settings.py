@@ -10,6 +10,7 @@ from ..core.settings_conversion import (
     DEFAULT_QUALITY_TARGET_ENABLED,
     DEFAULT_SDR_HDR_ENABLED,
     SET_KEY_HDR10PLUS_GENERATOR_ENABLED,
+    SET_KEY_DV81_GENERATOR_ENABLED,
     SET_KEY_QUALITY_TARGET_ENABLED,
     SET_KEY_SDR_HDR_ENABLED,
 )
@@ -66,6 +67,10 @@ QUICK_TOGGLE_SPECS = (
         SET_KEY_HDR10PLUS_GENERATOR_ENABLED,
         DEFAULT_HDR10PLUS_GENERATOR_ENABLED,
         "HDR10+-Generator global ein-/ausschalten. Wirkt auf neu gestartete Jobs.",
+    ),
+    QuickToggleSpec(
+        "dv81_generator_quick_cb", "DV Generator", SET_KEY_DV81_GENERATOR_ENABLED, False,
+        "Dolby Vision 8.1 für geeignete HDR10-Dateien erzeugen. Das Erhalten vorhandener Dolby-Vision-Daten ist eine eigene Einstellung.",
     ),
     QuickToggleSpec(
         "sdr_hdr_quick_cb",

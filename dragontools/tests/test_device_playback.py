@@ -201,10 +201,12 @@ def test_simulator_creates_edits_reloads_and_deletes_custom_device_profile(qtbot
 
     reopened = BatchPreflightDialog(rows, read_only=True)
     qtbot.addWidget(reopened)
-    reopened._device_audit.profile.setCurrentIndex(4)
+    profiles = reopened._device_audit.profile
+    index = next(i for i in range(profiles.count()) if getattr(profiles.itemData(i), "key", None) == profile.key)
+    profiles.setCurrentIndex(index)
     assert reopened._device_audit.profile.currentData() == audit.profile.currentData()
     reopened._device_audit._delete.trigger()
-    assert reopened._device_audit.profile.count() == 4
+    assert all(getattr(profiles.itemData(i), "key", None) != profile.key for i in range(profiles.count()))
     assert reopened._device_audit.result_for(0) is None
     assert PlaybackProfileStore().load() == ()
 

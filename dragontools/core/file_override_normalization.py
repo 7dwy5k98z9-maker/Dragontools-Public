@@ -90,6 +90,8 @@ def _normalize_audio_tracks(override: dict[str, Any]) -> list[dict[str, Any]]:
             default="auto",
         )
         normalized: dict[str, Any] = {"index": index, "mode": mode}
+        if mode != "drop" and _safe_bool(entry.get("default"), False):
+            normalized["default"] = True
         identity = entry.get("source_identity")
         if isinstance(identity, dict):
             normalized_identity = {

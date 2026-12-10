@@ -9,6 +9,7 @@ from dragontools.gui.tab_manager import TabManagerDialog
 
 
 def test_hdr_metadata_tab_uses_selected_job_options(qtbot, tmp_path, monkeypatch):
+    from dragontools.worker.worker_events import FilePhaseProgress, HDR_GENERATION, HDR_MUX
     monkeypatch.setattr(hdr_metadata_widget, "app_qsettings", lambda: None)
     widget = MainWindowTabsMixin._create_tab_widget(None, "hdr_metadata")
     qtbot.addWidget(widget)
@@ -37,6 +38,80 @@ def test_hdr_metadata_tab_uses_selected_job_options(qtbot, tmp_path, monkeypatch
     assert worker.encoder_options["hdr10plus_profile"] == "B"
     assert worker.encoder_options["hdr10plus_target_nits"] == 600
     assert widget.iter_shutdown_workers() == (worker,)
+    worker.worker_event.emit(FilePhaseProgress(str(a), HDR_GENERATION, 25, 30, 250, 1000))
+    qtbot.waitUntil(lambda: widget.phase_progress.value() == 25)
+    assert widget.progress.value() == 0
+    assert widget.phase_progress.text() == "HDR+ Generierung · 25% · 250/1.000 Bilder"
+    worker.worker_event.emit(FilePhaseProgress(str(a), HDR_MUX))
+    qtbot.waitUntil(lambda: widget.phase_progress.text() == HDR_MUX)
+    worker.progress.emit(1)
+    qtbot.waitUntil(lambda: widget.phase_progress.isHidden() and widget.progress.value() == 1)
+
+
+def test_retry_selects_only_failed_metadata_rows(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(hdr_metadata_widget, "app_qsettings", lambda: None)
+    widget = hdr_metadata_widget.HDRMetadataWidget()
+    qtbot.addWidget(widget)
+    succeeded, failed = (tmp_path / name for name in ("succeeded.mkv", "failed.mkv"))
+    for path in (succeeded, failed):
+        path.write_bytes(b"video")
+    widget._add_paths([str(succeeded), str(failed)])
+    monkeypatch.setattr(hdr_metadata_widget, "start_utility_worker", lambda *_args: None)
+    widget._start()
+    worker = widget._worker
+    worker.file_outcome.emit(str(succeeded), "Gespeichert", str(succeeded))
+    worker.file_outcome.emit(str(failed), "Fehler", "Speicherplatz")
+    worker.finished.emit()
+    qtbot.waitUntil(widget.retry_button.isEnabled)
+    assert widget.files.item(0).text() == "Gespeichert · succeeded.mkv"
+    assert "Speicherplatz" in widget.files.item(1).toolTip()
+    widget.retry_button.click()
+    assert tuple(map(Path, widget._worker.files)) == (failed,)
+    assert widget.files.item(0).text() == "Gespeichert · succeeded.mkv"
+    assert not widget.retry_button.isEnabled()
+
+
+def test_metadata_folder_intake_adds_supported_files_recursively(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(hdr_metadata_widget, "app_qsettings", lambda: None)
+    widget = hdr_metadata_widget.HDRMetadataWidget()
+    qtbot.addWidget(widget)
+    media = tmp_path / "season"
+    media.mkdir()
+    for path in (media / "a.mkv", media / "b.mp4", media / "skip.avi", tmp_path / "poster.png"):
+        path.write_bytes(b"video")
+    widget._scan_paths([str(tmp_path), str(media)])
+    assert not widget.start_button.isEnabled()
+    assert widget.iter_shutdown_workers()
+    qtbot.waitUntil(lambda: not widget._intake.busy)
+    assert widget.start_button.isEnabled()
+    assert {widget.files.item(i).text() for i in range(widget.files.count())} == {"a.mkv", "b.mp4"}
+    assert "2 hinzugefügt" in widget._intake.status.text()
+
+
+def test_metadata_folder_intake_can_cancel_without_adding_pending_files(qtbot, tmp_path, monkeypatch):
+    from threading import Event
+    from dragontools.gui import video_folder_intake
+
+    entered, finish = Event(), Event()
+
+    def wait_in_scan(_folder, *, should_stop, **_kwargs):
+        entered.set()
+        if finish.wait(5) and not should_stop():
+            yield str(tmp_path / "pending.mkv")
+
+    monkeypatch.setattr(video_folder_intake, "walk_video_files", wait_in_scan)
+    monkeypatch.setattr(hdr_metadata_widget, "app_qsettings", lambda: None)
+    widget = hdr_metadata_widget.HDRMetadataWidget()
+    qtbot.addWidget(widget)
+    widget._scan_paths([str(tmp_path)])
+    try:
+        qtbot.waitUntil(entered.is_set)
+        widget._intake.cancel_button.click()
+    finally:
+        finish.set()
+    qtbot.waitUntil(lambda: not widget._intake.busy)
+    assert widget.files.count() == 0
+    assert "Einlesen abgebrochen" in widget._intake.status.text()
 
 
 @pytest.mark.parametrize("timing", ["each", "all", "at_time"])

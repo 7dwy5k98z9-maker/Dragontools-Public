@@ -198,8 +198,7 @@ def _audio_preview_lines(preview: dict[str, Any]) -> list[str]:
     lines = ["Audio-Preview:", f"Override:       {_safe(audio.get('override_action'))}"]
     selected_streams = list(audio.get("selected_streams", []) or [])
     if not selected_streams:
-        lines.append("Keine Audio-Preview verfügbar.")
-        return lines
+        lines.append("Keine Tonspur zur Übernahme ausgewählt.")
     for idx, entry in enumerate(selected_streams, start=1):
         lines.append(
             f"Audio {idx}: Stream {entry.get('index')} | "
@@ -208,8 +207,16 @@ def _audio_preview_lines(preview: dict[str, Any]) -> list[str]:
             f"{_channels_to_label(entry.get('source_channels'))} → {_channels_to_label(entry.get('target_channels'))} | "
             f"{'Kopieren' if entry.get('decision') == 'copy' else 'Konvertieren'} | "
             f"{_bitrate_label(entry.get('target_bitrate'))}"
+            + (" | Standard" if entry.get("default") else "")
         )
         lines.extend(f"    {reason}" for reason in entry.get("reasons", ()))
+    for entry in audio.get("excluded_streams", ()):
+        lines.append(
+            f"Entfällt: Spur #{entry['index']} | {_lang_label(entry.get('language'))} | "
+            f"{_safe(entry.get('source_codec'))} | {_channels_to_label(entry.get('source_channels'))} | "
+            f"{_bitrate_label(entry.get('source_bitrate'))}"
+        )
+        lines.append(f"    {entry['reason']}")
     return lines
 
 

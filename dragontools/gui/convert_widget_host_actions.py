@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QMessageBox
 
 from ..core.logger import resolve_log_month_dir
 from ..core.system_shutdown import schedule_system_shutdown
+from .shutdown_countdown_dialog import confirm_shutdown_countdown
 
 
 class ConvertWidgetHostActions:
@@ -56,11 +57,5 @@ class ConvertWidgetHostActions:
         from .watch_folder_main_window_bridge import stop_watch_folder_controller
         self.state.watch_intake_blocked = True
         stop_watch_folder_controller(self.parent_widget.window())
-        res = QMessageBox.question(
-            self.parent_widget,
-            "Herunterfahren",
-            "Jetzt herunterfahren?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if res == QMessageBox.StandardButton.Yes:
+        if confirm_shutdown_countdown(self.parent_widget):
             schedule_system_shutdown(delay_seconds=5, log=self.log)

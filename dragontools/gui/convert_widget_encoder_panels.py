@@ -18,7 +18,7 @@ _ENCODER_LABELS = (
     ("Intel QSV", "qsv"),
     ("AMD AMF", "amf"),
 )
-_SCALE_ITEMS = ("original", "4K (2160p)", "1080p", "720p", "480p")
+_SCALE_ITEMS = ("original", "4K (2160p)", "1080p", "Max. 1920 × 1080", "720p", "480p")
 _CPU_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
 _AV1_CPU_PRESETS = ("4", "5", "6", "7", "8", "9", "10", "11", "12")
 _NVENC_PRESETS = ("p1", "p2", "p3", "p4", "p5", "p6", "p7")

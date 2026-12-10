@@ -67,14 +67,33 @@ def iter_video_files_from_dir(
     *,
     extensions: Iterable[str] = VIDEO_EXTENSIONS,
 ) -> list[str]:
+    return list(walk_video_files(folder, extensions=extensions))
+
+
+def walk_video_files(folder, *, extensions, should_stop=lambda: False, on_error=None, reject_symlinks=False):
     allowed = {str(ext).lower() for ext in extensions}
-    out: list[str] = []
-    for root, _, files in os.walk(folder):
+    for root, _, files in os.walk(folder, onerror=on_error):
+        if should_stop():
+            return
         for name in files:
+            if should_stop():
+                return
             path = Path(root) / name
-            if path.suffix.lower() in allowed:
-                out.append(str(path.resolve()))
-    return out
+            try:
+                if path.suffix.lower() in allowed and not (reject_symlinks and path.is_symlink()):
+                    yield str(path.resolve())
+            except OSError as exc:
+                if on_error is not None:
+                    on_error(exc)
+                else:
+                    raise
+
+
+def append_video_path_item(file_list, path):
+    item = QListWidgetItem(Path(path).name)
+    item.setToolTip(path)
+    item.setData(Qt.ItemDataRole.UserRole, path)
+    file_list.addItem(item)
 
 
 def add_video_paths_to_list(
@@ -107,10 +126,7 @@ def add_video_paths_to_list(
             key = path_compare_key(candidate)
             if key in existing:
                 continue
-            item = QListWidgetItem(Path(candidate).name)
-            item.setToolTip(candidate)
-            item.setData(Qt.ItemDataRole.UserRole, candidate)
-            file_list.addItem(item)
+            append_video_path_item(file_list, candidate)
             existing.add(key)
             added += 1
     return added

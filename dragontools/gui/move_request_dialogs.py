@@ -5,9 +5,10 @@ import logging
 
 import traceback
 from pathlib import Path
-from PyQt6.QtCore import Qt, QSettings, QTimer
-from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton, QVBoxLayout)
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QGroupBox, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QRadioButton, QVBoxLayout)
 from ..rules.move_rules import default_film_series_name, normalize_relative_move_subpath, resolve_film_target_for_path
+from .shutdown_countdown_dialog import confirm_shutdown_countdown
 from .ui_helpers import install_persistent_window_geometry
 
 
@@ -212,64 +213,8 @@ class MoveRequestDialogHandler:
             )
 
     def handle_shutdown_countdown(self, rid: str, payload: dict) -> None:
-            move_thread = payload.get('_request_worker') or self._state.move_thread
-            try:
-                from ..core.settings_app import APP_ORG, APP_NAME
-                from ..core.settings_storage import SET_KEY_SHUTDOWN_COUNTDOWN
-                _s = QSettings(APP_ORG, APP_NAME)
-                countdown_secs = int(_s.value(SET_KEY_SHUTDOWN_COUNTDOWN, 30, type=int))
-                countdown_secs = max(5, countdown_secs)
-            except Exception:
-                countdown_secs = 30
-
-            dlg_shut = QDialog(self._parent)
-            dlg_shut.setWindowTitle("Herunterfahren")
-            dlg_shut.setMinimumWidth(360)
-            dlg_shut.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
-            install_persistent_window_geometry(dlg_shut, "shutdown_countdown_dialog")
-            _lay = QVBoxLayout(dlg_shut)
-            _countdown_lbl = QLabel()
-            _countdown_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            _countdown_lbl.setStyleSheet("font-size:14px; padding:12px;")
-            _lay.addWidget(_countdown_lbl)
-
-            _btn_row = QHBoxLayout()
-            _btn_yes = QPushButton("\u2705 Jetzt herunterfahren")
-            _btn_no  = QPushButton("\u274c Abbrechen")
-            _btn_row.addWidget(_btn_yes)
-            _btn_row.addWidget(_btn_no)
-            _lay.addLayout(_btn_row)
-
-            _remaining = [countdown_secs]
-
-            def _update_label() -> None:
-                _countdown_lbl.setText(
-                    f"PC herunterfahren?"
-                    f"<br><br>"
-                    f"<b style='font-size:22px;'>{_remaining[0]}</b>"
-                    f"<br><span style='color:#64748b;font-size:12px;'>"
-                    f"Sekunden bis automatisches Herunterfahren</span>"
-                )
-                _countdown_lbl.setTextFormat(Qt.TextFormat.RichText)
-
-            def _tick() -> None:
-                _remaining[0] -= 1
-                _update_label()
-                if _remaining[0] <= 0:
-                    _timer.stop()
-                    dlg_shut.accept()
-
-            _btn_yes.clicked.connect(lambda: (_timer.stop(), dlg_shut.accept()))
-            _btn_no.clicked.connect(lambda:  (_timer.stop(), dlg_shut.reject()))
-
-            _update_label()
-            _timer = QTimer(dlg_shut)
-            _timer.setInterval(1000)
-            _timer.timeout.connect(_tick)
-            _timer.start()
-
-            user_confirmed = dlg_shut.exec() == QDialog.DialogCode.Accepted
-            self._answer(move_thread, rid, {"ok": user_confirmed})
+        move_thread = payload.get('_request_worker') or self._state.move_thread
+        self._answer(move_thread, rid, {'ok': confirm_shutdown_countdown(self._parent)})
 
     def _answer(self, move_thread, rid, response):
         if move_thread is not None:

@@ -26,6 +26,12 @@ def _build_audio_rows(
     layout.addWidget(QLabel("Aktion"), 0, 1)
     layout.addWidget(QLabel("Codec"), 0, 2)
     layout.addWidget(QLabel("Bitrate"), 0, 3)
+    layout.addWidget(QLabel("Standard"), 0, 4)
+
+    def _select_default(changed):
+        for row in audio_rows:
+            if row["default"] is not changed:
+                row["default"].setChecked(False)
 
     for row_idx, stream in enumerate(audio_streams, start=1):
         stream_index = int(getattr(stream, "index", row_idx - 1))
@@ -55,6 +61,10 @@ def _build_audio_rows(
         bitrate = QSpinBox()
         bitrate.setRange(0, 5000)
         bitrate.setSuffix(" kbps")
+        standard = QCheckBox()
+        standard.setToolTip("Diese Spur bei der Wiedergabe als Standard markieren.")
+        standard.setAccessibleName(f"Spur {stream_index} als Standard")
+        standard.setChecked(bool(existing.get("default")) and not any(row["default"].isChecked() for row in audio_rows))
         bitrate_value = existing.get("bitrate")
         try:
             bitrate.setValue(
@@ -66,19 +76,26 @@ def _build_audio_rows(
         layout.addWidget(mode, row_idx, 1)
         layout.addWidget(codec, row_idx, 2)
         layout.addWidget(bitrate, row_idx, 3)
+        layout.addWidget(standard, row_idx, 4)
 
-        def _refresh_audio_row(_=None, m=mode, c=codec, b=bitrate):
+        def _refresh_audio_row(_=None, m=mode, c=codec, b=bitrate, s=standard):
             active = m.currentData() == "custom"
             c.setEnabled(active)
             b.setEnabled(active)
+            keep = m.currentData() != "drop"
+            s.setEnabled(keep)
+            if not keep:
+                s.setChecked(False)
 
         mode.currentTextChanged.connect(_refresh_audio_row)
+        standard.toggled.connect(lambda checked, s=standard: _select_default(s) if checked else None)
         _refresh_audio_row()
         audio_rows.append({
             "index": stream_index,
             "mode": mode,
             "codec": codec,
             "bitrate": bitrate,
+            "default": standard,
             "source_identity": {
                 "language": str(getattr(stream, "language", None) or "").strip().lower(),
                 "codec": str(getattr(stream, "codec", None) or "").strip().lower(),
@@ -169,6 +186,8 @@ def _collect_audio_tracks(audio_rows: list) -> list:
             "mode": current_mode,
             "source_identity": dict(row.get("source_identity") or {}),
         }
+        if current_mode != "drop" and (standard := row.get("default")) is not None and standard.isChecked():
+            entry["default"] = True
         if current_mode == "custom":
             entry["codec"] = row["codec"].currentText()
             entry["bitrate"] = (

@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..core.media_analyzer import analyze_media
+from ..core.source_analysis_cache import source_analysis_key
 from .utility_media_analysis import analyze_owned_media
 from ..core.timeout_settings import get_timeout
 from .merge_common import (
@@ -21,6 +24,12 @@ from .merge_common import (
 )
 from .tool_runner import run_tool
 from ..core.transaction_identity import path_receipt, receipt_matches
+
+
+@dataclass(frozen=True)
+class CheckedMergeInputs:
+    keys: tuple
+    infos: list[dict[str, Any]]
 
 
 class MergeAnalysisMixin:
@@ -60,6 +69,32 @@ class MergeAnalysisMixin:
         except Exception as exc:
             raise RuntimeError(f"ffprobe JSON ungültig: {exc}") from exc
 
+    def _input_keys(self):
+        return tuple(source_analysis_key(path, self.tools) for path in self.files)
+
+    def _restore_checked_inputs(self, keys):
+        checked = self.checked_inputs
+        if checked is None or checked.keys != keys:
+            return None
+        for info in checked.infos:
+            if path_receipt(info["path"], checkpoint=self._check_analysis_abort) != info["source_receipt"]:
+                return None
+        self._log("Eingabeanalyse aus der Kompatibilitätsprüfung übernommen.", "info")
+        return deepcopy(checked.infos)
+
+    def _load_inputs(self):
+        if self.mode == "check_only":
+            keys = self._input_keys()
+            infos = self._analyze_inputs(self.files)
+            if self._input_keys() == keys:
+                self.checked_inputs = CheckedMergeInputs(keys, deepcopy(infos))
+            return infos
+        if self.checked_inputs is not None:
+            restored = self._restore_checked_inputs(self._input_keys())
+            if restored is not None:
+                return restored
+        return self._analyze_inputs(self.files)
+
     def _analyze_inputs(self, files: list[str]) -> list[dict[str, Any]]:
         infos: list[dict[str, Any]] = []
         total = max(1, len(files))
@@ -68,7 +103,7 @@ class MergeAnalysisMixin:
             if self.abort_requested:
                 raise MergeUserAbortError("Abgebrochen")
 
-            source_receipt = path_receipt(path)
+            source_receipt = path_receipt(path, checkpoint=self._check_analysis_abort)
             self.file_progress.emit(path, 0, "Analysiere")
             media_info = analyze_owned_media(path, self.tools, worker=self, analyzer=analyze_media)
             if self.abort_requested:
@@ -96,6 +131,10 @@ class MergeAnalysisMixin:
             self.progress.emit(progress)
 
         return infos
+
+    def _check_analysis_abort(self):
+        if self.abort_requested:
+            raise MergeUserAbortError("Abgebrochen")
 
     @classmethod
     def _normalized_input(cls, path, media_info, probe, source_receipt):

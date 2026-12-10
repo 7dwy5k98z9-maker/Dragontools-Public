@@ -175,17 +175,19 @@ class WorkflowContext:
     error: str | None = None
     success: bool = False
     audio_plan: list | None = None
+    save_recovery: Any = None
 
 
 class ConversionWorkflowRunner:
     """Führt den gemeinsamen Job-Workflow aus."""
 
     def __init__(self, services: "WorkflowServices", *, replace_original: bool,
-                 report_callback=None, report_record_callback=None) -> None:
+                 report_callback=None, report_record_callback=None, recovery_factory=None) -> None:
         self.services = services
         self._replace_original = replace_original
         self._report_callback = report_callback
         self._report_record_callback = report_record_callback
+        self._recovery_factory = recovery_factory
 
     def run(self, input_path: str, override: dict) -> bool:
         ctx = WorkflowContext(
@@ -201,12 +203,27 @@ class ConversionWorkflowRunner:
     def _run_file(self, ctx, override, report: ConversionJobReport) -> bool:
         verified = False
         outcome = "Fehler"
+        recovery = None
+        verification_started = False
         try:
             report.measure("Analyse", self.analyze, ctx)
             report.measure("Planung", self.build_plan, ctx, override)
-            report.measure("Verarbeitung", self.process, ctx, override)
-            report.measure("Ausgabeprüfung", self.verify, ctx)
+            stage = None
+            if self._recovery_factory is not None:
+                recovery = self._recovery_factory(ctx.input_path)
+                recovery.prepare(ctx, self.services.recovery_settings())
+                stage = recovery.restore(ctx)
+                ctx.save_recovery = lambda step: recovery.save(ctx, step)
+            if stage is None:
+                report.measure("Verarbeitung", self.process, ctx, override)
+                if recovery is not None:
+                    recovery.save(ctx, "verify")
+            verification_started = True
+            verifier = self.services.verify_recovered_candidate if stage == "commit" else self.verify
+            report.measure("Ausgabeprüfung", verifier, ctx)
             verified = True
+            if recovery is not None:
+                recovery.save(ctx, "commit")
             report.measure("Dateiübernahme", self.replace, ctx)
             if ctx.replacement_blocked:
                 outcome = "Ersetzen gesperrt"
@@ -219,6 +236,8 @@ class ConversionWorkflowRunner:
                 return False
             ctx.success = True
             report.measure("Abschluss", self.finalize, ctx)
+            if recovery is not None:
+                recovery.discard()
             outcome = "Nachbearbeitung ausstehend" if ctx.postprocess_pending else "Erfolgreich"
             return True
         except Exception as exc:
@@ -226,6 +245,8 @@ class ConversionWorkflowRunner:
             ctx.success = False
             if verified:
                 ctx.keep_failed_output = True
+            elif recovery is not None and verification_started and ctx.pipeline_failure_stage != "Dolby Vision 8.1 erzeugen":
+                recovery.discard()
             ctx.error = str(exc)
             self.services.fail(ctx, str(exc), traceback.format_exc())
             return False

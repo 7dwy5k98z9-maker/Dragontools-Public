@@ -15,6 +15,7 @@ from .hdrplus_helper_services import build_hdrplus_helper_services
 from .hdrplus_pipeline_coordinator import HDRPlusPipelineHooks
 from .hdrplus_runtime_models import HDRPlusEncoderConfig, HDRPlusExecutionContext
 from .tool_runner import log_tool_failure, run_tool
+from .worker_events import HDR_MUX, emit_file_phase
 from .workflow_models import PipelineExecutionRequest, PipelineExecutionResult
 
 
@@ -105,7 +106,13 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             output_hevc=Path(injected_hevc),
         )
 
-    def _generate_hdr10plus_metadata(self, final_hevc: str, meta_json: str, **analysis_options) -> bool:
+    def _generate_hdr10plus_metadata(self, final_hevc: str, meta_json: str, *,
+                                     progress_path=None, reuse_encode_count=True, **analysis_options) -> bool:
+        take_count = getattr(getattr(self, "_progress", None), "take_output_frame_count", None)
+        if progress_path:
+            analysis_options["progress_path"] = progress_path
+            if reuse_encode_count and callable(take_count):
+                analysis_options["expected_frames"] = take_count(progress_path, process_rc=0)
         result = self._generator_client.analyze(final_hevc, meta_json, **analysis_options)
         if result.success:
             self._log(
@@ -217,7 +224,8 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             encoder=encoder,
             generate_hdr10plus=True,
         )
-        hooks = self._pipeline_hooks(encoder.encoder_options)
+        hooks = self._pipeline_hooks(encoder.encoder_options, input_path=request.input_path,
+                                     reuse_encode_count=not request.strip_only)
         outcome = self._pipeline.postprocess_existing_output(
             context,
             hooks,
@@ -306,22 +314,31 @@ class HDRPlusConversionHelper(HDRPlusCompatibilityMixin):
             encoder=encoder,
             generate_hdr10plus=generate_hdr10plus,
         )
-        hooks = self._pipeline_hooks(encoder.encoder_options)
+        hooks = self._pipeline_hooks(encoder.encoder_options, input_path=input_path)
         outcome = self._pipeline.run(context, hooks)
         self.last_final_hdr10plus_verified = bool(outcome.verified_hdr10plus)
         self.last_sidecar_paths = list(outcome.sidecar_paths)
         return outcome
 
-    def _pipeline_hooks(self, options=None) -> HDRPlusPipelineHooks:
+    def _pipeline_hooks(self, options=None, *, input_path=None, reuse_encode_count=True) -> HDRPlusPipelineHooks:
         generate = self._generate_hdr10plus_metadata
+        inject = self._inject_hdr10plus_metadata
         analysis_options = hdr10plus_analysis_options(options)
+        worker = getattr(self, "_worker", None)
+        if input_path and getattr(worker, "worker_event", None) is not None:
+            analysis_options.update(progress_path=input_path, reuse_encode_count=reuse_encode_count)
+
+            def inject(*args):
+                emit_file_phase(worker, input_path, HDR_MUX)
+                return self._inject_hdr10plus_metadata(*args)
+
         if analysis_options:
             generate = partial(generate, **analysis_options)
         return HDRPlusPipelineHooks(
             extract_hevc_annexb=self._extract_hevc_annexb,
             extract_metadata=self._extract_hdr10plus_metadata,
             generate_metadata=generate,
-            inject_metadata=self._inject_hdr10plus_metadata,
+            inject_metadata=inject,
             mux_output=self._mux_hdrplus_output,
             run_mux_tool=self._run_mux_tool,
             verify_final=self._verify_final_hdr10plus,

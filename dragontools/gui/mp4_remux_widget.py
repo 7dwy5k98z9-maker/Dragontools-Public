@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 
 from ..rules.rule_loader import load_subtitle_rules
 from ..worker.mp4_remux_thread import MP4RemuxThread
+from .video_folder_intake import VideoFolderIntake
 from .video_file_input import (
     VIDEO_EXTENSIONS as _VIDEO_EXTS,
     VideoDropListWidget as _DropListWidget,
@@ -64,9 +65,11 @@ class MP4RemuxWidget(QWidget):
         files_box = QGroupBox("Quelldateien")
         files_layout = QVBoxLayout(files_box)
 
-        self.file_list = _DropListWidget(self, on_paths_dropped=self._add_paths)
+        self.file_list = _DropListWidget(self, on_paths_dropped=self._scan_paths)
         self.file_list.setAlternatingRowColors(True)
         files_layout.addWidget(self.file_list)
+        self._intake = VideoFolderIntake(self.file_list, extensions=_VIDEO_EXTS)
+        files_layout.addWidget(self._intake)
 
         file_btn_row = QHBoxLayout()
         btn_add_files = QPushButton("➕ Dateien")
@@ -127,6 +130,7 @@ class MP4RemuxWidget(QWidget):
         self.abort_button.setEnabled(False)
         self.start_button.clicked.connect(self._start)
         self.abort_button.clicked.connect(self._abort)
+        self._intake.busy_changed.connect(lambda busy: self.start_button.setEnabled(not busy and self._worker is None))
         btn_row.addWidget(self.start_button)
         btn_row.addWidget(self.abort_button)
         btn_row.addStretch(1)
@@ -142,6 +146,9 @@ class MP4RemuxWidget(QWidget):
     def _add_paths(self, paths: list[str]) -> None:
         if self.file_list is None:
             return
+        if self._intake.busy:
+            self._scan_paths(paths)
+            return
         added = add_video_paths_to_list(self.file_list, paths, extensions=_VIDEO_EXTS)
         if added:
             self._append_log(f"ℹ️  {added} Datei(en) hinzugefügt.")
@@ -154,7 +161,11 @@ class MP4RemuxWidget(QWidget):
     def _add_dir(self) -> None:
         folder = choose_directory(self)
         if folder:
-            self._add_paths([folder])
+            self._scan_paths([folder])
+
+    def _scan_paths(self, paths) -> None:
+        if self._worker is None:
+            self._intake.add(paths)
 
     def _remove_selected(self) -> None:
         if self.file_list is None:
@@ -165,6 +176,7 @@ class MP4RemuxWidget(QWidget):
 
     def _clear_files(self) -> None:
         if self.file_list is not None:
+            self._intake.cancel()
             self.file_list.clear()
 
     def _browse_output(self) -> None:
@@ -195,7 +207,7 @@ class MP4RemuxWidget(QWidget):
     @owned_utility_start("_worker")
     def _start(self) -> None:
         try:
-            if self.file_list is None:
+            if self.file_list is None or self._intake.busy:
                 return
 
             files = [
@@ -246,7 +258,7 @@ class MP4RemuxWidget(QWidget):
         self._set_running(running)
 
     def iter_shutdown_workers(self) -> tuple:
-        return utility_workers(self, "_worker")
+        return utility_workers(self, "_worker") + self._intake.iter_shutdown_workers()
 
     def _abort(self) -> None:
         if self._worker is not None:

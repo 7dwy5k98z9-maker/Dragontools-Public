@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from .batch_preflight_storage import filesystem_preflight, format_gb
+from .batch_preflight_storage import DirectoryChecks, filesystem_preflight, format_gb
+from .path_syntax import path_compare_key
 from .batch_preflight_decisions import _decision_reasons, _warnings_for
 from .batch_preflight_formatting import (
     _audio_summary, _hdr_summary, _pipeline_summary, _profile_summary,
@@ -21,6 +22,8 @@ def _row_from_preview(
     codec: str,
     overwrite_original: bool,
     filesystem_checks: bool,
+    checks: DirectoryChecks | None = None,
+    reserved: set[str] | None = None,
 ) -> dict[str, Any]:
     warnings, has_error = _warnings_for(path, preview)
     fs_info: dict[str, Any] = {}
@@ -30,6 +33,8 @@ def _row_from_preview(
             preview,
             codec=codec,
             overwrite_original=overwrite_original,
+            checks=checks,
+            reserved=reserved,
         )
         warnings.extend(fs_warnings)
         has_error = has_error or fs_error
@@ -197,6 +202,8 @@ def build_batch_preflight_rows(
     overrides = file_overrides or {}
     targets = planned_targets or {}
     rows: list[dict[str, Any]] = []
+    checks = DirectoryChecks()
+    reserved: set[str] = set()
 
     for path in files:
         if is_cancelled and is_cancelled():
@@ -218,6 +225,8 @@ def build_batch_preflight_rows(
                     codec=codec,
                     overwrite_original=overwrite_original,
                     filesystem_checks=filesystem_checks,
+                    checks=checks,
+                    reserved=reserved,
                 )
             )
         except Exception as exc:
@@ -229,6 +238,16 @@ def build_batch_preflight_rows(
         return []
     if filesystem_checks:
         _annotate_batch_storage(rows)
+        destinations: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            fs = row.get("filesystem", {})
+            targets = {path_compare_key(str(fs[key])) for key in ("move_destination", "final_output_path") if fs.get(key)}
+            for target in targets:
+                destinations.setdefault(target, []).append(row)
+        for colliding_rows in destinations.values():
+            if len(colliding_rows) > 1:
+                for row in colliding_rows:
+                    _append_row_warning(row, "Mehrere Dateien im Stapel haben dasselbe endgültige Ziel.")
 
     return rows
 

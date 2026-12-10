@@ -324,6 +324,8 @@ class StandardPipelineRunner:
             subtitle_rules=self._subtitle_rules,
             container_copy_supported=True,
             media_duration_s=getattr(request.media_info, "duration_s", None),
+            container=request.container,
+            audio_plan=getattr(request, "audio_plan", None),
         )
         return [
             stream for stream in list(getattr(plan, "keep_streams", ()) or ())

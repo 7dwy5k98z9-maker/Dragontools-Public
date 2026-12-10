@@ -151,14 +151,26 @@ def default_transcode_target(
     }, channels)
 
 
+def _copy_bitrate_range(rule: dict[str, Any]) -> tuple[int, int]:
+    minimum = _clamp_int(rule.get("copy_min_bitrate_k", 192), 192, 0, 4096) * 1000
+    maximum = _clamp_int(rule.get("copy_max_bitrate_k", 256), 256, 0, 4096) * 1000
+    return minimum, max(minimum, maximum)
+
+
+def audio_channel_bitrate_floor(channels: int, rules: dict[str, Any]) -> int:
+    """Return the configured minimum in bps, or zero when absent."""
+    rule = _channel_rule(channels, rules)
+    if "copy_min_bitrate_k" not in rule:
+        return 0
+    minimum, _ = _copy_bitrate_range(rule)
+    return minimum
+
+
 def _passthrough_bitrate_allowed(channels: int, bitrate: int, rule: dict[str, Any], max_bps: int) -> bool:
     if bitrate == 0:
         return True
     if any(key in rule for key in ("copy_min_bitrate_k", "copy_max_bitrate_k")):
-        min_bps = _clamp_int(rule.get("copy_min_bitrate_k", 192), 192, 0, 4096) * 1000
-        max_copy_bps = _clamp_int(rule.get("copy_max_bitrate_k", 256), 256, 0, 4096) * 1000
-        if max_copy_bps < min_bps:
-            max_copy_bps = min_bps
+        min_bps, max_copy_bps = _copy_bitrate_range(rule)
         return min_bps <= bitrate <= max_copy_bps
     return bitrate <= max_bps
 

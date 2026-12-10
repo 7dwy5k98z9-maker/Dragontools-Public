@@ -70,6 +70,7 @@ class AudioTrackDecision:
                         target_channels abgeleitet.
       drc_scale       : AC3/EAC3-DRC-Wert. Wird als ffmpeg-Eingabeoption
                         vor -i gesetzt und erzwingt Re-Encode.
+      output_default  : Geplantes Standardkennzeichen. None übernimmt den Quellwert.
     """
     out_idx: int
     stream: AudioStream
@@ -83,6 +84,7 @@ class AudioTrackDecision:
     processing_notes: tuple[str, ...] = ()
     decision_reason: str = ""
     selection_note: str = ""
+    output_default: bool | None = None
 
 
 def needs_stereo_downmix_filter(decision: AudioTrackDecision) -> bool:
@@ -205,6 +207,8 @@ def output_default_for_decision(decision: AudioTrackDecision) -> bool:
     """
     if bool(getattr(decision, "is_extra_stereo", False)):
         return False
+    if (planned := getattr(decision, "output_default", None)) is not None:
+        return planned
     return bool(getattr(decision.stream, "default", False))
 
 
@@ -314,6 +318,7 @@ def compute_audio_track_plan(
     *,
     apply_language_rules: bool = True,
     explain_selection: bool = False,
+    excluded_reasons: dict[int, str] | None = None,
 ) -> list[AudioTrackDecision]:
     """Build audio decisions in mux order from rules and per-file overrides."""
     override = normalize_override_dict(file_override)
@@ -362,11 +367,23 @@ def compute_audio_track_plan(
         custom_tracks_declared=custom_tracks_declared,
         output=output_for if audio_mode == "auto" else None,
         selection_notes=selection_notes,
+        excluded_reasons=excluded_reasons,
     )
+    standard_stream = None
+    if chosen_streams and (apply_language_rules or custom_track_map):
+        if audio_mode == "custom":
+            standard_stream = next((stream for stream in chosen_streams
+                                    if custom_track_map.get(stream.index, {}).get("default")), None)
+            if standard_stream is None:
+                standard_stream = next((stream for stream in chosen_streams if getattr(stream, "default", False)), None)
+        if standard_stream is None:
+            standard_stream = chosen_streams[0]
     plan = []
     for out_idx, stream in enumerate(chosen_streams):
         decision = decision_for(stream)
         decision.out_idx = out_idx
+        if standard_stream is not None:
+            decision.output_default = stream.index == standard_stream.index
         if selection_notes is not None:
             decision.selection_note = selection_notes.get(stream.index, "")
         plan.append(decision)

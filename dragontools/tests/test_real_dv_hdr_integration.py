@@ -513,3 +513,111 @@ def test_real_metadata_remux_rejects_sdr_without_publishing(tmp_path):
         service.remux(source, target, hdr10plus=True, dv81=True)
     assert source.read_bytes() == original
     assert not target.exists()
+
+
+def test_real_metadata_remux_reuses_the_scan_after_a_failed_verification(tmp_path, monkeypatch):
+    from dragontools.core import disk_space
+    from dragontools.worker import hdr_scan_recovery
+    from dragontools.worker.dv81_generation_service import HDRMetadataRemuxService
+    from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClient
+
+    exe = Path(os.environ.get("DRAGONTOOLS_HDR10PLUS_GENERATOR_EXE", ""))
+    if not exe.is_file():
+        pytest.skip("Built HDRPlusGenerator.exe not provided by the integration runner")
+    env = external_media_environment()
+    tools = SimpleNamespace(
+        ffprobe=env.ffprobe, ffmpeg=env.ffmpeg, mkvmerge=env.mkvmerge, dovi_tool=env.dovi_tool,
+        hdr10plus_tool=env.hdr10plus_tool, hdr10plus_generator=str(exe),
+    )
+    raw, source, target = (tmp_path / name for name in ("pq.hevc", "base.mkv", "result.mkv"))
+    _make_pq_hevc(ffmpeg=env.ffmpeg, target=raw, frames=12)
+    _run([env.mkvmerge, "-o", str(source), str(raw)])
+    before = _sha256(source)
+    monkeypatch.setattr(hdr_scan_recovery, "app_documents_dir", lambda: tmp_path)
+    service = HDRMetadataRemuxService(tools=tools, logger=lambda *_: None)
+    with monkeypatch.context() as patch:
+        patch.setattr(disk_space.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0))
+        with pytest.raises(OSError, match="Zu wenig freier Speicher"):
+            service.remux(source, target, hdr10plus=True, dv81=True)
+    assert not list(tmp_path.glob(".dragontools-hdr-*"))
+
+    def failed_verification(*_args):
+        raise ValueError("simulated mux verification failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_verify", failed_verification)
+        with pytest.raises(ValueError, match="simulated mux verification failure"):
+            service.remux(source, target, hdr10plus=True, dv81=True)
+    assert _sha256(source) == before
+    assert not target.exists()
+    pending = tmp_path / "HDR-Wiederaufnahme"
+    assert len(list(pending.rglob("*.json"))) == 1
+
+    def rescan_with_new_settings(*_args, **_kwargs):
+        raise RuntimeError("changed settings require a fresh scan")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(HDR10PlusGeneratorClient, "analyze", rescan_with_new_settings)
+        with pytest.raises(RuntimeError, match="changed settings require a fresh scan"):
+            service.remux(source, target, hdr10plus=True, dv81=True,
+                          encoder_options={"hdr10plus_analysis_width": 512})
+
+    def unexpected_scan(*_args, **_kwargs):
+        pytest.fail("the validated scan should have been reused")
+
+    monkeypatch.setattr(HDR10PlusGeneratorClient, "analyze", unexpected_scan)
+    result = service.remux(source, target, hdr10plus=True, dv81=True)
+    assert result.has_hdr10plus and result.has_dv81 and result.output == target
+    assert _sha256(source) == before
+    assert not list(pending.rglob("*.json"))
+
+
+def test_real_autocrop_preview_uses_detected_picture_area(tmp_path, qapp):
+    from dragontools.gui.autocrop_preview_dialog import AutoCropPreviewDialog
+
+    env = external_media_environment()
+    source = tmp_path / "letterbox.mkv"
+    _run([env.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=160x64:r=12:d=4",
+          "-vf", "pad=160:96:0:16", "-c:v", "libx264", str(source)])
+    preview = AutoCropPreviewDialog(
+        str(source), tools=SimpleNamespace(ffmpeg=env.ffmpeg, ffprobe=env.ffprobe, mediainfo=""), parent=None,
+        options={"autocrop_probe_start_s": 0, "autocrop_probe_duration_s": 2}, override={},
+    )
+    preview.worker.run()
+    assert "crop=160:64:0:16" in preview.status.text()
+    assert "Messpunkt bei 0.0 s" in preview.measurements.toPlainText()
+    assert not preview.image.pixmap().isNull()
+
+
+def test_real_hdrplus_edit_preserves_picture_and_dolby_vision(tmp_path):
+    from dragontools.core.hdr10plus_profile_edit import HDR10PLUS_REMOVE, HDR10PLUS_TO_B
+    from dragontools.worker.dv81_generation_service import HDRMetadataRemuxService
+
+    exe = Path(os.environ.get("DRAGONTOOLS_HDR10PLUS_GENERATOR_EXE", ""))
+    if not exe.is_file():
+        pytest.skip("Built HDRPlusGenerator.exe not provided by the integration runner")
+    env = external_media_environment()
+    tools = SimpleNamespace(ffprobe=env.ffprobe, ffmpeg=env.ffmpeg, mkvmerge=env.mkvmerge, dovi_tool=env.dovi_tool,
+                            hdr10plus_tool=env.hdr10plus_tool, hdr10plus_generator=str(exe))
+    raw, plain, source, edited, removed = (tmp_path / name for name in (
+        "raw.hevc", "plain.mkv", "hybrid.mkv", "profile-b.mkv", "without-hdrplus.mkv",
+    ))
+    _make_pq_hevc(ffmpeg=env.ffmpeg, target=raw, frames=12)
+    _run([env.mkvmerge, "-o", str(plain), str(raw)])
+    service = HDRMetadataRemuxService(tools=tools, logger=lambda *_: None)
+    service.remux(plain, source, hdr10plus=True, dv81=True)
+    before = _sha256(source)
+    result = service.edit_hdr10plus(source, edited, action=HDR10PLUS_TO_B,
+                                   encoder_options={"hdr10plus_target_nits": 650})
+    assert result.has_hdr10plus and result.has_dv81
+    result = service.edit_hdr10plus(edited, removed, action=HDR10PLUS_REMOVE)
+    assert not result.has_hdr10plus and result.has_dv81
+    assert _sha256(source) == before
+    metadata = tmp_path / "profile-b.json"
+    _run([env.hdr10plus_tool, "extract", str(edited), "-o", str(metadata)])
+    document = json.loads(metadata.read_text(encoding="utf-8"))
+    assert document["JSONInfo"]["HDR10plusProfile"] == "B"
+    assert {row["TargetedSystemDisplayMaximumLuminance"] for row in document["SceneInfo"]} == {650}
+    assert _run([env.ffmpeg, "-v", "error", "-i", str(source), "-f", "framemd5", "-"]).stdout == _run(
+        [env.ffmpeg, "-v", "error", "-i", str(removed), "-f", "framemd5", "-"],
+    ).stdout

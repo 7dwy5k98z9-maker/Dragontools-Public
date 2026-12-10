@@ -78,7 +78,8 @@ class EncodePlanService:
                 encoder_options=active_options, scale_mode=scale_mode,
             )
 
-        burn_sub_or_vf, sn = self._stream_args.sub_args(input_path, media_info, file_override, container)
+        sub_options = {"audio_plan": audio_plan} if audio_plan is not None else {}
+        burn_sub_or_vf, sn = self._stream_args.sub_args(input_path, media_info, file_override, container, **sub_options)
 
         color_pre_filter, color_post_filters = build_encode_color_filters(
             media_info, pipeline, active_codec, active_options, logger=self._logger, log=self._log)

@@ -47,6 +47,26 @@ def _reset_jellyfin_full_scan_guard() -> None:
     reset_full_scan_guard_for_tests()
 
 
+def test_playback_diagnostics_matches_mapped_file_and_distinguishes_remux():
+    from dragontools.core.jellyfin_playback_diagnostics import playback_diagnostics
+
+    sessions = [{"DeviceName": "LG", "NowPlayingItem": {"Name": "Episode", "Path": "/tv/episode.mkv"},
+                 "PlayState": {"PlayMethod": "Transcode"}, "TranscodingInfo": {
+                     "IsVideoDirect": True, "IsAudioDirect": True, "Container": "mp4",
+                     "TranscodeReasons": ["ContainerNotSupported"],
+                 }}, {"DeviceName": "Leerlauf"}]
+
+    def opener(request, _timeout=None, **_kwargs):
+        assert request.get_method() == "GET" and request.full_url.endswith("/Sessions")
+        return _Response(json.dumps(sessions).encode())
+
+    client = JellyfinClient("http://media.example", "test-token", opener=opener)
+    rows = playback_diagnostics(client.get_sessions(), r"D:\TV\episode.mkv", [PathMapping("TV", "/tv", r"D:\TV")])
+    row, = rows
+    assert row.matches_file and row.method == "Remux (mp4)"
+    assert row.reasons == ("ContainerNotSupported",)
+
+
 
 def test_normalize_server_url_adds_http_and_preserves_base_path() -> None:
     assert normalize_server_url("192.168.1.5:8096/jellyfin/") == "http://192.168.1.5:8096/jellyfin"

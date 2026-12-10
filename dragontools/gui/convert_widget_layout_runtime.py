@@ -59,6 +59,8 @@ class ConvertWidgetLayoutRuntimeMixin:
         quick_row.setSpacing(10)
         quick_row.addStretch(1)
         for spec in QUICK_TOGGLE_SPECS:
+            if spec.attr_name == "dv81_generator_quick_cb" and self.default_codec != "h265":
+                continue
             checkbox = QCheckBox(spec.label)
             checkbox.setChecked(quick_toggle_value(self.settings, spec))
             checkbox.setToolTip(spec.tooltip)

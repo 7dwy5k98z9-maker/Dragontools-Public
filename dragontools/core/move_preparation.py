@@ -20,6 +20,9 @@ from .move_conflicts import (
 )
 
 
+from .move_phase_timing import measure_move_phase
+
+
 class MovePreparationService:
     """Resolve final video names before companions are exposed to Jellyfin."""
 
@@ -70,7 +73,8 @@ class MovePreparationService:
             prepared["same_path"] = True
             return prepared
 
-        conflicts = find_target_conflicts(dst_p, src_p)
+        with measure_move_phase(self._log, src_p, "Konfliktprüfung"):
+            conflicts = find_target_conflicts(dst_p, src_p)
         movie_error,movie_conflicts=validate_movie_replacement(src_p,dst_p,conflicts)
         if movie_error:
             prepared['ready']=False
@@ -142,7 +146,8 @@ class MovePreparationService:
         protected_paths: Iterable[str | os.PathLike] | None = None,
     ) -> dict:
         approved = prepared.get('approved_conflicts', {})
-        current = find_target_conflicts(dst_p, src_p)
+        with measure_move_phase(self._log, src_p, "Konfliktprüfung vor Übergabe"):
+            current = find_target_conflicts(dst_p, src_p)
         if any(not receipt_identity_matches(path, approved.get(str(path))) for path in current):
             self._invalidate(prepared, [str(path) for path in current],
                 'Vorbereitetes Move-Ziel hat sich geändert; Altbestand bleibt erhalten.')

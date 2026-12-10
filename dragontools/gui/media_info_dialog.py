@@ -38,6 +38,7 @@ from ..core.mediainfo_details import (
     build_mediainfo_display_details,
 )
 from .media_info_text_builder import build_media_info_text as _build_media_info_text
+from .playback_diagnostics import JellyfinPlaybackPanel, active_playback_workers
 from .ui_helpers import install_persistent_window_geometry, save_window_geometry
 
 
@@ -47,7 +48,7 @@ _ACTIVE_MEDIA_INFO_THREADS: dict[int, QThread] = {}
 
 def active_media_info_workers() -> tuple[QThread, ...]:
     """Liefert laufende MediaInfo-Worker fuer den globalen App-Shutdown."""
-    return tuple(_ACTIVE_MEDIA_INFO_THREADS.values())
+    return tuple(_ACTIVE_MEDIA_INFO_THREADS.values()) + active_playback_workers()
 
 class _MediaInfoLoadThread(QThread):
     probed = pyqtSignal(object)
@@ -174,6 +175,7 @@ class MediaInfoDialog(QDialog):
         self.tabs.addTab(self.subtitle_table, "Untertitel")
         self.tabs.addTab(self.rules_text, "DragonTools")
         self.tabs.addTab(self.raw_text, "Rohdaten")
+        self.tabs.addTab(JellyfinPlaybackPanel(file_path, self), "Jellyfin-Wiedergabe")
 
         _fill_pair_table(self.overview_table, [("Status", "Medieninfo wird geladen …")])
 

@@ -8,6 +8,7 @@ Spuren derselben Sprache/Forced-Kombination gesetzt.
 """
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -103,7 +104,7 @@ class SubtitleSidecarService:
             subtitle_rules=self._subtitle_rules,
             preserve_burn_candidate=preserve_burn_candidate,
             normalize_override=normalize_override_dict,
-            compute_plan=compute_subtitle_plan,
+            compute_plan=partial(compute_subtitle_plan, container=container),
             build_storage_plan=build_mp4_subtitle_storage_plan,
             sidecars_enabled=mp4_sidecars_enabled,
             additional_sidecars_enabled=additional_sidecars_enabled,

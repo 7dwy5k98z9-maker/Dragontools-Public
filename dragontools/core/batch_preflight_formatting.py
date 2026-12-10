@@ -63,9 +63,9 @@ def _hdr_summary(preview: dict[str, Any]) -> str:
     if video.get("has_dv"):
         profile = video.get("dv_profile")
         label = f"DV P{profile}" if profile else "DV"
-        parts.append(f"{label} erhalten" if preview.get("dv_preserved") else f"{label} erkannt")
+        parts.append(f"{label} erhalten" if preview.get("dv_preserved") else f"{label} entfernen")
     if video.get("has_hdr10plus"):
-        parts.append("HDR10+ erhalten" if preview.get("hdr10plus_preserved") else "HDR10+ erkannt")
+        parts.append("HDR10+ erhalten" if preview.get("hdr10plus_preserved") else "Vorhandenes HDR10+ entfernen")
     if not parts and video.get("is_hdr"):
         parts.append("HDR")
     if not parts:

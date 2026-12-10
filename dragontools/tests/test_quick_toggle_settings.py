@@ -27,6 +27,7 @@ def test_quick_toggle_contract_uses_existing_global_setting_keys():
 
     by_attr = {spec.attr_name: spec for spec in QUICK_TOGGLE_SPECS}
     assert by_attr["hdr10plus_generator_quick_cb"].key == SET_KEY_HDR10PLUS_GENERATOR_ENABLED
+    assert by_attr["dv81_generator_quick_cb"].key == "dv81_generator/enabled"
     assert by_attr["sdr_hdr_quick_cb"].key == SET_KEY_SDR_HDR_ENABLED
     assert by_attr["watch_folder_quick_cb"].key == SET_KEY_WATCH_ENABLED
     assert by_attr["quality_target_quick_cb"].key == SET_KEY_QUALITY_TARGET_ENABLED

@@ -85,7 +85,7 @@ def detect_encode_crop(input_path, pipeline, options, *, imax, src_width, src_he
                         f"Auto-Crop vor Encode normalisiert: {raw_crop} → {crop}."
                     )
         if not crop:
-            logger.info("Auto-Crop: Keine schwarzen Balken erkannt.")
+            logger.info("Auto-Crop: Bild bleibt unbeschnitten.")
         elif pipeline == "dv" or str(pipeline).lower() == "pipeline.dv" or getattr(pipeline, "value", None) == "dv" or getattr(pipeline, "name", "").lower() == "dv":
             logger.info(f"DV+Crop: {crop} → RPU wird nach physischem Crop auf L5=0/0/0/0 normalisiert.")
 

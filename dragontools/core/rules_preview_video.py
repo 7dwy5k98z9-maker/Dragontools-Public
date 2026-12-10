@@ -47,6 +47,12 @@ def even_width_for_height(width: int, height: int, target_height: int) -> int:
     return max(2, int(round(scaled / 2.0)) * 2)
 
 
+def fit_full_hd(width, height):
+    out_width = min(width, 1920, width * 1080 // height)
+    out_height = min(height, 1080, height * 1920 // width)
+    return max(2, out_width // 2 * 2), max(2, out_height // 2 * 2)
+
+
 def build_target_video_preview(
     mi,
     ov: dict[str, Any],
@@ -71,7 +77,9 @@ def build_target_video_preview(
     source_height = int(pv.height)
     scale_mode = scale_mode.strip().lower()
     target_height = {"4k": 2160, "1080p": 1080, "720p": 720, "480p": 480}.get(scale_mode)
-    if strip_only or target_height is None:
+    if scale_mode == "1080p_fit":
+        out_width, out_height = fit_full_hd(source_width, source_height)
+    elif strip_only or target_height is None:
         out_height = source_height
         out_width = source_width
     else:

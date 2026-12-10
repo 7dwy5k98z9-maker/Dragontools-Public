@@ -193,6 +193,36 @@ def test_audio_preview_explains_bitrate_limits_manual_selection_and_processing(m
     assert any("Lautheitsnormalisierung" in note for note in filtered["reasons"])
 
 
+def test_audio_exclusions_are_visible_in_file_and_batch_preview_and_log(monkeypatch):
+    from dragontools.core.batch_preflight import build_batch_preflight_rows
+    from dragontools.core.models import MediaInfo, VideoStream
+    from dragontools.core.rules_preview import build_rules_preview
+    from dragontools.gui.media_info_text_builder import _audio_preview_lines
+    from dragontools.worker.workflow_planning_service import WorkflowPlanningService
+
+    rules = {**_rules(), "fallback_if_no_priority_match": "keep_best"}
+    monkeypatch.setattr("dragontools.rules.audio_plan._load_audio_rules", lambda: rules)
+    streams = [_audio(1, language="jpn", codec="eac3", channels=6, bitrate=224_000),
+               _audio(2, language="jpn", bitrate=200_000),
+               _audio(3, language="jpn", title="Director Commentary")]
+    media = MediaInfo("source.mkv", streams, [], [VideoStream(0, "h264", 128, 72)])
+    preview = build_rules_preview(media.path, media_info=media)
+    dropped = preview["audio"]["excluded_streams"]
+    assert [entry["index"] for entry in dropped] == [1, 3]
+    assert "224 kbit/s" in dropped[0]["reason"] and "428 kbit/s" in dropped[0]["reason"]
+    assert "Kommentarspur" in dropped[1]["reason"]
+    assert preview["audio"]["selected_streams"][0]["default"]
+
+    row, = build_batch_preflight_rows([media.path], preview_builder=lambda *_a, **_kw: preview)
+    exclusions, messages = {}, []
+    plan = compute_audio_track_plan(streams, None, "mkv", rules, explain_selection=True, excluded_reasons=exclusions)
+    planning = object.__new__(WorkflowPlanningService)
+    planning._logger = SimpleNamespace(info=messages.append)
+    planning._log_audio_selection(plan, streams, exclusions)
+    for lines in (_audio_preview_lines(preview), row["decision_reasons"], messages):
+        assert all(any(entry["reason"] in line for line in lines) for entry in dropped)
+
+
 @pytest.mark.parametrize(
     ("channels", "source_codec", "source_bitrate", "expected_codec", "expected_bitrate"),
     [
@@ -330,6 +360,32 @@ def test_generated_extra_stereo_never_inherits_source_default_disposition():
     assert "-disposition:a:0" in args
     assert args[args.index("-disposition:a:0") + 1] == "default"
 
+
+def test_audio_one_standard_track_and_explicit_file_override(qtbot):
+    from PyQt6.QtWidgets import QGridLayout, QWidget
+    from dragontools.gui.convert_override_tracks import _build_audio_rows, _collect_audio_tracks
+    from dragontools.worker.converter_audio_args import build_planned_audio_args
+
+    streams = [_audio(1, codec="eac3", channels=6, bitrate=640_000, default=True), _audio(2, default=True)]
+    rules = {**_rules(), "tracks_per_language": 2}
+    automatic = compute_audio_track_plan(streams, None, "mkv", rules)
+    assert [output_default_for_decision(track) for track in automatic] == [True, False]
+
+    widget = QWidget()
+    qtbot.addWidget(widget)
+    rows = []
+    _build_audio_rows(QGridLayout(widget), streams, {}, "auto", rows)
+    rows[0]["default"].setChecked(True)
+    rows[1]["default"].setChecked(True)
+    assert not rows[0]["default"].isChecked()
+    override = {"audio_mode": "custom", "audio_tracks": _collect_audio_tracks(rows)}
+    manual = compute_audio_track_plan(streams, override, "mkv", rules)
+    assert [output_default_for_decision(track) for track in manual] == [False, True]
+    args = build_planned_audio_args(SimpleNamespace(audio=lambda *_a, **_k: None), manual)
+    assert args[args.index("-disposition:a:0") + 1] == "0"
+    assert args[args.index("-disposition:a:1") + 1] == "default"
+    rows[1]["mode"].setCurrentIndex(rows[1]["mode"].findData("drop"))
+    assert "default" not in _collect_audio_tracks(rows)[1]
 
 
 def test_ffmpeg_audio_language_metadata_uses_iso639_2_tag_for_mp4_and_strip_paths():

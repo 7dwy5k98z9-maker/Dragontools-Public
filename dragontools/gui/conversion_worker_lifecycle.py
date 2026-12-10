@@ -179,6 +179,8 @@ class ConversionWorkerLifecycle:
         worker.file_result.connect(current_run(self._result_service.on_file_result))
         if hasattr(worker, "worker_event") and hasattr(self._result_service, "on_worker_report"):
             worker.worker_event.connect(current_run(self._result_service.on_worker_report))
+        if hasattr(worker, "worker_event") and hasattr(self._progress, "on_worker_phase"):
+            worker.worker_event.connect(current_run(self._progress.on_worker_phase))
         if hasattr(worker, "encode_stage_complete"):
             worker.encode_stage_complete.connect(current_run(self._progress.on_encode_stage_complete))
         worker.progress.connect(current_run(total_progress_slot))

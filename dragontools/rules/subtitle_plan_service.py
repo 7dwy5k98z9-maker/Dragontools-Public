@@ -23,6 +23,8 @@ def compute_subtitle_plan_service(
     media_duration_s: float | None = None,
     audio_rules: dict | None = None,
     apply_audio_language_rules: bool = True,
+    audio_plan=None,
+    container: str = "mkv",
 ) -> SubtitlePlan:
     ov = normalize_override_dict(file_override)
     subtitle_mode = ov.get("subtitle_mode", "auto")
@@ -72,6 +74,7 @@ def compute_subtitle_plan_service(
         plan, audio_streams=audio_streams, file_override=ov,
         subtitle_rules=subtitle_rules, audio_rules=audio_rules,
         apply_audio_language_rules=apply_audio_language_rules,
+        audio_decisions=audio_plan, container=container,
     )
 
 

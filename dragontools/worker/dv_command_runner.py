@@ -7,6 +7,7 @@ from typing import Callable
 
 from .command_formatting import command_to_log_string, is_ffmpeg_command
 from .tool_runner import run_tool
+from .worker_events import emit_file_phase
 
 
 class DVCommandRunner:
@@ -32,6 +33,9 @@ class DVCommandRunner:
         self._no_window_kwargs = no_window_kwargs
         self._temp_state = temp_state
         self._worker = worker
+
+    def report_file_phase(self, path, phase) -> None:
+        emit_file_phase(self._worker, path, phase)
 
     def _reset_command_diagnostics(self, command: list[str], label: str) -> None:
         state = self._temp_state

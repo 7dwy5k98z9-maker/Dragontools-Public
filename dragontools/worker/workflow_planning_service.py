@@ -5,9 +5,11 @@ from ..core.codec_utils import normalize_target_codec, SUPPORTED_TARGET_CODECS
 from ..core.dv81_generation import dv81_generation_plan
 from ..core.encoder_profile_override import effective_encoder_settings
 from ..core.file_override_normalization import effective_strip_only
+from ..core.hdr10plus_profile_edit import require_hdr10plus_profile_b
+from ..core.lang_codes import lang_display
 from ..core.quality_target import QualityTargetConfig
 from ..core.video_rate_control import plan_video_rate, video_rate_description
-from ..rules.audio_plan import compute_audio_track_plan
+from ..rules.audio_plan import compute_audio_track_plan, output_default_for_decision
 from .media_contract import build_expected_media_contract
 from .quality_target_integration import apply_automatic_quality_target
 from .hdr10plus_workflow_policy import should_postprocess_generated_hdr10plus
@@ -104,8 +106,11 @@ class WorkflowPlanningService:
             ctx.generate_hdr10plus = False
             if pipeline == "hdrplus":
                 pipeline = "standard"
-        ctx.audio_plan = None if ctx.strip_only else compute_audio_track_plan(
-            list(getattr(ctx.analysis, "audio_streams", []) or []), override, container,
+        audio_exclusions = {}
+        source_audio = list(getattr(ctx.analysis, "audio_streams", []) or [])
+        ctx.audio_plan = compute_audio_track_plan(
+            source_audio, override, container,
+            explain_selection=True, excluded_reasons=audio_exclusions,
         )
         self._apply_video_rate(ctx, override, container, pipeline)
         geometry = self._plan_quality_target(ctx, pipeline, override)
@@ -144,6 +149,7 @@ class WorkflowPlanningService:
         )
         if ctx.strip_only and not self._config.strip_only:
             self._logger.info("Per-Datei-Modus: Nur remuxen (Strip-Only) aktiv.")
+        self._log_audio_selection(ctx.audio_plan, source_audio, audio_exclusions)
 
         base_dir, output_path = self._output_paths.resolve_output_path(
             ctx.input_path, container, codec=selection_codec
@@ -180,6 +186,18 @@ class WorkflowPlanningService:
             crop_filter=getattr(ctx.plan, "crop", None) if ctx.plan is not None else None,
         )
 
+    def _log_audio_selection(self, plan, streams, exclusions):
+        kept_indices = {decision.stream.index for decision in plan}
+        for decision in plan:
+            index = decision.stream.index
+            if output_default_for_decision(decision):
+                self._logger.info(f"Standard-Tonspur #{index} ({lang_display(decision.stream.language or 'und')}).")
+            if decision.selection_note:
+                self._logger.info(f"Tonspur #{index}: {decision.selection_note}")
+        for stream in streams:
+            if stream.index not in kept_indices and (reason := exclusions.get(stream.index)):
+                self._logger.info(f"Tonspur #{stream.index} ({lang_display(stream.language or 'und')}) entfällt. {reason}")
+
     def _plan_dynamic_metadata(self, ctx, selection, dv81_codec):
         ctx.generate_hdr10plus_postprocess = should_postprocess_generated_hdr10plus(
             selection=selection, strip_only=ctx.strip_only, pipeline=ctx.pipeline,
@@ -201,6 +219,8 @@ class WorkflowPlanningService:
             self._logger.info("HDR10+: SDR→HDR-Ausgabe erhält nach dem Encode generierte dynamische Metadaten.")
         if ctx.generate_hdr10plus or ctx.generate_hdr10plus_postprocess or ctx.dv81_add_hdr10plus:
             profile = "B" if str(ctx.effective_encoder_options.get("hdr10plus_profile", "")).strip().upper() == "B" else "A"
+            if profile == "B" and "_hdr10plus_generator_version" in ctx.effective_encoder_options:
+                require_hdr10plus_profile_b(ctx.effective_encoder_options["_hdr10plus_generator_version"])
             log_hdr(f"HDR10+ Profil {profile} wird aus der fertigen PQ-Ausgabe erzeugt.")
 
     def _apply_video_rate(self, ctx, override, container, pipeline):

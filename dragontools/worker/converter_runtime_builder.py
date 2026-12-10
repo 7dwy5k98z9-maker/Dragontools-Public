@@ -8,6 +8,8 @@ ConversionWorkflowRunner verdrahten.
 """
 from __future__ import annotations
 
+from .workflow_recovery import ConversionRecovery
+
 import inspect
 import json
 import sys
@@ -282,6 +284,7 @@ class ConverterRuntimeBuilder:
             replace_original=worker._job_state.overwrite_original,
             report_callback=worker.log,
             report_record_callback=lambda path, report: self._emit_job_report(worker, path, report),
+            recovery_factory=lambda path: ConversionRecovery(path, log=worker._logger.info),
         )
 
     @staticmethod

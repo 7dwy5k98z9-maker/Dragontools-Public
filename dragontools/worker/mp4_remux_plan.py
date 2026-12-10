@@ -171,6 +171,7 @@ class MP4RemuxPlanner:
             container_copy_supported=True,
             media_duration_s=getattr(media_info, "duration_s", None),
             apply_audio_language_rules=self.apply_audio_rules,
+            container="mp4",
         )
         storage = build_mp4_subtitle_storage_plan(
             subtitle_plan,
