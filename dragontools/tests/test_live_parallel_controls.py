@@ -92,12 +92,14 @@ def test_all_quick_switches_stay_in_one_scrollable_line(qtbot, tmp_path, monkeyp
     monkeypatch.setattr(rules_dialog_storage, "_load", lambda _name: {})
     builder = ConvertWidgetLayoutRuntimeMixin()
     builder.w, builder.settings = owner, owner.settings
+    builder.default_codec = "h265"
     builder._build_file_list_section(QVBoxLayout(owner))
     owner.resize(2200, 300)
     owner.show()
     qtbot.waitUntil(lambda: owner.quick_toggle_scroll.viewport().width() > 1500)
     checkboxes = [getattr(owner, spec.attr_name) for spec in QUICK_TOGGLE_SPECS]
-    assert len(checkboxes) == 10
+    hdr_index = checkboxes.index(owner.hdr10plus_generator_quick_cb)
+    assert checkboxes[hdr_index + 1] is owner.dv81_generator_quick_cb
     assert {checkbox.geometry().center().y() for checkbox in checkboxes} == {checkboxes[0].geometry().center().y()}
     initial_height = owner.quick_toggle_scroll.height()
     owner.resize(1100, 300)
