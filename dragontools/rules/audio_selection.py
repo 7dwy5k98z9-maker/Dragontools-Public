@@ -244,6 +244,17 @@ def _record_rank_exclusions(ranked, limit, rules, excluded_reasons, *, fallback=
         excluded_reasons.setdefault(stream.index, reason + bitrate_reason)
 
 
+def _record_language_exclusions(eligible_streams, seen_indices, priority, excluded_reasons):
+    for stream in eligible_streams:
+        if stream.index in seen_indices or stream.index in excluded_reasons:
+            continue
+        language_in_priority = any(language_matches(stream.language, lang) for lang in priority)
+        excluded_reasons[stream.index] = (
+            "Das Limit für die Anzahl der Sprachen ist erreicht."
+            if language_in_priority else "Die Sprache steht nicht in der Audio-Prioritätenliste."
+        )
+
+
 def choose_audio_stream(
     streams: list[AudioStream],
     rules: dict | None = None,
@@ -323,14 +334,7 @@ def choose_audio_streams(
         return _dedupe_audio_streams(selected)
 
     if excluded_reasons is not None:
-        for stream in eligible_streams:
-            if stream.index in seen_indices or stream.index in excluded_reasons:
-                continue
-            language_in_priority = any(language_matches(stream.language, lang) for lang in priority)
-            excluded_reasons[stream.index] = (
-                "Das Limit für die Anzahl der Sprachen ist erreicht."
-                if language_in_priority else "Die Sprache steht nicht in der Audio-Prioritätenliste."
-            )
+        _record_language_exclusions(eligible_streams, seen_indices, priority, excluded_reasons)
 
     return _dedupe_audio_streams(selected)
 

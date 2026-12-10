@@ -169,6 +169,26 @@ def _move_only_preflight(src, move, checks):
     }, warnings, error
 
 
+def _overwrite_target_checks(src: Path, final_path: Path, requested: Path) -> tuple[list[str], bool]:
+    warnings = []
+    blocked = False
+    temp_dir = requested.parent
+    if temp_dir.exists() and not temp_dir.is_dir():
+        warnings.append(f"Temp-Ziel blockiert durch Datei: {temp_dir}")
+        blocked = True
+    if final_path.exists():
+        try:
+            final_resolved, input_resolved = final_path.resolve(), src.resolve()
+        except Exception:
+            final_resolved, input_resolved = final_path, src
+        if final_resolved != input_resolved:
+            warnings.append(f"Zieldatei existiert bereits: {final_path.name}")
+            blocked = True
+    if requested.exists():
+        warnings.append(f"Alte temporäre Ausgabedatei vorhanden: {requested.name}")
+    return warnings, blocked
+
+
 def filesystem_preflight(
     path: str,
     preview: dict[str, Any],
@@ -226,23 +246,11 @@ def filesystem_preflight(
     output_path = Path(paths["output_path"])
     final_path = Path(paths["final_output_path"])
     if overwrite_original:
-        temp_dir = output_path.parent
-        if temp_dir.exists() and not temp_dir.is_dir():
-            warnings.append(f"Temp-Ziel blockiert durch Datei: {temp_dir}")
-            error = True
-        if final_path.exists():
-            try:
-                final_resolved = final_path.resolve()
-                input_resolved = src.resolve()
-            except Exception:
-                final_resolved = final_path
-                input_resolved = src
-            if final_resolved != input_resolved:
-                warnings.append(f"Zieldatei existiert bereits: {final_path.name}")
-                error = True
-        requested = Path(paths["requested_output_path"])
-        if requested.exists():
-            warnings.append(f"Alte temporäre Ausgabedatei vorhanden: {requested.name}")
+        overwrite_warnings, overwrite_blocked = _overwrite_target_checks(
+            src, final_path, Path(paths["requested_output_path"]),
+        )
+        warnings.extend(overwrite_warnings)
+        error = error or overwrite_blocked
 
     for checked_path in (output_path, final_path):
         if len(str(checked_path)) >= LONG_PATH_WARNING_LENGTH:
