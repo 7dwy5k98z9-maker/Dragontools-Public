@@ -218,6 +218,8 @@ def test_iso_ffmpeg_fallback_detects_largest_dvd_vob_group(tmp_path):
 
 
 def test_iso_process_uses_ffmpeg_fallback_when_makemkv_scan_has_no_titles(tmp_path):
+    from dragontools.worker.iso_models import FFMPEG_FALLBACK_TITLE_ID
+
     thread = _iso_thread()
     iso = tmp_path / "Film.iso"
     iso.write_bytes(b"iso")
@@ -225,6 +227,7 @@ def test_iso_process_uses_ffmpeg_fallback_when_makemkv_scan_has_no_titles(tmp_pa
     calls: list[tuple[str, str]] = []
 
     thread._scan_titles = lambda path: []
+    thread._scan_ffmpeg_fallback_titles = lambda path: [{"id": FFMPEG_FALLBACK_TITLE_ID}]
 
     def fake_fallback(path, output_dir):
         calls.append((path, output_dir))

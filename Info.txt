@@ -1,4 +1,4 @@
-Dragon Tools V10.0.4 - Build-Hinweise
+Dragon Tools V10.0.5 - Build-Hinweise
 =====================================
 
 Diese Hinweise gelten für den aktuellen DragonTools-Quellstand unter Windows 10/11.

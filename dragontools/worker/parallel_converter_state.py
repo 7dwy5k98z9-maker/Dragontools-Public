@@ -23,6 +23,7 @@ class ParallelQueueState:
     file_progress_pct: dict[str, int] = field(default_factory=dict)
     terminal_inputs: set[str] = field(default_factory=set)
     postprocessing_inputs: set[str] = field(default_factory=set)
+    crop_reviews: dict = field(default_factory=dict)
     dv_postprocessing_inputs: set[str] = field(default_factory=set)
     display_index_by_path: Mapping[str, int] = field(default_factory=dict)
     file_keys: set[str] = field(default_factory=set)

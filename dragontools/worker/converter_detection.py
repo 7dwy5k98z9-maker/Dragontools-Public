@@ -107,12 +107,16 @@ def _crop_envelope_from_output(raw: str, *, source_w: int, source_h: int) -> Cro
         rect.width > 0 and rect.height > 0
         and rect.x + rect.width <= source_w and rect.y + rect.height <= source_h
     )]
-    if not valid:
+    return _crop_envelope(valid)
+
+
+def _crop_envelope(rectangles):
+    if not rectangles:
         return None
-    left = min(rect.x for rect in valid)
-    top = min(rect.y for rect in valid)
-    right = max(rect.x + rect.width for rect in valid)
-    bottom = max(rect.y + rect.height for rect in valid)
+    left = min(rect.x for rect in rectangles)
+    top = min(rect.y for rect in rectangles)
+    right = max(rect.x + rect.width for rect in rectangles)
+    bottom = max(rect.y + rect.height for rect in rectangles)
     return CropRect(right - left, bottom - top, left, top)
 
 
@@ -142,7 +146,7 @@ class ConverterDetectionHelper:
         probe_duration_s: int = 45,
         interval_s: int = 600,
         duration_s: float | None = None,
-        *, statistical_options: dict | None = None,
+        *, statistical_options: dict | None = None, on_disagreement=None,
     ) -> str | None:
         """
         Cropdetect via ffmpeg. Alignment: mod 2 (Codec-Pflicht).
@@ -176,44 +180,14 @@ class ConverterDetectionHelper:
                 f"je {probe_duration_s:.1f} s; Startzeiten: "
                 + ", ".join(f"{offset:.1f} s" for offset in offsets)
             )
-        raw_parts: list[str] = []
-        try:
-            for offset in offsets:
-                cmd = [
-                    _tools(worker).ffmpeg, "-hide_banner", "-ss", str(offset), "-i", path,
-                    "-t", str(probe_duration_s), "-vf", "cropdetect=limit=0.08:round=2:reset=1",
-                    "-an", "-sn", "-f", "null", "-",
-                ]
-                r = self._probe_runner(cmd, max(20, probe_duration_s + 45))
-                if getattr(r, "returncode", 0) != 0:
-                    worker.log(
-                        f"⚠️ Auto-Crop-Probe bei Offset {offset}s fehlgeschlagen "
-                        f"(rc={getattr(r, 'returncode', '?')}); Ergebnis wird ignoriert.",
-                        "warn",
-                    )
-                    if mode == "statistical":
-                        worker.log("Statistische Auto-Crop-Analyse unvollständig; Bild bleibt unbeschnitten.", "warn")
-                        return None
-                    continue
-                part = (r.stderr or "") + (r.stdout or "")
-                rectangle = _crop_envelope_from_output(part, source_w=w, source_h=h)
-                if self._on_crop_sample is not None:
-                    self._on_crop_sample(offset, rectangle)
-                if rectangle is not None:
-                    worker._logger.info(f"Auto-Crop-Messpunkt bei {offset:.1f} s: {rectangle.as_filter()}")
-                elif mode == "statistical":
-                    worker.log(f"Statistische Auto-Crop-Probe bei {offset:.1f} s ohne verwertbare Bildfläche; kein Beschnitt.", "warn")
-                    return None
-                raw_parts.append(part)
-        except Exception as e:
-            worker.log(
-                f"⚠️ Auto-Crop-Erkennung fehlgeschlagen bei {Path(path).name}: {e}",
-                "warn",
-            )
-            worker.log(traceback.format_exc(), "error")
+        samples = self._measure_crop_samples(path, w, h, offsets, probe_duration_s, mode)
+        if samples is None:
             return None
-        raw = "\n".join(raw_parts)
-        raw_crop = _crop_envelope_from_output(raw, source_w=w, source_h=h)
+        raw_crop = _crop_envelope([rectangle for _, rectangle in samples])
+        if on_disagreement is not None:
+            credible = [(offset, rect) for offset, rect in samples if rect.width >= w * 0.5 and rect.height >= h * 0.5]
+            if len({rectangle for _, rectangle in credible}) > 1:
+                raw_crop = on_disagreement(credible, w, h)
         if raw_crop is None:
             worker.log("Auto-Crop ohne verwertbare Messergebnisse.", "warn")
             return None
@@ -249,12 +223,51 @@ class ConverterDetectionHelper:
         crop = f"crop={cw}:{ch}:{cx}:{cy}"
         mode_note = {"multi": "Mehrpunkt", "statistical": "Statistische Mehrpunktanalyse"}.get(mode, "Einzelpunkt")
         worker._logger.info(
-            f"Auto-Crop: {crop} ({mode_note}, Quelle: {w}x{h}, beschnitten: {w-cw}×{h-ch}px; "
-            "alle erkannten Bildbereiche bleiben erhalten)"
+            f"Auto-Crop: {crop} ({mode_note}, Quelle: {w}x{h}, beschnitten: {w-cw}×{h-ch}px)"
         )
         return crop
 
     # ------------------------------------------------------------------
+    def _measure_crop_samples(self, path, w, h, offsets, probe_duration_s, mode):
+        worker = self.worker
+        samples = []
+        try:
+            for offset in offsets:
+                cmd = [
+                    _tools(worker).ffmpeg, "-hide_banner", "-ss", str(offset), "-i", path,
+                    "-t", str(probe_duration_s), "-vf", "cropdetect=limit=0.08:round=2:reset=1",
+                    "-an", "-sn", "-f", "null", "-",
+                ]
+                r = self._probe_runner(cmd, max(20, probe_duration_s + 45))
+                if getattr(r, "returncode", 0) != 0:
+                    worker.log(
+                        f"⚠️ Auto-Crop-Probe bei Offset {offset}s fehlgeschlagen "
+                        f"(rc={getattr(r, 'returncode', '?')}); Ergebnis wird ignoriert.",
+                        "warn",
+                    )
+                    if mode == "statistical":
+                        worker.log("Statistische Auto-Crop-Analyse unvollständig; Bild bleibt unbeschnitten.", "warn")
+                        return None
+                    continue
+                part = (r.stderr or "") + (r.stdout or "")
+                rectangle = _crop_envelope_from_output(part, source_w=w, source_h=h)
+                if self._on_crop_sample is not None:
+                    self._on_crop_sample(offset, rectangle)
+                if rectangle is not None:
+                    samples.append((offset, rectangle))
+                    worker._logger.info(f"Auto-Crop-Messpunkt bei {offset:.1f} s: {rectangle.as_filter()}")
+                elif mode == "statistical":
+                    worker.log(f"Statistische Auto-Crop-Probe bei {offset:.1f} s ohne verwertbare Bildfläche; kein Beschnitt.", "warn")
+                    return None
+        except Exception as e:
+            worker.log(
+                f"⚠️ Auto-Crop-Erkennung fehlgeschlagen bei {Path(path).name}: {e}",
+                "warn",
+            )
+            worker.log(traceback.format_exc(), "error")
+            return None
+        return samples
+
     def detect_imax_auto(
         self,
         path: str,

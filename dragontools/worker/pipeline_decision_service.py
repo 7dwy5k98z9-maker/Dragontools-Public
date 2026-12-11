@@ -71,20 +71,17 @@ class PipelineDecisionService:
             global_preserve_dv = False
             global_preserve_hdrplus = False
 
+        if file_override is None:
+            file_override = self._file_overrides.get(input_path)
+        standard_container, dv_container = self._output_containers(file_override)
         selection = resolve_pipeline_context(
             media_info,
             codec=codec,
-            file_override=(self._file_overrides.get(input_path) if file_override is None else file_override),
+            file_override=file_override,
             global_preserve_dv=global_preserve_dv,
             global_preserve_hdrplus=global_preserve_hdrplus,
-            standard_container=settings_text(
-                self._settings, SET_KEY_OUTPUT_CONTAINER_STANDARD, DEFAULT_OUTPUT_CONTAINER_STANDARD,
-                allowed=("mkv", "mp4"),
-            ),
-            dv_container=settings_text(
-                self._settings, SET_KEY_OUTPUT_CONTAINER_DV, DEFAULT_OUTPUT_CONTAINER_DV,
-                allowed=("mkv", "mp4"),
-            ),
+            standard_container=standard_container,
+            dv_container=dv_container,
             hdr10plus_generator_enabled=_safe_bool(
                 encoder_options.get("hdr10plus_generator_enabled", False), False
             ),
@@ -169,6 +166,16 @@ class PipelineDecisionService:
         pipeline = selected_pipeline.value if hasattr(selected_pipeline, "value") else str(selected_pipeline)
         container = str(selection["container"])
         return pipeline, container
+
+    def _output_containers(self, file_override):
+        if (file_override or {}).get("_autocrop_keep_forced"):
+            return "mkv", "mkv"
+        return (
+            settings_text(self._settings, SET_KEY_OUTPUT_CONTAINER_STANDARD, DEFAULT_OUTPUT_CONTAINER_STANDARD,
+                          allowed=("mkv", "mp4")),
+            settings_text(self._settings, SET_KEY_OUTPUT_CONTAINER_DV, DEFAULT_OUTPUT_CONTAINER_DV,
+                          allowed=("mkv", "mp4")),
+        )
 
     @staticmethod
     def _source_summary(media_info, source_codec: str) -> str:

@@ -64,6 +64,7 @@ class MoveThread(
         conflict_mode="skip",
         episode_replacement_mode="auto",
         log_file_path=None,
+        move_log_context=None,
         sidecar_outputs_by_video: "dict[str, list[str]] | None" = None,
         move_journal_root=None,
         supersedes_journal_path: str | None = None,
@@ -103,8 +104,10 @@ class MoveThread(
         self._pause_ev.set()
         self._responses: dict = {}
         self._events: dict = {}
+        self._move_log_context = dict(move_log_context or {})
         self._logger = create_worker_logger(
             gui_callback=self.log_line.emit, log_file_path=log_file_path, job_name="Verschieben",
+            move_log_context=self._move_log_context,
         )
         self.log_file_path = str(self._logger.log_file) if self._logger.log_file else None
         self._move_journal_root = move_journal_root

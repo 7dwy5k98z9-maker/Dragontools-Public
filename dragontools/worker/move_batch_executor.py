@@ -92,6 +92,7 @@ class MoveBatchExecutor:
         file_moved: Callable[[str], None] | None = None,
         diagnostic_target_for: Callable[[str], object] | None = None,
         diagnostic_sidecars_for: Callable[[str], Iterable[str]] | None = None,
+        select_file_log: Callable[[str], None] | None = None,
     ) -> None:
         self._files = files
         self._router = router
@@ -111,6 +112,7 @@ class MoveBatchExecutor:
         self._progress_hook = progress_hook
         self._file_counted = file_counted
         self._file_moved = file_moved
+        self._select_file_log = select_file_log
         self._diagnostic_target_for = diagnostic_target_for or (lambda _path: None)
         self._diagnostic_sidecars_for = diagnostic_sidecars_for or (lambda _path: ())
         self.result = MoveBatchResult()
@@ -190,6 +192,7 @@ class MoveBatchExecutor:
             if self._is_immediate_abort():
                 break
 
+            invoke_callback(self._select_file_log, path)
             source_probe = probe_move_source(path)
             if not source_probe.available:
                 self._log_unavailable_source(path, source_probe)

@@ -19,6 +19,7 @@ class ISOProcessorHostMixin:
 
     def reset_scan_error(self) -> None:
         self._last_scan_error = None
+        self._last_ffmpeg_fallback_error = None
 
     def log_message(self, message: str, level: str = "info") -> None:
         self._log(message, level)
@@ -52,3 +53,6 @@ class ISOProcessorHostMixin:
 
     def extract_with_ffmpeg_fallback(self, path: str, output_dir: str) -> bool:
         return self._extract_with_ffmpeg_fallback(path, output_dir)
+
+    def extract_ffmpeg_dvd_titles(self, path: str, title_ids: list[int], output_dir: str) -> bool:
+        return self._extract_ffmpeg_dvd_titles(path, title_ids, output_dir)

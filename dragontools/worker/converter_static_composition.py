@@ -73,6 +73,7 @@ def build_static_converter_services(
         stream_args_helper=services.stream_args,
         log=worker.log,
         logger=logger,
+        allow_crop_review=lambda: hasattr(worker, "_autocrop_reviews"),
     )
     services.result = WorkerConversionResultService(
         logger=logger,

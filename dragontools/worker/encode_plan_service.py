@@ -4,6 +4,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .encode_geometry_plan import EncodeGeometry, detect_encode_imax, detect_encode_crop
+from .autocrop_review import AutoCropReviewRequired, majority_crop, source_stamp
+from .crop_geometry import CropRect, normalize_crop_filter
 from .encode_plan import EncodePlan
 from .encoder_args import _scale
 from .encode_color_plan import build_encode_color_filters, _is_dv5_source
@@ -27,6 +29,7 @@ class EncodePlanService:
         stream_args_helper,
         log,
         logger,
+        allow_crop_review=None,
     ) -> None:
         self._codec = codec
         self._encoder_options = deepcopy(encoder_options)
@@ -37,22 +40,50 @@ class EncodePlanService:
         self._stream_args = stream_args_helper
         self._log = log
         self._logger = logger
+        self._allow_crop_review = allow_crop_review or (lambda: False)
 
     def prepare_geometry(
         self, input_path, media_info, pipeline, file_override, *,
         encoder_options: dict | None = None, scale_mode: str | None = None,
     ) -> EncodeGeometry:
         options = self._encoder_options if encoder_options is None else encoder_options
+        scale = _scale(scale_mode or self._scale_mode)
+        choice = file_override.get("_autocrop_choice")
+        stamp = file_override.get("_autocrop_stamp")
+        if choice and stamp and tuple(stamp) != source_stamp(input_path):
+            self._log("Auto-Crop: Quelle seit der Freigabe geändert. Neue Messung.", "warn")
+            file_override.pop("_autocrop_choice", None)
+            file_override.pop("_autocrop_stamp", None)
+            choice = None
+        if choice:
+            video = media_info.primary_video
+            crop = normalize_crop_filter(choice, source_width=video.width, source_height=video.height) if choice.startswith("crop=") else None
+            return EncodeGeometry(crop=crop, scale=scale, preserve_forced=choice == "imax")
         imax, src_width, src_height, duration_s = detect_encode_imax(
             input_path, media_info, file_override, options,
             detect_imax_auto=self._detect_imax_auto,
             probe_duration_ms=self._probe_duration_ms, log=self._log)
+        policy = options.get("autocrop_disagreement")
+        auto_imax = False
+
+        def choose(samples, width, height):
+            nonlocal auto_imax
+            if policy == "manual":
+                raise AutoCropReviewRequired(input_path, width, height, samples)
+            if policy == "imax":
+                auto_imax = True
+                self._log("🎬 Abweichende Auto-Crop-Messpunkte: IMAX aktiviert.", "info")
+                return CropRect(width, height, 0, 0)
+            return majority_crop(samples, width, height)
+
         crop = detect_encode_crop(
             input_path, pipeline, options,
             imax=imax, src_width=src_width, src_height=src_height,
             detected_duration_s=duration_s, detect_crop=self._detect_crop,
-            probe_duration_ms=self._probe_duration_ms, log=self._log, logger=self._logger)
-        return EncodeGeometry(crop=crop, scale=_scale(scale_mode or self._scale_mode))
+            probe_duration_ms=self._probe_duration_ms, log=self._log, logger=self._logger,
+            on_disagreement=choose if policy in {"majority", "imax"} or
+                (policy == "manual" and self._allow_crop_review()) else None)
+        return EncodeGeometry(crop=crop, scale=scale, preserve_forced=auto_imax)
 
     def prepare_encode_plan(
         self,

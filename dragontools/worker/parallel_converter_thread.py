@@ -22,9 +22,11 @@ from .parallel_converter_state import ParallelQueueState, ParallelResultState, P
 from .parallel_worker_launcher import ParallelWorkerLauncher
 from .dv_postprocess_gate import DVPostprocessGate
 from .parallel_queue_coordination import coordinated_change, canonical_owned_input
+from .parallel_autocrop_review import ParallelAutoCropReviewMixin
 
 
 class ParallelConverterThread(
+    ParallelAutoCropReviewMixin,
     ParallelConverterCompatibilityMixin,
     ParallelConverterQueueMixin,
     ParallelConverterControlMixin,
@@ -42,6 +44,7 @@ class ParallelConverterThread(
     log_line = pyqtSignal(str)
     worker_event = pyqtSignal(object)
     dv_crop_decision_requested = pyqtSignal(object)
+    autocrop_reviews_changed = pyqtSignal()
     finished = pyqtSignal()
 
     def __init__(
@@ -192,6 +195,7 @@ class ParallelConverterThread(
 
     @coordinated_change
     def _on_child_finished(self, child: ConverterThread) -> None:
+        self._hold_child_crop_reviews(child)
         self._child_results.on_finished(
             child,
             abort_requested=self.abort_requested,

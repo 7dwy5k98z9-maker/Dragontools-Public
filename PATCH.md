@@ -1,14 +1,22 @@
-# Dragon Tools – Patchprotokoll bis Version 10.0.4
+# Dragon Tools – Patchprotokoll bis Version 10.0.5
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 10.0.4
+**Zielversion / aktueller Stand:** Dragon Tools 10.0.5
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 10.12.2026
+**Letzte Aktualisierung:** 11.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
 ---
+
+## Umgesetzt in 10.0.5
+
+- Der ISO-Tab liest den tatsächlichen DVD-Titel mit FFmpeg, wenn MakeMKV keine Titelliste liefert. ISO-/IMG-Dateien und Disc-Ordner lassen sich per Drag-and-drop hinzufügen. Bei leerem Zielpfad wird die MKV neben der jeweiligen Eingabe abgelegt.
+- Bei unterschiedlichen Auto-Crop-Messpunkten kann DragonTools die gesamte Bildfläche schützen, nach Mehrheit entscheiden, IMAX aktivieren oder eine manuelle Freigabe anfordern. Bei Gleichstand schützt die Mehrheitsoption alle gleich häufig erkannten Bildbereiche.
+- Die manuelle Freigabe zeigt Bildbeispiele mit Crop-Rahmen. Wartende Dateien geben ihren Worker-Platz frei und stehen nach der Freigabe wieder in der Warteschlange. IMAX erhält erzwungene Untertitel als MKV-Spuren.
+- Verschiebeprotokolle tragen den jeweiligen Modus im Namen. Beim Verschieben nach jeder Datei werden die Einzelprotokolle in einem gemeinsamen datierten Ordner abgelegt. Das vollständige Protokoll heißt Complet Log mit Datum und Uhrzeit.
+- Auto-Crop-Vorschau und kurzer Wiedergabetest sind im Kontextmenü an Symbolen erkennbar.
 
 ## Umgesetzt in 10.0.4
 

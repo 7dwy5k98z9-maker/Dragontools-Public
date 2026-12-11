@@ -2,6 +2,8 @@
 """Fassade für Datei-Ergebnisse und Abschluss eines Konvertierungslaufs."""
 from __future__ import annotations
 
+from ..core.move_log_naming import move_log_stamp
+
 from datetime import datetime
 from typing import TYPE_CHECKING, Callable
 
@@ -95,6 +97,11 @@ class ConversionResultService(
                 deadline = next_move_time(datetime.now(), selected_time)
                 self._move_timer.start()
         self._move_schedule = ConversionMoveSchedule(timing, deadline)
+        self._state.move_log_context = {
+            "timing": timing.value if timing else None,
+            "deadline": deadline.isoformat() if deadline else None,
+            "stamp": move_log_stamp(datetime.now()),
+        }
         if self._get_target_paths is not None:
             self._state.scheduled_move_run = scheduled_run_context(
                 self._state, self._move_schedule, self._get_target_paths,

@@ -29,13 +29,15 @@ def create_worker_logger(
     settings=None,
     log_file_path: str | Path | None = None,
     job_name: str = "Auftrag",
+    move_log_context: dict | None = None,
 ) -> "DragonLogger":
     """Erzeugt Worker-Logger aus der globalen Logging-Konfiguration."""
     enabled, base_root = log_settings_from_qsettings(settings)
     log_dir = Path(log_file_path).parent if log_file_path else (
         log_month_dir(base_root) if enabled else Path(base_root) / "Logging"
     )
-    return DragonLogger(log_dir, log_enabled=enabled, gui_callback=gui_callback, job_name=job_name)
+    return DragonLogger(log_dir, log_enabled=enabled, gui_callback=gui_callback,
+                        job_name=job_name, move_log_context=move_log_context)
 
 
 class DragonLogger(DragonLoggerMessageMixin):
@@ -48,6 +50,7 @@ class DragonLogger(DragonLoggerMessageMixin):
         gui_callback: Callable[[str], None] | None = None,
         *,
         job_name: str = "Auftrag",
+        move_log_context: dict | None = None,
     ) -> None:
         self.log_enabled = log_enabled
         self.log_dir = Path(log_dir)
@@ -57,6 +60,7 @@ class DragonLogger(DragonLoggerMessageMixin):
         # creation fails.  _write() is deliberately fail-soft and may still be
         # called in both cases.
         self.long_log_file: Path | None = None
+        self.move_file_log: Path | None = None
 
         # Diagnose-Zähler für stille Ausfälle. Ohne diese Zähler konnte ein
         # kaputter Log-Pfad (volle Platte, kein Schreibrecht, GUI-Callback
@@ -72,14 +76,16 @@ class DragonLogger(DragonLoggerMessageMixin):
 
         if self.log_enabled:
             try:
+                now = datetime.now()
+                if move_log_context is not None:
+                    from .move_log_naming import move_log_paths
+                    self.log_dir, self.log_file, self.long_log_file = move_log_paths(self.log_dir, move_log_context, now)
+                else:
+                    ts = now.strftime("%d.%m.%Y_%H-%M-%S_%f")
+                    token = f"p{os.getpid()}_{uuid.uuid4().hex[:8]}"
+                    self.log_file = self.log_dir / f"{job_name}_Kurzlog_{ts}_{token}.txt"
+                    self.long_log_file = self.log_dir / f"Complet Log {ts}_{token}.txt"
                 self.log_dir.mkdir(parents=True, exist_ok=True)
-                # A logging session owns its files.  Minute-level names made
-                # unrelated workers started close together append to the same
-                # files while guarding them with different locks.
-                ts = datetime.now().strftime("%d.%m.%Y_%H-%M-%S_%f")
-                token = f"p{os.getpid()}_{uuid.uuid4().hex[:8]}"
-                self.log_file = self.log_dir / f"{job_name}_Kurzlog_{ts}_{token}.txt"
-                self.long_log_file = self.log_dir / f"{job_name}_Vollprotokoll_{ts}_{token}.txt"
             except Exception as exc:
                 # mkdir selbst kann scheitern (z.B. UNC-Pfad offline).
                 # Keine Exception durchreichen - Logging darf die App nicht
@@ -146,6 +152,9 @@ class DragonLogger(DragonLoggerMessageMixin):
                 with self._write_lock:
                     with open(long_target, "a", encoding="utf-8") as f:
                         f.write(line + "\n")
+                    if self.move_file_log is not None:
+                        with self.move_file_log.open("a", encoding="utf-8") as f:
+                            f.write(line + "\n")
             except Exception as exc:
                 # Logging darf nie eine Exception weitergeben, aber
                 # stillschweigendes Schlucken hat in der Vergangenheit

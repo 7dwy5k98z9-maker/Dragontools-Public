@@ -124,7 +124,7 @@ class PreFlightDialog(QDialog):
                 widget.mark_metadata_lookup_started(online_enabled)
             else:
                 widget.mark_metadata_lookup_started()
-        self._refresh_start_state()
+        self.refresh_start_state()
         if not jobs:
             return
 
@@ -160,7 +160,7 @@ class PreFlightDialog(QDialog):
             widget.mark_metadata_lookup_started(online_enabled)
         else:
             widget.mark_metadata_lookup_started()
-        self._refresh_start_state()
+        self.refresh_start_state()
 
         local_queue: queue.Queue = queue.Queue()
         thread = threading.Thread(
@@ -184,7 +184,7 @@ class PreFlightDialog(QDialog):
                     if timer in self._metadata_single_timers:
                         self._metadata_single_timers.remove(timer)
                     self._metadata_request_guard.finish(widget, request_generation)
-                    self._refresh_start_state()
+                    self.refresh_start_state()
                     return
                 self._apply_lookup_result(
                     widget, request_generation, expected_identity, (str(result_kind), str(_result_key)), suggestion,
@@ -227,7 +227,7 @@ class PreFlightDialog(QDialog):
                     self._metadata_timer = None
                 for widget, generation in self._metadata_targets.values():
                     self._metadata_request_guard.finish(widget, generation)
-                self._refresh_start_state()
+                self.refresh_start_state()
                 return
             target = self._metadata_targets.get((kind, key))
             if target is not None:
@@ -243,12 +243,12 @@ class PreFlightDialog(QDialog):
                 apply_metadata_result(widget, suggestion)
         finally:
             guard.finish(widget, generation)
-            self._refresh_start_state()
+            self.refresh_start_state()
 
     def _start_allowed(self) -> bool:
         return self._metadata_started and self._metadata_request_guard.pending_count == 0
 
-    def _refresh_start_state(self) -> None:
+    def refresh_start_state(self) -> None:
         pending = self._metadata_request_guard.pending_count
         searching = not self._start_allowed()
         waiting_choice = not searching and any(not widget.validate()[0] for widget in self._widgets)

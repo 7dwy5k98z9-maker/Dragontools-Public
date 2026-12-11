@@ -97,7 +97,8 @@ class DVSubtitleMuxService:
                 "info",
             )
 
-        selected = mkv_internal_subtitle_streams(selected, subtitle_rules=self._subtitle_rules)
+        selected = mkv_internal_subtitle_streams(selected, subtitle_rules=self._subtitle_rules,
+            keep_forced=bool((file_override or {}).get("_autocrop_keep_forced")))
 
         jobs: list[DVSubtitleJob] = []
         seen: set[int] = set()

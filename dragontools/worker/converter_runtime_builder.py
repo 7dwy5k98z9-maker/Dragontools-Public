@@ -285,6 +285,7 @@ class ConverterRuntimeBuilder:
             report_callback=worker.log,
             report_record_callback=lambda path, report: self._emit_job_report(worker, path, report),
             recovery_factory=lambda path: ConversionRecovery(path, log=worker._logger.info),
+            crop_review_callback=getattr(worker, "_autocrop_reviews", {}).setdefault,
         )
 
     @staticmethod

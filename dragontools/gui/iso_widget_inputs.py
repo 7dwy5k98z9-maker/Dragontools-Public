@@ -5,6 +5,8 @@ from pathlib import Path
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFileDialog
 
+from ..core.path_syntax import path_compare_key
+
 
 class ISOWidgetInputMixin:
     """Input-list, output-path and explicit title selection behavior."""
@@ -17,18 +19,22 @@ class ISOWidgetInputMixin:
         if self.input_list is None:
             return
         existing = {
-            str(Path(self.input_list.item(i).text()).resolve())
+            path_compare_key(self.input_list.item(i).text())
             for i in range(self.input_list.count())
         }
         added = 0
         for raw in paths:
             if not raw:
                 continue
-            path = str(Path(raw).resolve())
-            if path in existing:
+            source = Path(raw)
+            if not (source.is_dir() or source.is_file() and source.suffix.casefold() in {".iso", ".img"}):
+                continue
+            path = str(source.resolve())
+            key = path_compare_key(path)
+            if key in existing:
                 continue
             self.input_list.addItem(path)
-            existing.add(path)
+            existing.add(key)
             added += 1
         if added:
             self._append_log(f"ℹ️ {added} Eingabe(n) hinzugefügt.")
@@ -38,7 +44,7 @@ class ISOWidgetInputMixin:
             self,
             "ISO-Dateien auswählen",
             "",
-            "ISO-Dateien (*.iso);;Alle Dateien (*)",
+            "Disc-Images (*.iso *.img);;Alle Dateien (*)",
         )
         self._add_paths(paths)
 

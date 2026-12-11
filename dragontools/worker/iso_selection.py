@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from statistics import median
 
+_MIN_EPISODE_SECONDS = 10 * 60
+
 
 def _title_id(title: dict) -> int | None:
     try:
@@ -44,7 +46,7 @@ def detect_series_episode_titles(
 ) -> list[int]:
     """Erkennt eine Gruppe ähnlich langer Titel als Serienepisoden.
 
-    Die Erkennung arbeitet ausschließlich mit MakeMKV-Titelmetadaten und bleibt
+    Die Erkennung arbeitet mit den Metadaten der gescannten Titel und bleibt
     deshalb Qt-unabhängig. Für jeden gültigen Titel wird eine Laufzeitgruppe um
     dessen Dauer gebildet; anschließend wird einmal um den Gruppenmedian
     rezentriert. Gewonnen hat die größte Gruppe. Bei gleicher Gruppengröße wird
@@ -98,7 +100,7 @@ def detect_series_episode_titles(
             sum(entry[2] for entry in item[0]),
         ),
     )
-    return [entry[0] for entry in sorted(group, key=lambda entry: entry[0])]
+    return [entry[0] for entry in sorted(group, key=lambda entry: abs(entry[0]))]
 
 
 def choose_auto_titles(
@@ -108,16 +110,28 @@ def choose_auto_titles(
     duration_tolerance: float = 0.15,
 ) -> tuple[list[int], bool]:
     """Liefert automatische Titel-IDs und ob eine Serien-Disc erkannt wurde."""
+    main_title = choose_main_title(titles)
     if detect_series_disc:
+        eligible = [title for title in titles if _duration(title) >= _MIN_EPISODE_SECONDS] or titles
         episodes = detect_series_episode_titles(
-            titles,
+            eligible,
             duration_tolerance=duration_tolerance,
         )
-        if episodes:
+        if episodes and _series_group_matches_disc(eligible, episodes, main_title, duration_tolerance):
             return episodes, True
 
-    main_title = choose_main_title(titles)
     return ([main_title] if main_title is not None else []), False
+
+
+def _series_group_matches_disc(titles, episodes, main_title, tolerance):
+    if main_title in episodes:
+        return True
+    runtimes = {_title_id(title): _duration(title) for title in titles}
+    combined = sum(runtimes[episode] for episode in episodes)
+    longest = runtimes.get(main_title, 0)
+    # A longer "play all" entry should approximately match the combined episodes.
+    # Otherwise a set of similar extras must not displace a standalone feature.
+    return abs(longest - combined) <= combined * max(tolerance, 0.1)
 
 
 __all__ = ["choose_auto_titles", "choose_main_title", "detect_series_episode_titles"]

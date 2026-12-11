@@ -107,6 +107,7 @@ def test_statistical_controls_persist_and_follow_mode(qtbot, tmp_path, monkeypat
     dialog.autocrop_mode_combo.setCurrentIndex(dialog.autocrop_mode_combo.findData("statistical"))
     assert not dialog.autocrop_start_spin.isEnabled() and not dialog.autocrop_interval_spin.isEnabled()
     dialog.autocrop_stat_points.setValue(7)
+    dialog.autocrop_disagreement_combo.setCurrentIndex(dialog.autocrop_disagreement_combo.findData("manual"))
     dialog.autocrop_stat_offsets.setCurrentIndex(dialog.autocrop_stat_offsets.findData("manual"))
     assert dialog.autocrop_stat_skip_start_s.isEnabled()
     dialog.autocrop_stat_skip_start_s.setValue(0.5)
@@ -122,6 +123,7 @@ def test_statistical_controls_persist_and_follow_mode(qtbot, tmp_path, monkeypat
     qtbot.addWidget(restored)
     assert restored.autocrop_mode_combo.currentData() == "statistical"
     assert restored.autocrop_stat_points.value() == 7
+    assert restored.autocrop_disagreement_combo.currentData() == "manual"
     assert restored.autocrop_stat_central_percent.value() == 25
     assert restored.autocrop_stat_skip_end_s.value() == 1.25
     assert restored.autocrop_stat_central_percent.isEnabled()

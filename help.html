@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V10.0.4 – Hilfe</title>
+<title>Dragon Tools V10.0.5 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -105,7 +105,8 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V10.0.4</h1>
+<h1>🐉 Dragon Tools V10.0.5</h1>
+<h2>Neu in 10.0.5</h2><ul><li>Der ISO-Tab liest den tatsächlichen DVD-Titel mit FFmpeg, wenn MakeMKV keine Titelliste liefert. ISO-/IMG-Dateien und Disc-Ordner lassen sich per Drag-and-drop hinzufügen. Bei leerem Zielpfad wird die MKV neben der jeweiligen Eingabe abgelegt.</li><li>Bei unterschiedlichen Auto-Crop-Messpunkten kann DragonTools die gesamte Bildfläche schützen, nach Mehrheit entscheiden, IMAX aktivieren oder eine manuelle Freigabe anfordern. Bei Gleichstand schützt die Mehrheitsoption alle gleich häufig erkannten Bildbereiche.</li><li>Die manuelle Freigabe zeigt Bildbeispiele mit Crop-Rahmen. Wartende Dateien geben ihren Worker-Platz frei und stehen nach der Freigabe wieder in der Warteschlange. IMAX erhält erzwungene Untertitel als MKV-Spuren.</li><li>Verschiebeprotokolle tragen den jeweiligen Modus im Namen. Beim Verschieben nach jeder Datei werden die Einzelprotokolle in einem gemeinsamen datierten Ordner abgelegt. Das vollständige Protokoll heißt Complet Log mit Datum und Uhrzeit.</li><li>Auto-Crop-Vorschau und kurzer Wiedergabetest sind im Kontextmenü an Symbolen erkennbar.</li></ul>
 <p>Stand 10.12.2026. Die Stapelvorschau berücksichtigt Ausgabenamen und Codecs pro Datei. Standarduntertitel folgen dem endgültigen Audioplan, und geprüfte Zwischenstände lassen sich bei späten Fehlern wiederverwenden.</p>
 <ul><li>Die Stapelvorschau verwendet den Codec der einzelnen Datei, reserviert Ausgabenamen innerhalb des Stapels und meldet mehrfach geplante endgültige Ziele.</li><li>Schreibprobe und freier Speicher werden je Zielordner und Vorprüfung einmal ermittelt. Zielkonflikte werden weiterhin je Datei geprüft.</li><li>Standarduntertitel folgen der geplanten Standardtonspur im Ausgabecontainer. Die Konvertierung und der Simulator verwenden den bereits berechneten Audioplan.</li><li>Abgeschlossene Zwischenstände können bei gleicher Quelle und gleichen Verarbeitungseinstellungen erneut geprüft werden. Der Auftrag setzt bei Ausgabeprüfung, Dolby-Vision-8.1-Erzeugung oder Dateiübernahme an. Ein neuer Encode ist dann entbehrlich.</li><li>In den Audioregeln bleibt die Einstellung Alle erhalten. Die automatische Auswahl setzt eine Standardspur und erklärt ausgelassene Spuren. Als Sprachrückfall kann DragonTools die beste vorhandene Spur wählen.</li><li>Automatische und manuelle Renamer-Suchen verwenden dieselben Zeitgrenzen. Unvollständige Antworten der Metadatenanbieter werden angezeigt.</li></ul>
 <p><strong>Nur verschieben:</strong> Namensgleiche Begleitdateien und Ordner im selben Quellordner werden mitgenommen, auch XML, JSON, Bilder, <code>_chapters.xml</code> und Trickplay. Punkt, Unterstrich und Bindestrich können Namen und Zusatz trennen. Andere Videos und Begleitdateien eines spezifischeren Videonamens bleiben im Quellordner. Sidecars mit einem alten abweichenden Titel müssen vorher passend benannt werden. Die Rechtsklick-Auswahl berücksichtigt auch neu gefundene Sidecars nach einer früheren Verarbeitung. Bei konfliktbedingter Umbenennung folgen sie dem neuen Videonamen.</p>
@@ -596,14 +597,14 @@ Durch die optimierte DV-Pipeline ohne temporäre Zwischen-MKV reduziert sich der
 </div>
 <a name="isohandling"></a><h2 id="isohandling"><span style="color:#64748b;font-size:.85em;margin-right:6px;">15.</span>💿 ISO Handling</h2>
 <div class="panel">
-<p>Im ISO-Handling können DVD-/Blu-ray-ISO-Dateien, IMG-Dateien und bereits entpackte Disc-Ordner abgelegt und verarbeitet werden. Der bevorzugte Weg läuft über MakeMKV; wenn MakeMKV scheitert, kann Dragon Tools optional einen FFmpeg-Fallback versuchen.</p>
+<p>Ziehe ISO-/IMG-Dateien oder entpackte Disc-Ordner auf die Eingabeliste. Mit <strong>Titel analysieren</strong> siehst du die verfügbaren Titel und kannst den Haupttitel oder einzelne Extras auswählen. Bleibt der Zielpfad leer, legt Dragon Tools die MKV neben der jeweiligen Eingabe ab. MakeMKV ist der bevorzugte Weg.</p>
 <ul>
 <li>Unterstützung für DVD-ISO</li>
 <li>Unterstützung für Blu-ray-ISO</li>
 <li>Unterstützung für direkte Blu-ray-Ordnerauswahl als Disc-Root oder direktes <code>BDMV</code>-Verzeichnis</li>
 <li>Unterstützung für direkte DVD-Ordnerauswahl als Disc-Root oder direktes <code>VIDEO_TS</code>-Verzeichnis</li>
 <li>Extraktion der enthaltenen Videostruktur über MakeMKV</li>
-<li>Optionaler FFmpeg-Fallback für unverschlüsselte, direkt lesbare ISO-/Disc-Strukturen</li>
+<li>FFmpeg-Fallback für unverschlüsselte DVD-Images und DVD-Ordner mit <code>dvdvideo</code>. Entpackte Blu-ray-Ordner unterstützen den Fallback über einen einzelnen lesbaren Stream.</li>
 <li>Ablage des Hauptfilms als MKV</li>
 </ul>
 <div class="callout">
@@ -615,7 +616,7 @@ Wähle entweder den Disc-Ordner oder direkt den <code>BDMV</code>-Ordner. Dragon
 Dragon Tools kann MakeMKV automatisch erkennen und für das ISO-Handling aufrufen, bringt aber keinen persönlichen MakeMKV-Lizenzschlüssel mit. MakeMKV muss separat lizenziert oder über eine zeitlich begrenzte Test-/Beta-Lizenz freigeschaltet werden.
 </div>
 <div class="callout">
-<strong>Wenn MakeMKV nicht freigeschaltet ist:</strong> Das Tool kann zwar gefunden werden, die ISO-Extraktion kann aber trotzdem fehlschlagen oder eine Aktivierung verlangen. Ist der FFmpeg-Fallback im ISO-Tab aktiviert, versucht Dragon Tools danach einen reinen Stream-Copy-Remux. Dieser Weg ist nur für unverschlüsselte, direkt lesbare Strukturen gedacht und bei Menüs, Playlists, Kapiteln, Untertiteln und mehreren Filmfassungen fehleranfälliger als MakeMKV.
+<strong>Wenn MakeMKV keine Titelliste liefert:</strong> Bei aktiviertem FFmpeg-Fallback liest Dragon Tools die DVD-Titel mit dem Demuxer <code>dvdvideo</code>. Die Titelliste zeigt Laufzeit und Kapitel. Beim Start wird die Auswahl ohne Neucodierung in MKV übernommen und auf Laufzeit, Spuren und Kapitel geprüft. FFmpeg und FFprobe benötigen dafür jeweils <code>dvdvideo</code>. Für Blu-ray-ISO-Dateien wird MakeMKV benötigt.
 </div>
 <div class="callout ok">
 <strong>Praktischer Nutzen:</strong> Disc-Backups lassen sich damit direkt in eine weiterverwendbare MKV-Datei überführen, ohne die komplette Disc-Struktur von Hand durchgehen zu müssen.
@@ -2015,7 +2016,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.4 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
+<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.5 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -2204,7 +2205,7 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
 <div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
 <div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.4</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.5</span></div>
 </div>
 </body>
 </html>

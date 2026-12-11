@@ -9,6 +9,7 @@ from ..core.type_utils import _safe_bool, _safe_int
 class EncodeGeometry:
     crop: str | None = None
     scale: str | None = None
+    preserve_forced: bool = False
 
     @property
     def filters(self) -> tuple[str, ...]:
@@ -44,7 +45,8 @@ def detect_encode_imax(input_path, media_info, override, options, *, detect_imax
 
 
 def detect_encode_crop(input_path, pipeline, options, *, imax, src_width, src_height,
-                       detected_duration_s, detect_crop, probe_duration_ms, log, logger):
+                       detected_duration_s, detect_crop, probe_duration_ms, log, logger,
+                       on_disagreement=None):
     active_options = options
     duration_s = detected_duration_s
     global_autocrop = _safe_bool(active_options.get("autocrop_enabled"), True)
@@ -67,6 +69,7 @@ def detect_encode_crop(input_path, pipeline, options, *, imax, src_width, src_he
             _safe_int(active_options.get("autocrop_probe_interval_s"), 600) or 600,
             duration_s,
             **({"statistical_options": active_options} if autocrop_mode == "statistical" else {}),
+            **({"on_disagreement": on_disagreement} if on_disagreement is not None else {}),
         )
         if crop and src_width > 0 and src_height > 0:
             raw_crop = crop

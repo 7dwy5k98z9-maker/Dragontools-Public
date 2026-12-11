@@ -59,6 +59,7 @@ class ConversionWorkerLifecycle:
             self._state.thread,
             self._state.move_thread,
             *list(self._state.retired_move_threads or []),
+            getattr(getattr(self._state.thread, "_autocrop_review_dialog", None), "worker", None),
         ]
         result = []
         seen = set()
@@ -189,8 +190,19 @@ class ConversionWorkerLifecycle:
             worker.dv_crop_decision_requested.connect(
                 current_run(lambda payload: show_dv_crop_decision(worker, payload, log=self._log))
             )
+        if hasattr(worker, "autocrop_reviews_changed"):
+            worker.autocrop_reviews_changed.connect(current_run(lambda: self._sync_autocrop_reviews(worker)))
         worker.finished.connect(current_run(self._progress.clear_active_progress_display))
         worker.finished.connect(current_run(self._result_service.on_finished))
+
+    def _sync_autocrop_reviews(self, worker):
+        dialog = getattr(worker, "_autocrop_review_dialog", None)
+        if dialog is None and worker.pending_autocrop_reviews():
+            from .autocrop_review_dialog import AutoCropReviewDialog
+            dialog = worker._autocrop_review_dialog = AutoCropReviewDialog(worker, self._ui.file_list.window())
+            worker.finished.connect(dialog.dispose)
+        if dialog is not None:
+            dialog.sync()
 
     def start_worker_ui_state(
         self,

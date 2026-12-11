@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QListWidgetItem
 from ..core.formatting import format_binary_size
 from ..worker.iso_selection import choose_auto_titles
 from ..worker.iso_thread import ISOThread
-from ..worker.iso_models import FFMPEG_FALLBACK_TITLE_ID
+from ..worker.iso_models import FFMPEG_FALLBACK_TITLE_ID, dvd_fallback_title_number, iso_title_label
 
 
 def _safe_display_name(path: str) -> str:
@@ -84,8 +84,7 @@ class ISOWidgetRuntimeMixin:
             return
         output_dir = self.output_edit.text().strip() if self.output_edit is not None else ""
         if not output_dir:
-            self._append_log("⚠️ Kein Zielpfad gewählt.")
-            return
+            self._append_log("ℹ️ Die MKV wird neben der jeweiligen Eingabe abgelegt.")
 
         files = [self.input_list.item(i).text() for i in range(self.input_list.count())]
         if len(files) > 1 and self._analyzed_input_path:
@@ -139,7 +138,7 @@ class ISOWidgetRuntimeMixin:
             if isinstance(obj[0], dict):
                 self._append_log(f"ℹ️ {_safe_display_name(path)}: {len(obj)} Titel gescannt.")
             elif isinstance(obj[0], int):
-                selection = "FFmpeg-Fallback" if obj == [FFMPEG_FALLBACK_TITLE_ID] else f"Titel {', '.join(map(str, obj))}"
+                selection = ", ".join(map(iso_title_label, obj))
                 self._append_log(f"ℹ️ {_safe_display_name(path)}: {selection} ausgewählt.")
 
     def _on_file_result(self, path: str, success: bool, message: str) -> None:
@@ -176,6 +175,8 @@ class ISOWidgetRuntimeMixin:
             text = f"{prefix}Titel {tid}: {name} | Dauer {_fmt_duration(duration)} | Größe {_fmt_size(size)}"
             if tid == FFMPEG_FALLBACK_TITLE_ID:
                 text = f"{name} | Größe {_fmt_size(size)}"
+            elif dvd_fallback_title_number(tid) is not None:
+                text = f"{prefix}{iso_title_label(tid)} | Dauer {_fmt_duration(duration)} · {title.get('chapters', 0)} Kapitel"
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, tid)
             item.setData(Qt.ItemDataRole.UserRole + 1, path)
@@ -184,10 +185,10 @@ class ISOWidgetRuntimeMixin:
             if series_disc:
                 self._append_log(
                     f"ℹ️ Serien-Disc erkannt; Episoden-Titel sichtbar markiert: "
-                    f"{', '.join(map(str, sorted(suggested)))}"
+                    f"{', '.join(map(iso_title_label, sorted(suggested, key=abs)))}"
                 )
             else:
-                self._append_log(f"ℹ️ Haupttitel-Vorschlag sichtbar markiert: Titel {next(iter(suggested))}")
+                self._append_log(f"ℹ️ Haupttitel-Vorschlag sichtbar markiert: {iso_title_label(next(iter(suggested)))}")
 
     def _on_scan_file_result(self, path: str, success: bool, message: str) -> None:
         icon = "✅" if success else "❌"

@@ -273,6 +273,8 @@ def prepare_scheduled_resume(run, *, root=None):
 def resume_move_context(run, ready):
     return {
         "schedule_run_id": run["run_id"],
+        "timing": run.get("timing"),
+        "deadline": run.get("deadline"),
         "target_paths": run["target_paths"],
         "conflict_mode": run["conflict_mode"],
         "episode_replacement_mode": run["episode_replacement_mode"],

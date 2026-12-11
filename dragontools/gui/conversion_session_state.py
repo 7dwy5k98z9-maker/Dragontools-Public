@@ -96,6 +96,7 @@ class ConversionSessionState:
         self.job_journal = None
         self.job_report_run_id = ""
         self.scheduled_move_run: dict | None = None
+        self.move_log_context: dict = {}
         """Aktives Job-Journal des aktuellen Laufs (oder None)."""
 
         self.restored_job_journal_path: str = ""

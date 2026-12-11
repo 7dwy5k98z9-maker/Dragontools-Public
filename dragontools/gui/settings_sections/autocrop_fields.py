@@ -11,7 +11,7 @@ def build_autocrop_fields(dialog, layout):
     group = QGroupBox("Auto-Crop")
     d._section_widgets["autocrop"] = group
     grid = QGridLayout(group)
-    description = QLabel("Auto-Crop entfernt schwarze Balken. Alle während der Analyse erkannten Bildbereiche bleiben erhalten.")
+    description = QLabel("Auto-Crop entfernt schwarze Balken.")
     description.setWordWrap(True)
     grid.addWidget(description, 0, 0, 1, 3)
     d.autocrop_mode_combo = QComboBox()
@@ -70,7 +70,12 @@ def build_autocrop_fields(dialog, layout):
     d.autocrop_stat_note.setWordWrap(True)
     stat.addWidget(d.autocrop_stat_note, 6, 0, 1, 3)
     grid.addWidget(d.autocrop_stat_group, 5, 0, 1, 3)
-    grid.setRowStretch(6, 1)
+    d.autocrop_disagreement_combo = QComboBox()
+    for key, label in cfg.AUTOCROP_DISAGREEMENT_OPTIONS.items():
+        d.autocrop_disagreement_combo.addItem(label, key)
+    grid.addWidget(QLabel("Bei abweichenden Messpunkten"), 6, 0)
+    grid.addWidget(d.autocrop_disagreement_combo, 6, 1, 1, 2)
+    grid.setRowStretch(7, 1)
     for widget in (d.autocrop_mode_combo, d.autocrop_stat_offsets, d.autocrop_stat_region):
         widget.currentIndexChanged.connect(d.sync_autocrop_mode)
     layout.addWidget(group)
@@ -80,6 +85,8 @@ def load_autocrop_fields(d, settings):
     value = settings.value(cfg.SET_KEY_AUTOCROP_MODE, cfg.DEFAULT_AUTOCROP_MODE, type=str)
     index = d.autocrop_mode_combo.findData(value)
     d.autocrop_mode_combo.setCurrentIndex(max(0, index))
+    policy = settings.value(cfg.SET_KEY_AUTOCROP_DISAGREEMENT, "protect", type=str)
+    d.autocrop_disagreement_combo.setCurrentIndex(max(0, d.autocrop_disagreement_combo.findData(policy)))
     for widget, key, default in (
         (d.autocrop_start_spin, cfg.SET_KEY_AUTOCROP_PROBE_START, cfg.DEFAULT_AUTOCROP_PROBE_START_S),
         (d.autocrop_duration_spin, cfg.SET_KEY_AUTOCROP_PROBE_DURATION, cfg.DEFAULT_AUTOCROP_PROBE_DURATION_S),
@@ -99,6 +106,7 @@ def load_autocrop_fields(d, settings):
 
 def save_autocrop_fields(d, settings):
     settings.setValue(cfg.SET_KEY_AUTOCROP_MODE, d.autocrop_mode_combo.currentData() or cfg.DEFAULT_AUTOCROP_MODE)
+    settings.setValue(cfg.SET_KEY_AUTOCROP_DISAGREEMENT, d.autocrop_disagreement_combo.currentData() or "protect")
     for widget, key in ((d.autocrop_start_spin, cfg.SET_KEY_AUTOCROP_PROBE_START),
                         (d.autocrop_duration_spin, cfg.SET_KEY_AUTOCROP_PROBE_DURATION),
                         (d.autocrop_interval_spin, cfg.SET_KEY_AUTOCROP_PROBE_INTERVAL)):
@@ -111,6 +119,7 @@ def save_autocrop_fields(d, settings):
 
 def sync_autocrop_fields(d):
     statistical = d.autocrop_mode_combo.currentData() == "statistical"
+    d.autocrop_disagreement_combo.setEnabled(d.autocrop_mode_combo.currentData() != "single")
     d.autocrop_start_spin.setEnabled(not statistical)
     d.autocrop_interval_spin.setEnabled(d.autocrop_mode_combo.currentData() == "multi")
     d.autocrop_stat_group.setVisible(statistical)
@@ -125,4 +134,4 @@ def sync_autocrop_fields(d):
                 "ab 115 Min.: 8 / 15 Min.")
     else:
         note = "Die gewählten Abstände werden von der Videolaufzeit abgezogen. Bei einem leeren Analysebereich wird Auto-Crop übersprungen."
-    d.autocrop_stat_note.setText(note + " Alle Messfenster bleiben im gewählten Bereich. Die gemeinsame erkannte Bildfläche wird erhalten.")
+    d.autocrop_stat_note.setText(note + " Alle Messfenster bleiben im gewählten Bereich.")

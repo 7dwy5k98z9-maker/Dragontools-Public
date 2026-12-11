@@ -157,12 +157,12 @@ class ISODiscInspector:
                             "label": f"Blu-ray-Stream {top.name}",
                         }, None
 
-            if p.is_file() and p.suffix.lower() in {".iso", ".m2ts", ".mts", ".vob"}:
+            if p.is_file() and p.suffix.lower() in {".m2ts", ".mts", ".vob"}:
                 return {
                     "mode": "file",
                     "path": p,
                     "size": p.stat().st_size,
-                    "label": "direkt lesbare Datei/ISO",
+                    "label": "direkt lesbarer Medienstream",
                 }, None
         except (OSError, ValueError) as exc:
             return None, f"FFmpeg-Fallback-Kandidat konnte nicht bestimmt werden: {exc}"
@@ -200,17 +200,18 @@ class ISODiscInspector:
         }
 
     @staticmethod
-    def unique_fallback_output(input_path: str, output_dir: Path) -> Path:
+    def unique_fallback_output(input_path: str, output_dir: Path, *, dvd_number: int | None = None) -> Path:
         src = Path(input_path)
         stem = src.stem if src.is_file() else src.name
         if stem.upper() in {"BDMV", "VIDEO_TS"} and src.parent.name:
             stem = src.parent.name
         safe = re.sub(r'[<>:"/\\|?*]+', "_", stem).strip() or "ISO_Import"
-        base = output_dir / f"{safe}_ffmpeg_fallback.mkv"
+        tag = f"DVD_Titel_{dvd_number:02d}" if dvd_number is not None else "ffmpeg_fallback"
+        base = output_dir / f"{safe}_{tag}.mkv"
         if not base.exists():
             return base
         for idx in range(2, 1000):
-            candidate = output_dir / f"{safe}_ffmpeg_fallback_{idx}.mkv"
+            candidate = output_dir / f"{safe}_{tag}_{idx}.mkv"
             if not candidate.exists():
                 return candidate
         raise RuntimeError(f"Kein freier FFmpeg-Fallback-Dateiname für {safe}")

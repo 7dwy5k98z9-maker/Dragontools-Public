@@ -74,6 +74,30 @@ def test_iso_fallback_selection_has_a_clear_native_label(qtbot):
     assert widget._collect_selected_titles() == {'disc.iso': [FFMPEG_FALLBACK_TITLE_ID]}
 
 
+def test_iso_accepts_explorer_drop_for_images_and_disc_folders(qtbot, tmp_path):
+    from PyQt6.QtCore import QMimeData, QPointF, QUrl
+    from PyQt6.QtGui import QDropEvent
+
+    image = tmp_path / "DVD.ISO"
+    image.touch()
+    folder = tmp_path / "VIDEO_TS"
+    folder.mkdir()
+    text = tmp_path / "other.txt"
+    text.touch()
+    widget = ISOWidget()
+    qtbot.addWidget(widget)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(path)) for path in (image, folder, image, text)])
+    event = QDropEvent(QPointF(1, 1), Qt.DropAction.CopyAction, mime,
+                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    widget.input_list.dropEvent(event)
+
+    assert event.isAccepted()
+    assert [widget.input_list.item(i).text() for i in range(widget.input_list.count())] == [
+        str(image.resolve()), str(folder.resolve()),
+    ]
+
+
 class _NativeUtilityWorker(QObject):
     log_line = pyqtSignal(str)
     progress_total = pyqtSignal(int)

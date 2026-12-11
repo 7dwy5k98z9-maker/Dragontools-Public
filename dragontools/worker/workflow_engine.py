@@ -23,6 +23,7 @@ from typing import Any, TYPE_CHECKING
 
 from ..core.callback_dispatch import best_effort_callback
 from ..core.conversion_job_report import ConversionJobReport
+from .autocrop_review import AutoCropReviewRequired
 
 if TYPE_CHECKING:
     from .workflow_services import WorkflowServices
@@ -182,12 +183,14 @@ class ConversionWorkflowRunner:
     """Führt den gemeinsamen Job-Workflow aus."""
 
     def __init__(self, services: "WorkflowServices", *, replace_original: bool,
-                 report_callback=None, report_record_callback=None, recovery_factory=None) -> None:
+                 report_callback=None, report_record_callback=None, recovery_factory=None,
+                 crop_review_callback=None) -> None:
         self.services = services
         self._replace_original = replace_original
         self._report_callback = report_callback
         self._report_record_callback = report_record_callback
         self._recovery_factory = recovery_factory
+        self._crop_review_callback = crop_review_callback
 
     def run(self, input_path: str, override: dict) -> bool:
         ctx = WorkflowContext(
@@ -215,7 +218,7 @@ class ConversionWorkflowRunner:
                 stage = recovery.restore(ctx)
                 ctx.save_recovery = lambda step: recovery.save(ctx, step)
             if stage is None:
-                report.measure("Verarbeitung", self.process, ctx, override)
+                report.measure("Verarbeitung", self.process, ctx, ctx.file_override)
                 if recovery is not None:
                     recovery.save(ctx, "verify")
             verification_started = True
@@ -240,6 +243,10 @@ class ConversionWorkflowRunner:
                 recovery.discard()
             outcome = "Nachbearbeitung ausstehend" if ctx.postprocess_pending else "Erfolgreich"
             return True
+        except AutoCropReviewRequired as review:
+            outcome = "Auto-Crop wartet auf Freigabe"
+            self._crop_review_callback(ctx.input_path, review)
+            return False
         except Exception as exc:
             outcome = "Fehler"
             ctx.success = False

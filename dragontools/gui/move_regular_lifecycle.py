@@ -157,6 +157,9 @@ class RegularMoveLifecycle:
             conflict_mode=conflict_mode,
             episode_replacement_mode=episode_replacement_mode,
             log_file_path=getattr(finished_thread, "log_file_path", None),
+            move_log_context=restored_context if restored_context.get("schedule_run_id") else (
+                getattr(state, "move_log_context", {}) if finished_thread is not None else {}
+            ),
             sidecar_outputs_by_video=restored_context.get("sidecar_outputs_by_video") or state.sidecars_for_move(),
             supersedes_journal_path=str(restored_context.get("journal_path") or ""),
             companion_resume_sources=dict(restored_context.get("companion_resume_sources") or {}),

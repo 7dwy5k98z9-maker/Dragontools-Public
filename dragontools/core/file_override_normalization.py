@@ -15,6 +15,14 @@ def _runtime_fields(override: dict) -> dict:
     metadata = normalize_metadata_context(override.get('metadata_context'))
     if metadata is not None:
         result['metadata_context'] = metadata
+    choice = override.get("_autocrop_choice")
+    if isinstance(choice, str) and (choice in {"none", "imax"} or re.fullmatch(r"crop=\d+:\d+:\d+:\d+", choice)):
+        result["_autocrop_choice"] = choice
+        stamp = override.get("_autocrop_stamp")
+        if isinstance(stamp, (list, tuple)) and len(stamp) == 4 and all(type(value) is int for value in stamp):
+            result["_autocrop_stamp"] = list(stamp)
+    if override.get("_autocrop_keep_forced") is True:
+        result["_autocrop_keep_forced"] = True
     return result
 
 

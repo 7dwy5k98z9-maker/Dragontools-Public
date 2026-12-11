@@ -11,6 +11,7 @@ from ..core.settings_conversion import (
     DEFAULT_SDR_HDR_BACKEND, DEFAULT_SDR_HDR_CONTRAST_RECOVERY, DEFAULT_SDR_HDR_ENABLED,
     DEFAULT_HDR10PLUS_GENERATOR_ENABLED,
     SET_KEY_AUTOCROP_MODE, SET_KEY_AUTOCROP_PROBE_DURATION, SET_KEY_AUTOCROP_PROBE_INTERVAL,
+    SET_KEY_AUTOCROP_DISAGREEMENT, AUTOCROP_DISAGREEMENT_OPTIONS,
     SET_KEY_AUTOCROP_PROBE_START, SET_KEY_IMAX_MIN_HITS, SET_KEY_IMAX_MIN_VARIANCE_PERCENT,
     SET_KEY_IMAX_PROBE_DURATION, SET_KEY_IMAX_PROBE_INTERVAL,
     SET_KEY_QUALITY_TARGET_ENABLED, SET_KEY_QUALITY_TARGET_MAX, SET_KEY_QUALITY_TARGET_MIN,
@@ -88,6 +89,9 @@ class EncoderSettingsOptionsMixin:
                 allowed={"single", "multi", "statistical"},
             )
             opts.update(statistical_autocrop_options(profile_policy_settings(self)))
+            opts["autocrop_disagreement"] = self._settings_text(
+                SET_KEY_AUTOCROP_DISAGREEMENT, "protect", allowed=set(AUTOCROP_DISAGREEMENT_OPTIONS),
+            )
             opts["autocrop_probe_start_s"] = self._settings_int(
                 SET_KEY_AUTOCROP_PROBE_START,
                 DEFAULT_AUTOCROP_PROBE_START_S,

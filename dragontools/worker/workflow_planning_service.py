@@ -81,6 +81,10 @@ class WorkflowPlanningService:
         ctx.effective_scale_mode = enc_settings["scale_mode"]
         ctx.effective_encoder_options = enc_settings["encoder_options"]
         ctx.encoder_profile_label = enc_settings["profile_label"]
+        geometry = self._plan_autocrop_policy(ctx, override)
+        if getattr(geometry, "preserve_forced", False):
+            override = {**override, "imax": True, "_autocrop_keep_forced": True}
+            ctx.file_override = override
 
         selection_codec = _pipeline_codec(ctx)
         pipeline, container = self._pipeline_decision.select_pipeline_context(
@@ -113,7 +117,7 @@ class WorkflowPlanningService:
             explain_selection=True, excluded_reasons=audio_exclusions,
         )
         self._apply_video_rate(ctx, override, container, pipeline)
-        geometry = self._plan_quality_target(ctx, pipeline, override)
+        geometry = self._plan_quality_target(ctx, pipeline, override, geometry)
         enc_key, q_val, q_label, preset = self._standard_pipeline.logger_start_params(
             encoder_options=ctx.effective_encoder_options,
             crf=ctx.effective_crf,
@@ -234,10 +238,20 @@ class WorkflowPlanningService:
         for line in video_rate_description(plan):
             self._logger.info(line)
 
-    def _plan_quality_target(self, ctx, pipeline, override):
+    def _plan_autocrop_policy(self, ctx, override):
         options = ctx.effective_encoder_options
-        geometry = None
-        if (self._quality_target is not None and not ctx.strip_only and not options.get("_target_video_kbps")
+        policy = options.get("autocrop_disagreement", "protect")
+        if ctx.strip_only or (not override.get("_autocrop_choice")
+                and (policy == "protect" or options.get("autocrop_mode") not in {"multi", "statistical"})):
+            return None
+        return self._encode_plan.prepare_geometry(
+            ctx.input_path, ctx.analysis, "standard", override,
+            encoder_options=options, scale_mode=ctx.effective_scale_mode,
+        )
+
+    def _plan_quality_target(self, ctx, pipeline, override, geometry=None):
+        options = ctx.effective_encoder_options
+        if (geometry is None and self._quality_target is not None and not ctx.strip_only and not options.get("_target_video_kbps")
                 and QualityTargetConfig.from_encoder_options(options).enabled):
             geometry = self._encode_plan.prepare_geometry(
                 ctx.input_path, ctx.analysis, pipeline, override,

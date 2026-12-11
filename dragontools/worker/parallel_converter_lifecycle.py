@@ -117,6 +117,9 @@ class ParallelConverterLifecycleMixin:
         self._sync_replace_service()
         self._cleanup_empty_temp_overwrite_dirs_after_run()
         self._running = False
+        if self._queue_state.crop_reviews:
+            self._queue_state.crop_reviews.clear()
+            self.autocrop_reviews_changed.emit()
         if not self.abort_requested:
             best_effort_callback(self.progress.emit, 100)
         best_effort_callback(self.finished.emit)

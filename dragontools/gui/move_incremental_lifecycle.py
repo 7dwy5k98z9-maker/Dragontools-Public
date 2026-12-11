@@ -11,6 +11,7 @@ from ..core.callback_dispatch import invoke_callback
 from ..worker.log_dispatch import dispatch_log
 from .move_lifecycle_helpers import claim_move_finish, owned_move_callback
 from ..core.move_source_probe import probe_companions, probe_move_source
+from ..core.move_log_naming import early_move_log_context
 from ..core.settings_app import APP_NAME, APP_ORG
 from ..core.settings_storage import (
     DEFAULT_EPISODE_REPLACEMENT_MODE,
@@ -134,7 +135,7 @@ class IncrementalMoveLifecycle:
             self._refresh_queue()
             return False
         try:
-            self._start_owned(files)
+            self._start_owned(files, early=allow_stopped)
             if not conversion_running:
                 self._set_start_enabled(False)
             return True
@@ -148,7 +149,7 @@ class IncrementalMoveLifecycle:
             self._log(traceback.format_exc(), 'error')
             return False
 
-    def _start_owned(self, files: list[str]) -> None:
+    def _start_owned(self, files: list[str], *, early: bool = False) -> None:
         state = self._state
         ui = self._ui
         conversion_thread = state.thread
@@ -174,6 +175,7 @@ class IncrementalMoveLifecycle:
             conflict_mode=conflict_mode,
             episode_replacement_mode=episode_replacement_mode,
             log_file_path=log_file_path,
+            move_log_context=early_move_log_context() if early else getattr(state, "move_log_context", {}),
             sidecar_outputs_by_video=state.sidecars_for_move(),
         )
         state.move_thread = move_thread

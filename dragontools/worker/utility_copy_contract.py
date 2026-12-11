@@ -47,6 +47,10 @@ def probe_copy_source(path, tools, worker):
     probe = probe_output(Path(path), ffprobe_path=str(tools.ffprobe),
         run_process=owned_probe_runner(worker, label='ISO-Fallback Quellvertrag'),
         no_window_kwargs=subprocess_no_window_kwargs())
+    return copy_source_contract(probe, media)
+
+
+def copy_source_contract(probe, media=None):
     if not probe.video_streams:
         raise RuntimeError('ISO-Fallback-Quelle besitzt keinen bestätigten Videostream.')
     primary = probe.video_streams[0]
@@ -58,4 +62,4 @@ def probe_copy_source(path, tools, worker):
         attachment_stream_count=sum(stream.get('codec_type') == 'attachment' for stream in probe.streams) + len(probe.attached_picture_streams),
         data_stream_count=sum(stream.get('codec_type') == 'data' for stream in probe.streams),
         **copy_video_requirements(primary, media))
-    return contract, float(media.duration_s or probe.duration_s or 0), len(probe.chapters)
+    return contract, float(getattr(media, 'duration_s', None) or probe.duration_s or 0), len(probe.chapters)

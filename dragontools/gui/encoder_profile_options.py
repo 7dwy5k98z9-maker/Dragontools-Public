@@ -16,6 +16,7 @@ _UI_OPTIONS = frozenset({
 _POLICY_KEYS = {
     **{key: name for key, name, *_ in STATISTICAL_AUTOCROP_FIELDS},
     keys.SET_KEY_AUTOCROP_MODE: 'autocrop_mode',
+    keys.SET_KEY_AUTOCROP_DISAGREEMENT: 'autocrop_disagreement',
     keys.SET_KEY_AUTOCROP_PROBE_START: 'autocrop_probe_start_s',
     keys.SET_KEY_AUTOCROP_PROBE_DURATION: 'autocrop_probe_duration_s',
     keys.SET_KEY_AUTOCROP_PROBE_INTERVAL: 'autocrop_probe_interval_s',

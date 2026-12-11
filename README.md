@@ -1,4 +1,6 @@
-# DragonTools V10.0.4
+# DragonTools V10.0.5
+
+Version 10.0.5 vom 11.12.2026 ergänzt die Freigabe bei abweichenden Auto-Crop-Messpunkten, den titelbasierten DVD-Fallback und benannte Verschiebeprotokolle.
 
 Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner. Bildmetadaten verarbeitet bis zu drei Dateien gleichzeitig. Extraktion, Metadaten-Erzeugung und Injektion laufen je Datei in der erforderlichen Reihenfolge. Der Verschiebedialog gibt „Starten“ erst nach der Zielordnersuche und der Auswahl bei mehrdeutigen Treffern frei.
 

@@ -30,7 +30,8 @@ def build_subtitle_args(worker, input_path, mi, ov, *, container: str, subtitle_
         worker.log(f"⚠️ {warning}", "warn")
     if str(container or "mkv").lower() in {"mp4", "m4v", "mov"}:
         return _mp4_args(worker, plan, burn_sub, subtitle_rules)
-    return _mkv_args(worker, burn_sub, keep, subtitle_rules=subtitle_rules, exclude_stream_indices=exclude_mkv_stream_indices)
+    return _mkv_args(worker, burn_sub, keep, subtitle_rules=subtitle_rules, exclude_stream_indices=exclude_mkv_stream_indices,
+                     keep_forced=bool(ov.get("_autocrop_keep_forced")))
 
 
 def _mp4_args(worker, plan, burn_sub, rules):
@@ -59,7 +60,8 @@ def _mp4_args(worker, plan, burn_sub, rules):
     return (burn_sub if burn_sub else []), (args or ["-sn"])
 
 
-def _mkv_args(worker, burn_sub, keep, *, subtitle_rules: dict | None = None, exclude_stream_indices: set[int] | None = None):
+def _mkv_args(worker, burn_sub, keep, *, subtitle_rules: dict | None = None, exclude_stream_indices: set[int] | None = None,
+              keep_forced=False):
     """Build Matroska subtitle mappings.
 
     mov_text/tx3g is converted directly to SubRip inside Matroska.  The caller
@@ -72,7 +74,7 @@ def _mkv_args(worker, burn_sub, keep, *, subtitle_rules: dict | None = None, exc
     mov_text_codecs = {"mov_text", "tx3g"}
     from ..rules.subtitle_storage import mkv_internal_subtitle_streams
     internal = mkv_internal_subtitle_streams(keep, subtitle_rules=subtitle_rules,
-        excluded_indices=exclude_stream_indices or ())
+        excluded_indices=exclude_stream_indices or (), keep_forced=keep_forced)
 
     if not internal:
         if not burn_sub:

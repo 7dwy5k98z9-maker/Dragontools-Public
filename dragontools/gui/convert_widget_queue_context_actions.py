@@ -77,8 +77,11 @@ class ConvertWidgetQueueContextActionsMixin:
         )
         menu.addAction("🏷 Encoder-Profil …", lambda: self._assign_encoder_profile(path))
         menu.addAction("\U0001F3AC IMAX AN/AUS", lambda: self._toggle_imax(path))
-        menu.addAction("Auto-Crop-Vorschau …", lambda: self._show_autocrop_preview(path))
-        menu.addAction("Kurzen Wiedergabetest erstellen …", lambda: show_playback_test(self, path))
+        menu.addAction("✂️ Auto-Crop-Vorschau …", lambda: self._show_autocrop_preview(path))
+        review_dialog = getattr(self._state.thread, "_autocrop_review_dialog", None)
+        if review_dialog is not None and review_dialog.rows:
+            menu.addAction("✂️ Offene Auto-Crop-Freigaben …", review_dialog.show)
+        menu.addAction("▶️ Kurzen Wiedergabetest erstellen …", lambda: show_playback_test(self, path))
         menu.addAction("\U0001F50E Quellbildprüfung ausführen", lambda: self._show_source_visual_check(path))
         menu.addAction("\u26a0\ufe0f Quellbildprüfung übergehen", lambda: self._allow_suspicious_source(path))
         menu.addAction("\u2796 Entfernen", lambda: self._remove_path(path))

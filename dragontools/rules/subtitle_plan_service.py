@@ -51,6 +51,11 @@ def compute_subtitle_plan_service(
         subtitle_rules=subtitle_rules,
         media_duration_s=media_duration_s,
     )
+    if ov.get("_autocrop_keep_forced"):
+        if getattr(state["burn_sub"], "forced", False):
+            state["burn_sub"] = None
+        state["keep_streams"].extend(stream for stream in subtitle_streams
+                                     if stream.forced and (stream.codec or "").lower() in COMPATIBLE_SUBTITLE_CODECS)
     keep_streams = _finalize_keep_streams(state, subtitle_rules)
     external_streams, keep_streams = _apply_container_storage(
         keep_streams,

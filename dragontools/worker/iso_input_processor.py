@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from .iso_models import FFMPEG_FALLBACK_TITLE_ID
+from .iso_models import FFMPEG_FALLBACK_TITLE_ID, iso_title_label
 
 
 def explicit_iso_titles(host, path):
@@ -26,6 +26,10 @@ class ISOInputProcessor:
             return
 
         host.reset_scan_error()
+        explicit = explicit_iso_titles(host, path)
+        if explicit and all(isinstance(title, int) and title < 0 for title in explicit):
+            self._handle_no_makemkv_titles(path, output_dir)
+            return
         titles = host.scan_titles(path) if host.makemkv_available() else []
         host.file_progress.emit(path, 15, titles)
         if not titles:
@@ -44,29 +48,31 @@ class ISOInputProcessor:
 
     def _handle_no_makemkv_titles(self, path: str, output_dir: str) -> None:
         host = self._host
-        if not host.scan_only:
-            explicit = explicit_iso_titles(host, path)
-            if explicit and explicit != [FFMPEG_FALLBACK_TITLE_ID]:
-                self._fail(path, "MakeMKV-Titelauswahl kann ohne gültigen Disc-Scan nicht auf FFmpeg abgebildet werden.")
-                return
-            if not explicit and not getattr(host, 'auto_main_title', True):
-                self._fail(path, "Keine Fallback-Auswahl und keine automatische Titelauswahl aktiviert.")
-                return
-        fallback_titles = host.scan_ffmpeg_fallback_titles(path) if host.ffmpeg_fallback else []
-        if fallback_titles:
-            host.file_progress.emit(path, 15, fallback_titles)
-            if host.scan_only:
-                host.file_result.emit(path, True, "Analyse abgeschlossen (nur FFmpeg-Fallback möglich)")
-                return
-        if host.ffmpeg_fallback and not host.scan_only:
-            host.log_message("⚠️ MakeMKV lieferte keine nutzbaren Titel. FFmpeg-Fallback startet ohne Titelmenü.", "warn")
-            if host.extract_with_ffmpeg_fallback(path, output_dir):
-                host.file_progress.emit(path, 100, None)
-                host.file_result.emit(path, True, "Extraktion über FFmpeg-Fallback abgeschlossen")
-            else:
-                host.file_result.emit(path, False, host.last_ffmpeg_fallback_error or host.last_scan_error or "Keine extrahierbaren Titel gefunden.")
+        explicit = explicit_iso_titles(host, path) if not host.scan_only else []
+        if explicit and any(not isinstance(value, int) or value >= 0 for value in explicit):
+            self._fail(path, "MakeMKV-Titelauswahl kann ohne gültigen Disc-Scan nicht auf FFmpeg abgebildet werden.")
             return
-        self._fail(path, host.last_scan_error or "Keine extrahierbaren Titel gefunden.")
+        fallback_titles = host.scan_ffmpeg_fallback_titles(path) if host.ffmpeg_fallback else []
+        if not fallback_titles:
+            self._fail(path, host.last_ffmpeg_fallback_error or host.last_scan_error or "Keine extrahierbaren Titel gefunden.")
+            return
+        host.file_progress.emit(path, 15, fallback_titles)
+        if host.scan_only:
+            host.file_result.emit(path, True, "Analyse abgeschlossen (FFmpeg-Fallback)")
+            return
+        title_ids = self._select_titles(path, Path(path), fallback_titles)
+        if not title_ids:
+            return
+        host.file_progress.emit(path, 25, title_ids)
+        if title_ids == [FFMPEG_FALLBACK_TITLE_ID]:
+            success = host.extract_with_ffmpeg_fallback(path, output_dir)
+        else:
+            success = host.extract_ffmpeg_dvd_titles(path, title_ids, output_dir)
+        if success:
+            host.file_progress.emit(path, 100, None)
+            host.file_result.emit(path, True, "Extraktion über FFmpeg-Fallback abgeschlossen")
+        else:
+            host.file_result.emit(path, False, host.last_ffmpeg_fallback_error or "FFmpeg-Fallback fehlgeschlagen.")
 
     def _select_titles(self, path: str, src: Path, titles: list[dict]) -> list[int] | None:
         host = self._host
@@ -93,7 +99,7 @@ class ISOInputProcessor:
                 )
                 return None
             explicit = list(dict.fromkeys(explicit_ids))
-            host.log_message(f"ℹ️ Verwende explizit ausgewählte Titel: {', '.join(map(str, explicit))}")
+            host.log_message(f"ℹ️ Verwende explizite Auswahl: {', '.join(map(iso_title_label, explicit))}")
             return explicit
         if not host.auto_main_title:
             self._fail(path, "Keine Titel ausgewählt und kein automatischer Haupttitel-Vorschlag aktiv.")
@@ -102,10 +108,8 @@ class ISOInputProcessor:
         if not title_ids:
             self._fail(path, "Es konnte kein Haupttitel vorgeschlagen werden.")
             return None
-        host.log_message(
-            f"ℹ️ Serien-Disc erkannt; Episoden-Titel: {', '.join(map(str, title_ids))}"
-            if series_disc else f"ℹ️ Haupttitel-Vorschlag: {title_ids[0]}"
-        )
+        labels = ", ".join(map(iso_title_label, title_ids))
+        host.log_message(f"ℹ️ Serien-Disc erkannt. {labels}" if series_disc else f"ℹ️ Automatische Auswahl: {labels}")
         return title_ids
 
     def _extract(self, path: str, title_ids: list[int], output_dir: str) -> bool:

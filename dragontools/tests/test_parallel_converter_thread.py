@@ -184,6 +184,41 @@ def test_parallel_thread_starts_limited_workers_and_aggregates_progress(monkeypa
     assert FakeWorker.instances[2].files == ["c.mkv"]
 
 
+def test_crop_review_returns_worker_slot_and_requeues_approved_file(monkeypatch, tmp_path):
+    from dragontools.worker.autocrop_review import AutoCropReviewRequired
+    from dragontools.worker.crop_geometry import CropRect
+
+    module, _logger = _install_parallel_fakes(monkeypatch)
+    paths = [tmp_path / f"clip-{index}.mkv" for index in range(6)]
+    for path in paths:
+        path.write_bytes(b"fixture")
+    paths = list(map(str, paths))
+    thread = _thread(module, paths, jobs=4)
+    finished = []
+    thread.finished.connect(lambda: finished.append(True))
+    thread.start()
+    assert thread.active_file_count() == 4
+    crop = CropRect(1920, 800, 0, 140)
+    full = CropRect(1920, 1080, 0, 0)
+    for child, path in zip(FakeWorker.instances[:2], paths[:2]):
+        child._autocrop_reviews[path] = AutoCropReviewRequired(path, 1920, 1080, [(5, crop), (30, full)])
+        child._running = False
+        child.finished.emit()
+    assert thread.active_file_count() == 4
+    assert [worker.files[0] for worker in FakeWorker.instances] == paths
+    assert [path for path, _ in thread.pending_autocrop_reviews()] == paths[:2]
+    assert thread.resolve_autocrop_review(paths[0], crop.as_filter())
+    assert thread.resolve_autocrop_review(paths[1], "imax")
+    assert len(FakeWorker.instances) == 6 and not finished
+    for worker in FakeWorker.instances[2:4]:
+        path = worker.files[0]
+        worker.file_result.emit(path, f"{path}.out", "✅")
+        worker._running = False
+        worker.finished.emit()
+    assert [worker.files[0] for worker in FakeWorker.instances[6:]] == paths[:2]
+    assert FakeWorker.instances[6].config.file_overrides[paths[0]]["_autocrop_choice"] == crop.as_filter()
+    assert FakeWorker.instances[7].config.file_overrides[paths[1]]["_autocrop_choice"] == "imax"
+
 def _complete(thread, child):
     path = child.files[0]
     thread._on_child_file_result(child, path, path + ".out", "✅")

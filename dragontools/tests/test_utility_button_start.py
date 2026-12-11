@@ -50,10 +50,10 @@ def iso(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, 'ISOThread', factory)
     widget = ISOWidget()
     qtbot.addWidget(widget)
-    source = str(tmp_path / 'The.Book.of.Eli.iso')
-    widget._add_paths([source])
-    widget.output_edit.setText(str(tmp_path))
-    return widget, workers, source
+    source = tmp_path / 'The.Book.of.Eli.iso'
+    source.touch()
+    widget._add_paths([str(source)])
+    return widget, workers, str(source)
 
 
 @pytest.mark.parametrize('checkable', [False, True])

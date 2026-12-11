@@ -77,6 +77,12 @@ class ParallelConverterQueueMixin:
     @coordinated_change
     def remove_file(self, path: str, *, preserve_active: bool = False) -> RemoveFileStatus:
         key = path_compare_key(path)
+        if self._queue_state.crop_reviews.pop(key, None):
+            self._forget_removed_file(path)
+            self.autocrop_reviews_changed.emit()
+            self._emit_aggregate_progress()
+            self._finish_if_done()
+            return RemoveFileStatus.REMOVED
         for index, pending_path in enumerate(list(self._pending_files)):
             if path_compare_key(pending_path) == key:
                 del self._pending_files[index]

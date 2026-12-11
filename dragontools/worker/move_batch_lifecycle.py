@@ -2,7 +2,9 @@
 """Journal-, Batch- und Shutdown-Lifecycle für ``MoveThread``."""
 from __future__ import annotations
 
+from datetime import datetime
 from ..core.move_journal import MoveJournal, MoveJournalWriteError, archive_move_journal_path
+from ..core.move_log_naming import per_file_move_log
 from ..core.move_journal_storage import transfer_selected_move_entries
 from ..core.system_shutdown import schedule_system_shutdown
 from ..core.journal_runtime import journal_activity
@@ -52,6 +54,13 @@ class MoveBatchLifecycleMixin:
             except (OSError, ValueError, TypeError) as exc:
                 self._log(f"⚠️ Übergabe des Verschiebeplans wird beim Abschluss erneut gespeichert: {exc}", "warn")
 
+    def _select_file_log(self, path: str | None) -> None:
+        self._logger.move_file_log = None
+        if path and self._logger.log_file and self._move_log_context.get("timing") == "each":
+            target = self._planned_target_for(path)
+            origin = (target.get("job_origin") or {}).get("input_path") if isinstance(target, dict) else None
+            self._logger.move_file_log = per_file_move_log(self._logger.log_dir, origin or path, datetime.now())
+
     def _execute_move_batch(self, files: list[tuple[str, int]], total_bytes: int):
         progress = MoveProgressTracker(
             total_bytes,
@@ -79,11 +88,14 @@ class MoveBatchLifecycleMixin:
             file_moved=self._on_batch_file_moved,
             diagnostic_target_for=self._planned_target_for,
             diagnostic_sidecars_for=lambda path: list(self._sidecar_outputs_by_video.get(path, [])),
+            select_file_log=getattr(self, "_select_file_log", None),
         )
         try:
             with journal_activity(self._move_journal.path):
                 return executor.run()
         finally:
+            if select_file_log := getattr(self, "_select_file_log", None):
+                select_file_log(None)
             # Teilresultate bleiben auch bei einer unerwarteten Ausnahme sichtbar.
             self.ok_count = executor.result.ok_count
             self.error_count = executor.result.error_count

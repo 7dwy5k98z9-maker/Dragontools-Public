@@ -38,6 +38,13 @@ DEFAULT_PROFILES: dict[str, dict] = {
 
 SET_KEY_AUTOCROP_ENABLED = "convert/autocrop_enabled"
 SET_KEY_AUTOCROP_MODE = "convert/autocrop_mode"
+SET_KEY_AUTOCROP_DISAGREEMENT = "convert/autocrop_disagreement"
+AUTOCROP_DISAGREEMENT_OPTIONS = {
+    "protect": "Gesamte erkannte Bildfläche schützen",
+    "majority": "Größte Übereinstimmung wählen",
+    "imax": "IMAX aktivieren",
+    "manual": "Manuell bestätigen",
+}
 SET_KEY_AUTOCROP_PROBE_START = "convert/autocrop_probe_start_s"
 SET_KEY_AUTOCROP_PROBE_DURATION = "convert/autocrop_probe_duration_s"
 SET_KEY_AUTOCROP_PROBE_INTERVAL = "convert/autocrop_probe_interval_s"

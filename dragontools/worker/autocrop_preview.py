@@ -12,6 +12,15 @@ from .utility_media_analysis import analyze_owned_media
 from .verification_control import require_running
 
 
+def capture_autocrop_frame(worker, tools, path, offset):
+    result = run_tool_bytes([
+        tools.ffmpeg, "-nostdin", "-v", "error", "-ss", str(offset), "-i", path,
+        "-an", "-sn", "-frames:v", "1", "-vf", "scale=640:360:force_original_aspect_ratio=decrease,setsar=1",
+        "-c:v", "png", "-f", "image2pipe", "-",
+    ], worker=worker, label="Auto-Crop-Vorschaubild", abort_on_request=True, timeout_s=30)
+    return result.stdout if result.ok else b""
+
+
 class AutoCropPreviewWorker(BaseWorker):
     def __init__(self, path, *, tools, options, override, parent=None):
         super().__init__(parent)
@@ -60,12 +69,7 @@ class AutoCropPreviewWorker(BaseWorker):
         return parse_crop_filter(crop), width, height
 
     def _preview_frame(self, offset):
-        result = run_tool_bytes([
-            self.tools.ffmpeg, "-nostdin", "-v", "error", "-ss", str(offset), "-i", self.path,
-            "-an", "-sn", "-frames:v", "1", "-vf", "scale=640:360:force_original_aspect_ratio=decrease,setsar=1",
-            "-c:v", "png", "-f", "image2pipe", "-",
-        ], worker=self, label="Auto-Crop-Vorschaubild", abort_on_request=True, timeout_s=30)
-        return result.stdout if result.ok else b""
+        return capture_autocrop_frame(self, self.tools, self.path, offset)
 
     def run(self):
         try:

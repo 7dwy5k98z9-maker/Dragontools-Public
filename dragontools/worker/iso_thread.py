@@ -19,7 +19,7 @@ from .iso_disc_inspector import (
 )
 from .iso_ffmpeg_fallback_service import ISOFFmpegFallbackService
 from .iso_makemkv_service import ISOMakeMKVService, tool_exists as _tool_exists
-from .iso_models import ISOUserAbortError
+from .iso_models import ISOUserAbortError, dvd_fallback_title_number
 from .iso_selection import choose_auto_titles
 from .process_control import terminate_process_tree
 from .iso_input_processor import ISOInputProcessor
@@ -206,9 +206,8 @@ class ISOThread(ISOProcessorHostMixin, QThread):
         return result.ok
 
     def _scan_ffmpeg_fallback_titles(self, path: str) -> list[dict]:
-        titles, error = self._disc_inspector.fallback_titles(path)
-        if error:
-            self._last_ffmpeg_fallback_error = error
+        titles, error = self._ffmpeg_service.scan_titles(path)
+        self._last_ffmpeg_fallback_error = error
         return titles
 
     def _ffmpeg_fallback_candidate(self, path: str) -> dict | None:
@@ -221,11 +220,25 @@ class ISOThread(ISOProcessorHostMixin, QThread):
         return self._disc_inspector.dvd_vob_candidate(dvd_dir)
 
     def _extract_with_ffmpeg_fallback(self, path: str, output_dir: str) -> bool:
+        return self._extract_ffmpeg_output(path, output_dir)
+
+    def _extract_ffmpeg_dvd_titles(self, path: str, title_ids: list[int], output_dir: str) -> bool:
+        for title_id in title_ids:
+            number = dvd_fallback_title_number(title_id)
+            if number is None:
+                self._last_ffmpeg_fallback_error = "Ungültige DVD-Titelauswahl."
+                return False
+            if not self._extract_ffmpeg_output(path, output_dir, dvd_number=number):
+                return False
+        return bool(title_ids)
+
+    def _extract_ffmpeg_output(self, path: str, output_dir: str, *, dvd_number: int | None = None) -> bool:
         self._last_ffmpeg_fallback_error = None
         result = self._ffmpeg_service.extract(
             path,
             output_dir,
             run_ffmpeg=self._run_ffmpeg_fallback,
+            dvd_number=dvd_number,
         )
         self._last_ffmpeg_fallback_error = result.error
         if result.extracted_files:

@@ -71,7 +71,8 @@ def _internal_subtitles(
             if int(stream.index) not in excluded
         ]
     if not strip_only:
-        return mkv_internal_subtitle_streams(plan.keep_streams, subtitle_rules=subtitle_rules, excluded_indices=excluded)
+        return mkv_internal_subtitle_streams(plan.keep_streams, subtitle_rules=subtitle_rules, excluded_indices=excluded,
+            keep_forced=bool((file_override or {}).get("_autocrop_keep_forced")))
 
     candidates = ([plan.burn_sub] if plan.burn_sub is not None else []) + list(plan.keep_streams)
     seen: set[int] = set()

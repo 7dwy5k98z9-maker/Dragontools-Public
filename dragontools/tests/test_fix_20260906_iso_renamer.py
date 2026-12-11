@@ -36,6 +36,13 @@ def test_iso_movie_with_unrelated_extras_falls_back_to_main_title():
     assert choose_auto_titles(titles) == ([0], False)
 
 
+def test_iso_movie_with_similar_bonus_material_keeps_feature():
+    titles = [{"id": 9, "duration": 4604}, {"id": 4, "duration": 1225}]
+    titles += [{"id": index, "duration": length}
+               for index, length in enumerate((162, 144, 151, 110, 108, 900, 946), 20)]
+    assert choose_auto_titles(titles) == ([9], False)
+
+
 def test_iso_episode_only_disc_detects_all_similar_titles():
     titles = [
         {"id": 1, "duration": 1440, "size": 8},

@@ -252,6 +252,9 @@ class DVVideoStageService:
     def reconcile_crop_from_rpu(self, state: DVPipelineState, runner: DVCommandRunner) -> bool:
         """Synchronisiert FFmpeg-AutoCrop und RPU-Level-5 vor dem Video-Encode."""
         req, files = state.request, getattr(state, "files", None)
+        override = getattr(req, "override", {}) or {}
+        if override.get("_autocrop_keep_forced") or override.get("_autocrop_choice"):
+            return True
         if files is None or not hasattr(files, "rpu_orig") or not hasattr(files, "level5_source_json"):
             return True
         video = getattr(req.media_info, "primary_video", None)

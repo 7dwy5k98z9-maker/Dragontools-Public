@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QTextEdit,
     QVBoxLayout,
 )
+from .video_file_input import VideoDropListWidget
 
 
 class ISOWidgetViewMixin:
@@ -30,8 +31,8 @@ class ISOWidgetViewMixin:
         structure_hint.setStyleSheet("color: #444;")
         root.addWidget(structure_hint)
 
-        self.input_list = QListWidget()
-        self.input_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.input_list = VideoDropListWidget(self, on_paths_dropped=self._add_paths)
+        self.input_list.setToolTip("ISO-/IMG-Dateien und Disc-Ordner hierher ziehen.")
         root.addWidget(self.input_list)
 
         input_btns = QHBoxLayout()
@@ -60,6 +61,7 @@ class ISOWidgetViewMixin:
         out_row = QHBoxLayout()
         out_row.addWidget(QLabel("Zielpfad:"))
         self.output_edit = QLineEdit()
+        self.output_edit.setPlaceholderText("Leer lassen für Ausgabe neben der Eingabe")
         out_row.addWidget(self.output_edit)
         self._btn_browse = QPushButton("Durchsuchen")
         self._btn_browse.clicked.connect(self._browse_output)
@@ -82,9 +84,8 @@ class ISOWidgetViewMixin:
         self.ffmpeg_fallback_cb = QCheckBox("FFmpeg-Fallback verwenden, wenn MakeMKV scheitert")
         self.ffmpeg_fallback_cb.setChecked(True)
         self.ffmpeg_fallback_cb.setToolTip(
-            "Versucht bei fehlender/ungültiger MakeMKV-Freischaltung oder MakeMKV-Fehlern "
-            "einen reinen FFmpeg-Remux. Funktioniert nur bei unverschlüsselten, direkt lesbaren "
-            "ISO-/Disc-Strukturen und ist weniger zuverlässig als MakeMKV."
+            "Liest unverschlüsselte DVD-Titel mit dem FFmpeg-Demuxer dvdvideo. "
+            "Bei offenen Blu-ray-Ordnern kann FFmpeg einen einzelnen Stream remuxen."
         )
         root.addWidget(self.ffmpeg_fallback_cb)
 

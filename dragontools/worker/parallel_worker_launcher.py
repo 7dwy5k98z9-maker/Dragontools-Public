@@ -64,6 +64,7 @@ class ParallelWorkerLauncher:
         worker = self._worker_factory(files, child_config, shared_logger=self._logger, parent=parent)
         worker._suppress_session_header = True
         worker._enable_dv_encode_overlap = True
+        worker._autocrop_reviews = {}
         worker._dv_postprocess_gate = dv_postprocess_gate
         worker._display_index_by_path = self._queue_state.display_index_by_path
         worker._display_total = self._queue_state.display_total
