@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ..core.video_color import ColorSignal
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,7 @@ class ExpectedMediaContract:
     expected_height: int | None = None
     attachment_stream_count: int | None = None
     data_stream_count: int | None = None
+    expected_color: ColorSignal | None = None
 
     @property
     def audio_stream_count(self) -> int:

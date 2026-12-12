@@ -85,7 +85,7 @@ def probe_output(
             (
                 "format=format_name,duration:"
                 "stream=index,id,codec_type,codec_name,codec_tag_string,profile,width,height,"
-                "pix_fmt,bits_per_raw_sample,color_space,color_transfer,color_primaries,"
+                "pix_fmt,bits_per_raw_sample,color_space,color_transfer,color_primaries,color_range,"
                 "channels,channel_layout,duration,duration_ts,time_base,start_time:"
                 "stream_tags=language,title,handler_name,DURATION,_STATISTICS_WRITING_APP,_STATISTICS_TAGS:"
                 "stream_disposition=default,forced,attached_pic:stream_side_data:"

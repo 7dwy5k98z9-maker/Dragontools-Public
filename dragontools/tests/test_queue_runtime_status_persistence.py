@@ -205,6 +205,7 @@ def test_parallel_encode_and_hdr_analysis_keep_individual_progress(queue, tmp_pa
     presenter.on_encode_stage_complete(hdr_path, hdr_path)
     presenter.on_file_progress(encode_path, 20, None)
     assert owner._ui.file_bar.text() == "Datei für Phasenfortschritt auswählen"
+    assert "HDR+ Generierung · 50%" in owner.file_list.item(0).text()
     combo.setCurrentIndex(combo.findData(hdr_path))
     assert owner._ui.file_bar.text() == "HDR+ Generierung · 50%"
     combo.setCurrentIndex(combo.findData(encode_path))

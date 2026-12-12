@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from .codec_utils import SUPPORTED_TARGET_CODECS, normalize_target_codec
+from .comfyui_timing import source_cfr
 from .sdr_hdr_enhancement import decide_sdr_hdr_enhancement
 from .type_utils import _safe_bool
+from .video_color import source_is_protected_hdr
 from ..rules.pipeline_selector import resolve_pipeline_context
 
 
@@ -44,6 +46,18 @@ def build_sdr_hdr_preview(mi, options: dict, codec: str, *, strip_only: bool) ->
         "sdr_hdr_applied": sdr_hdr_applied,
         "sdr_hdr_reason": sdr_hdr_reason,
     }
+
+
+def sdr_hdr_output_pending(mi, codec, preview, *, strip_only):
+    """A read-only preview can project PQ output while the backend is unchecked."""
+    if strip_only or not preview["sdr_hdr_requested"] or preview["sdr_hdr_capability_known"]:
+        return False
+    backend = preview["sdr_hdr_backend"]
+    if backend not in {"comfyui", "ffmpeg"} or normalize_target_codec(codec) not in {"h265", "av1"}:
+        return False
+    if source_is_protected_hdr(mi) or getattr(mi, "primary_video", None) is None:
+        return False
+    return backend != "comfyui" or source_cfr(mi) is not None
 
 
 def resolve_preview_pipeline(mi, ov, encoder_settings, *,

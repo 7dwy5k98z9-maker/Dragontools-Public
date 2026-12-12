@@ -63,6 +63,8 @@ class MainWindow(
         self._set_icon()
         self.setStyleSheet(STYLE_LIGHT)
         self._init_menu()
+        from .comfyui_timeout_prompt_controller import ComfyUITimeoutPromptController
+        self._comfyui_timeout_prompts = ComfyUITimeoutPromptController(self)
         self._init_tabs()
         self._init_shortcuts()
         self._restore()

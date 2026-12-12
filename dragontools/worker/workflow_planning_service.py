@@ -8,6 +8,7 @@ from ..core.file_override_normalization import effective_strip_only
 from ..core.hdr10plus_profile_edit import require_hdr10plus_profile_b
 from ..core.lang_codes import lang_display
 from ..core.quality_target import QualityTargetConfig
+from ..core.video_color import HDR10_LIMITED
 from ..core.video_rate_control import plan_video_rate, video_rate_description
 from ..rules.audio_plan import compute_audio_track_plan, output_default_for_decision
 from .media_contract import build_expected_media_contract
@@ -164,24 +165,7 @@ class WorkflowPlanningService:
         ctx.output_path = output_path
 
         if not ctx.strip_only:
-            if self._configure_file_runtime is not None:
-                self._configure_file_runtime(ctx.analysis, ctx.effective_codec, ctx.effective_encoder_options)
-            ctx.plan = self._encode_plan.prepare_encode_plan(
-                ctx.input_path,
-                output_path,
-                ctx.analysis,
-                pipeline,
-                container,
-                override,
-                encoder_options=ctx.effective_encoder_options,
-                scale_mode=ctx.effective_scale_mode,
-                codec=ctx.effective_codec,
-                geometry=geometry,
-                audio_plan=ctx.audio_plan,
-            )
-            planned_options = getattr(ctx.plan, "encoder_options", None)
-            if planned_options is not None:
-                ctx.effective_encoder_options = dict(planned_options)
+            self._prepare_file_encode(ctx, override, geometry)
 
         self._plan_dynamic_metadata(ctx, selection, dv81_codec)
         self.refresh_media_contract(
@@ -189,6 +173,20 @@ class WorkflowPlanningService:
             override,
             crop_filter=getattr(ctx.plan, "crop", None) if ctx.plan is not None else None,
         )
+
+    def _prepare_file_encode(self, ctx, override, geometry):
+        if self._configure_file_runtime is not None:
+            effective_media = self._configure_file_runtime(ctx.analysis, ctx.effective_codec, ctx.effective_encoder_options)
+            if effective_media is not None:
+                ctx.analysis = effective_media
+        ctx.plan = self._encode_plan.prepare_encode_plan(
+            ctx.input_path, ctx.output_path, ctx.analysis, ctx.pipeline, ctx.container, override,
+            encoder_options=ctx.effective_encoder_options, scale_mode=ctx.effective_scale_mode,
+            codec=ctx.effective_codec, geometry=geometry, audio_plan=ctx.audio_plan,
+        )
+        planned_options = getattr(ctx.plan, "encoder_options", None)
+        if planned_options is not None:
+            ctx.effective_encoder_options = dict(planned_options)
 
     def _log_audio_selection(self, plan, streams, exclusions):
         kept_indices = {decision.stream.index for decision in plan}
@@ -274,6 +272,8 @@ class WorkflowPlanningService:
         AutoCrop noch ersetzen oder entfernen. Der Verifier muss deshalb den
         finalen Crop kennen, insbesondere bei der Downscale-only-Policy.
         """
+        from dataclasses import replace
+
         ctx.expected_media_contract = build_expected_media_contract(
             media_info=ctx.analysis,
             file_override=override,
@@ -292,3 +292,7 @@ class WorkflowPlanningService:
             externalized_subtitle_stream_indices=externalized_subtitle_stream_indices,
             audio_plan=getattr(ctx, "audio_plan", None),
         )
+        color_options = ctx.effective_encoder_options or {}
+        expected_color = HDR10_LIMITED if color_options.get("_sdr_hdr_applied") else color_options.get("_sdr_color_output")
+        if expected_color is not None and not ctx.strip_only:
+            ctx.expected_media_contract = replace(ctx.expected_media_contract, expected_color=expected_color)

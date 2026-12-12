@@ -104,7 +104,7 @@ def collect_video_metadata(
     primary = video_streams[0] if video_streams else None
     is_hdr = bool(
         primary is not None
-        and primary.hdr_format in {"hdr10", "hdr10plus", "dolby_vision"}
+        and primary.hdr_format in {"hdr10", "hdr10plus", "dolby_vision", "hlg"}
     )
     has_hdr10plus = bool(
         primary is not None

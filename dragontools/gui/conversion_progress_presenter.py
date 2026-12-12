@@ -74,8 +74,11 @@ class ConversionProgressPresenter:
         state.active_file_phases[path] = event
         state.active_file_progress.setdefault(path, 90)
         state.active_file_eta.pop(path, None)
+        phase = event.phase
+        if event.percent is not None:
+            phase += f" · {event.percent}%"
         self._set_file_list_item_text(
-            path, file_pause_caption(f"⏳ {event.phase} · {Path(path).name}", worker=state.thread, path=path),
+            path, file_pause_caption(f"⏳ {phase} · {Path(path).name}", worker=state.thread, path=path),
         )
         self.update_file_progress_display()
         self.refresh_queue_after_file_progress(event.percent or 0)

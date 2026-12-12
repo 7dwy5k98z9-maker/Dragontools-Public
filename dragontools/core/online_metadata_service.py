@@ -146,7 +146,27 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
             resolver = getattr(client, "resolve_renamer_episode_candidates", None)
             if resolver is None:
                 resolver = getattr(client, "resolve_episode_candidates", None)
-            return (resolver(path, limit=per_provider_cap) or ()) if resolver is not None else None
+            if resolver is None:
+                return None
+            lookup = current_renamer_lookup()
+            if lookup is None or _client_provider_label(client) != "TheTVDB":
+                return resolver(path, limit=per_provider_cap) or ()
+            try:
+                found = resolver(path, limit=per_provider_cap) or ()
+            except OnlineMetadataAuthError:
+                raise
+            except OnlineMetadataError:
+                found = ()
+                lookup.unavailable_providers.add("TheTVDB")
+            if found or "TheTVDB" not in lookup.unavailable_providers:
+                return found
+            # Reuse the warmed provider caches with a bounded fresh request scope.
+            retry = lookup.retry_scope()
+            with retry.activate():
+                found = resolver(path, limit=per_provider_cap) or ()
+            if found and not retry.unavailable_providers and not retry.limited:
+                lookup.unavailable_providers.discard("TheTVDB")
+            return found
 
         for client, bucket, error in _provider_results(self.clients, find):
             if error is not None:

@@ -1,6 +1,6 @@
 # DragonTools V10.0.5
 
-Version 10.0.5 vom 11.12.2026 ergänzt die Freigabe bei abweichenden Auto-Crop-Messpunkten, den titelbasierten DVD-Fallback und benannte Verschiebeprotokolle.
+Version 10.0.5 ergänzt Auto-Crop-Freigaben, den titelbasierten DVD-Fallback und benannte Verschiebeprotokolle. Der Stand vom 12.12.2026 ergänzt NVIDIA RTX Video HDR, drei ComfyUI-Auflösungsmodi, Farbraumanalyse, framegenauen HDR10+-Fortschritt, Profilanzeige und eine gemeinsame Timeout-Aktion. Neu hinzugefügte Dateien übernehmen den aktuellen SDR→HDR-Schalter. Die automatische Episodensuche wiederholt unvollständige TheTVDB-Abfragen. [Release-Hinweise](RELEASE_NOTES_v10.0.5.md)
 
 Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner. Bildmetadaten verarbeitet bis zu drei Dateien gleichzeitig. Extraktion, Metadaten-Erzeugung und Injektion laufen je Datei in der erforderlichen Reihenfolge. Der Verschiebedialog gibt „Starten“ erst nach der Zielordnersuche und der Auswahl bei mehrdeutigen Treffern frei.
 
@@ -112,7 +112,11 @@ Die Programme werden bewusst nicht mit diesem Repository verteilt. Lade sie auss
 
 Nicht jede Funktion benötigt alle Werkzeuge. Fehlende optionale Werkzeuge deaktivieren oder begrenzen nur die zugehörigen Arbeitsabläufe. Der vollständige EXE-Build erwartet hingegen sämtliche oben genannten Ordner und Programme.
 
-Der eigenständige **Dragon HDR10+ Generator** ist ein DragonTools-Unterprojekt mit eigener EXE/CLI und wird im Projektumfang mitgezählt. Er wird bewusst getrennt vom Hauptprogramm gebaut, damit die Frameanalyse unabhängig getestet und auch direkt aus PowerShell genutzt werden kann. ComfyUI bleibt als optionaler lokaler SDR→HDR-AI-Dienst integriert. Als konkretes Modellprofil ist **HDRTVDM/LSN mit `method/params_3DM.pth`** für BT.709 → PQ/BT.2020 hinterlegt. Der Voll-Datei-Worker streamt CFR-Video frameweise über ComfyUI/HDRTVDM direkt in einen 10-Bit-PQ/BT.2020-Videostream und übernimmt danach die vorhandenen Audio-/Untertitelregeln; es wird keine komplette TIFF-/PNG-Sequenz materialisiert. Die benötigten Bridge-Nodes liegen unter `extras/comfyui/DragonTools_HDRTVDM`, eine genaue Installationsanleitung in `COMFYUI_HDR_SETUP.md`. AI-HDR wird nur bei expliziter BT.709-Colorimetry und vollständiger Readiness gestartet. Fehlen Colorimetry, ComfyUI/API, Modell, Nodes, Workflow oder eine unterstützte Framerate, wird der Grund geloggt und die Datei bleibt im normalen SDR-Encode. Fehler eines bereits gestarteten HDRTVDM-Jobs bleiben dagegen harte Auftragsfehler. Der bestehende FFmpeg/libplacebo-Pfad bleibt davon unberührt.
+Der eigenständige **Dragon HDR10+ Generator** ist ein DragonTools-Unterprojekt mit eigener EXE/CLI. Er wird getrennt gebaut und lässt sich direkt aus PowerShell nutzen.
+
+Unter **Einstellungen → SDR → HDR / ComfyUI** stehen **NVIDIA RTX Video HDR (PQ)** und **HDRTVDM / LSN** zur Auswahl. Die lokale Bridge verarbeitet CFR-Video frameweise, erzeugt 10-Bit-PQ/BT.2020 und übernimmt danach die Audio- und Untertitelregeln. **Performance**, **Balanced** und **Maximum Quality** bestimmen, an welcher Stelle die Skalierung erfolgt. Die optionale Farbraumanalyse unterstützt fehlende SDR-Farbkennungen und die Umrechnung von bekanntem BT.601 nach BT.709. [ComfyUI einrichten](COMFYUI_HDR_SETUP.md)
+
+Der konfigurierbare Autostart schreibt ein eigenes Startprotokoll. Unter **Timeout-Einstellungen → Aktion bei Prozess-Timeout** kann DragonTools bei überwachten Medienprozessen nachfragen oder automatisch abbrechen. Im ComfyUI-Auftrag gilt das gleiche Inaktivitätslimit auch für FFmpeg. Die HDR10+-Generierung zeigt bei bekannter exakter Bildzahl ihren eigenen Prozentfortschritt.
 
 ### Dragon HDR10+ Generator direkt per PowerShell
 

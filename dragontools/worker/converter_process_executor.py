@@ -96,10 +96,11 @@ class ConverterProcessExecutor:
         timeout_s: int | float | None,
         timeout_mode: str = "absolute",
         path=None,
+        timeout_action=None,
     ) -> ProcessLifecycle:
         return ProcessLifecycle(
             command=command, label=label, timeout_s=timeout_s, worker=self.worker,
-            log=self.worker.log, timeout_mode=timeout_mode, file_path=path,
+            log=self.worker.log, timeout_mode=timeout_mode, file_path=path, timeout_action=timeout_action,
         )
     def run(self, cmd, *, timeout_s: int | None = None, label: str = "Subprozess") -> int:
         result = run_tool(cmd, label=label, timeout_s=14_400 if timeout_s is None else timeout_s,
@@ -115,7 +116,7 @@ class ConverterProcessExecutor:
                           worker=self.worker, log=self.worker.log)
         return result.returncode, result.stdout, result.stderr
 
-    def run_progress(self, cmd, path, dur_ms, *, timeout_s, label: str, probe_frames, read_progress) -> int:
+    def run_progress(self, cmd, path, dur_ms, *, timeout_s, label: str, probe_frames, read_progress, timeout_action=None) -> int:
         worker = self.worker
         counts = getattr(worker, "_progress_frame_counts", None)
         if not isinstance(counts, dict):
@@ -151,6 +152,7 @@ class ConverterProcessExecutor:
             timeout_s=timeout_s,
             timeout_mode="inactivity",
             path=path,
+            timeout_action=timeout_action,
         )
         lifecycle.mark_starting()
         proc = spawn_owned_process(

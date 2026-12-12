@@ -124,6 +124,7 @@ def run_tool(
     activity_file: str | os.PathLike | None = None,
     stdout_file=None,
     absolute_deadline: float | None = None,
+    timeout_action: str | None = None,
 ) -> ToolRunResult:
     """Run a text-producing tool with shared timeout/abort/process semantics."""
     command = _normalize_command(cmd, function_name="run_tool")
@@ -137,6 +138,8 @@ def run_tool(
         timeout_mode=timeout_mode,
         file_path=activity_file,
         absolute_deadline=absolute_deadline,
+        timeout_action=timeout_action,
+        activity_path=activity_file,
     )
     stdout_lines = ToolOutputBuffer()
     stderr_lines = ToolOutputBuffer(limit=256 * 1024)
@@ -164,7 +167,7 @@ def run_tool(
         lifecycle.register(proc)
         if stdout_file is None:
             stdout_thread = _start_text_drain(
-                proc.stdout, stdout_lines, stdout_line, callback_queue, lifecycle, stop
+                proc.stdout, stdout_lines, stdout_line, callback_queue, lifecycle, stop, progress_output=True
             )
         if not merge_stderr:
             stderr_thread = _start_text_drain(

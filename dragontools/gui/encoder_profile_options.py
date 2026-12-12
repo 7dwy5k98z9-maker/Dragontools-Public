@@ -4,6 +4,7 @@ import json
 
 from ..core import settings_conversion as keys
 from ..core.autocrop_sampling import STATISTICAL_AUTOCROP_FIELDS
+from ..core.video_color_settings import COLOR_SETTING_KEYS
 
 
 _UI_OPTIONS = frozenset({
@@ -14,6 +15,7 @@ _UI_OPTIONS = frozenset({
 })
 
 _POLICY_KEYS = {
+    **{key: option for option, key in COLOR_SETTING_KEYS.items()},
     **{key: name for key, name, *_ in STATISTICAL_AUTOCROP_FIELDS},
     keys.SET_KEY_AUTOCROP_MODE: 'autocrop_mode',
     keys.SET_KEY_AUTOCROP_DISAGREEMENT: 'autocrop_disagreement',
@@ -46,6 +48,8 @@ _POLICY_KEYS = {
     keys.SET_KEY_COMFYUI_BASE_URL: 'comfyui_base_url',
     keys.SET_KEY_COMFYUI_WORKFLOW_PATH: 'comfyui_workflow_path',
     keys.SET_KEY_COMFYUI_MODEL_PROFILE: 'comfyui_model_profile',
+    keys.SET_KEY_COMFYUI_HDR_RESOLUTION_MODE: 'comfyui_hdr_resolution_mode',
+    keys.SET_KEY_COMFYUI_HDR_RESOLUTION_HEIGHT: 'comfyui_hdr_resolution_height',
     keys.SET_KEY_COMFYUI_MODEL_ROOT: 'comfyui_model_root',
     keys.SET_KEY_COMFYUI_CHECKPOINT: 'comfyui_checkpoint',
     keys.SET_KEY_COMFYUI_AUTO_START: 'comfyui_auto_start',

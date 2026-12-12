@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout,
     QGroupBox, QLabel, QSpinBox, QPushButton,
     QDialogButtonBox, QScrollArea, QWidget, QFrame,
-    QSizePolicy, QMessageBox, QCheckBox,
+    QSizePolicy, QMessageBox, QCheckBox, QComboBox,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
@@ -21,6 +21,7 @@ from PyQt6.QtGui import QFont
 from ..core.timeout_settings import (
     TIMEOUT_DEFS, TimeoutDef,
     get_timeout_value, is_timeout_enabled, save_all_timeouts,
+    get_process_timeout_action, DEFAULT_PROCESS_TIMEOUT_ACTION,
 )
 from .info_button import InfoButton
 from .ui_helpers import install_persistent_window_geometry
@@ -73,6 +74,7 @@ class TimeoutSettingsDialog(QDialog):
         self._spinboxes: dict[str, QSpinBox] = {}
         self._enabled_cbs: dict[str, QCheckBox] = {}
         self._timeout_seconds: dict[str, int] = {}
+        self._timeout_action: QComboBox | None = None
 
         self._init_ui()
         self._load()
@@ -87,7 +89,7 @@ class TimeoutSettingsDialog(QDialog):
         # Kopfzeile
         header = QLabel(
             "Hier kannst du für jeden Prozessschritt individuell festlegen, "
-            "wie lange er maximal laufen darf, bevor er automatisch abgebrochen wird.\n"
+            "wann ein Timeout greift (Laufzeit oder Inaktivität).\n"
             "Alle Zeitangaben sind in <b>Minuten</b>. "
             "Deaktivierte Timeouts bleiben gespeichert, werden aber nicht angewendet. "
             "Klicke auf <b>ℹ️</b> für eine Erklärung des jeweiligen Timeouts."
@@ -95,6 +97,14 @@ class TimeoutSettingsDialog(QDialog):
         header.setWordWrap(True)
         header.setContentsMargins(4, 4, 4, 8)
         root.addWidget(header)
+        action_row = QHBoxLayout()
+        action_row.addWidget(QLabel("Aktion bei Prozess-Timeout"))
+        combo = self._timeout_action = QComboBox()
+        combo.addItem("Nachfragen (Auftrag läuft weiter)", "ask")
+        combo.addItem("Automatisch abbrechen", "auto")
+        combo.setToolTip("Gilt für ComfyUI und die Werkzeug-Prozesse. Bei einer Nachfrage läuft das Werkzeug bis zur Entscheidung weiter.")
+        action_row.addWidget(combo, 1)
+        root.addLayout(action_row)
 
         # Trennlinie
         line = QFrame()
@@ -120,6 +130,7 @@ class TimeoutSettingsDialog(QDialog):
         category_icons = {
             "DV-Pipeline": "🎬",
             "Encoder":     "⚙️",
+            "SDR zu HDR":  "🧠",
             "Untertitel":  "💬",
             "Analyse":     "🔍",
         }
@@ -199,11 +210,12 @@ class TimeoutSettingsDialog(QDialog):
             # SpinBox (in Minuten)
             spin = QSpinBox()
             spin.setFont(normal_font)
-            spin.setRange(1, 600)          # 1 Min … 600 Min (10 Stunden)
+            max_minutes = 1440 if td.key == "comfyui_inactivity_timeout_s" else 600
+            spin.setRange(1, max_minutes)
             spin.setSingleStep(5)
             spin.setFixedWidth(85)
             spin.setAlignment(Qt.AlignmentFlag.AlignRight)
-            spin.setToolTip(f"Timeout für '{td.label}' in Minuten (1–600)")
+            spin.setToolTip(f"Timeout für '{td.label}' in Minuten (1–{max_minutes})")
             self._spinboxes[td.key] = spin
             spin.valueChanged.connect(
                 lambda minutes, key=td.key: self._timeout_seconds.__setitem__(key, _min_to_s(minutes))
@@ -261,6 +273,7 @@ class TimeoutSettingsDialog(QDialog):
             cb = self._enabled_cbs.get(td.key)
             if cb is not None:
                 cb.setChecked(is_timeout_enabled(td.key))
+        self._timeout_action.setCurrentIndex(self._timeout_action.findData(get_process_timeout_action()))
 
     def _save_and_accept(self) -> None:
         """Speichert alle Werte und schließt den Dialog."""
@@ -274,7 +287,11 @@ class TimeoutSettingsDialog(QDialog):
             if cb is not None:
                 enabled[td.key] = cb.isChecked()
         try:
-            save_all_timeouts(values, enabled)
+            combo = getattr(self, "_timeout_action", None)
+            if combo is None:
+                save_all_timeouts(values, enabled)
+            else:
+                save_all_timeouts(values, enabled, timeout_action=combo.currentData())
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(
                 self,
@@ -299,6 +316,7 @@ class TimeoutSettingsDialog(QDialog):
         if reply == QMessageBox.StandardButton.Yes:
             for td in TIMEOUT_DEFS:
                 self._reset_timeout(td.key)
+            self._timeout_action.setCurrentIndex(self._timeout_action.findData(DEFAULT_PROCESS_TIMEOUT_ACTION))
 
     def _set_timeout_value(self, key: str, seconds: int) -> None:
         spin = self._spinboxes[key]

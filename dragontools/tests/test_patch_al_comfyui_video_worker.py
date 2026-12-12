@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -313,3 +314,23 @@ def test_video_service_rejects_frame_count_mismatch_and_removes_output(tmp_path:
     assert result.success is False
     assert result.error == "FRAME_COUNT_MISMATCH"
     assert not output.exists()
+
+
+def test_comfyui_preserves_finished_render_if_picture_count_check_fails(tmp_path, monkeypatch):
+    from dragontools.worker import comfyui_video_worker
+
+    video = tmp_path / "hdr.mkv"
+    video.write_bytes(b"completed HDR video")
+    manifest = tmp_path / "receipt.json"
+    manifest.write_text('{"success": true, "frames": 2}', encoding="utf-8")
+    plan = SimpleNamespace(
+        output=video, manifest=manifest, expected_frames=2, source_index=0,
+        fps=Fraction(25), encode_args=(), geometry=None,
+    )
+    monkeypatch.setattr(comfyui_video_worker, "verify_comfyui_video",
+                        lambda **arguments: SimpleNamespace(success=False, message="Bildzahlprüfung abgebrochen"))
+    service = comfyui_video_worker.ComfyUIHDRVideoService(tools=SimpleNamespace())
+    result = service._verified_result(plan, "prompt", "source.mkv")
+
+    assert not result.success and result.preserve_artifacts
+    assert video.is_file() and manifest.is_file()

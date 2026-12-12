@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from .video_color import canonical_color, collect_color_evidence
+
 import logging
 
 from .media_hdr_detection import (
     detect_hdr_from_ffprobe_stream,
     detect_hdr_from_mediainfo_track,
+    hdr10plus_profile_from_mediainfo,
     validate_hdr_flags,
 )
 from .media_metadata import (
@@ -114,6 +117,10 @@ def _hdr_state(
         hdr_format = "dolby_vision"
     elif has_hdr10plus:
         hdr_format = "hdr10plus"
+    elif any(canonical_color(value) == "arib-std-b67" for value in (
+        fp_stream.get("color_transfer"), mi_track.get("transfer_characteristics"), mi_track.get("TransferCharacteristics"),
+    )):
+        hdr_format = "hlg"
     elif is_hdr:
         hdr_format = "hdr10"
     else:
@@ -148,7 +155,6 @@ def _build_video_streams(
         )
         color_primaries = first_metadata_text(
             mi_v.get("colour_primaries"),
-            mi_v.get("colour_primaries_Source"),
             mi_v.get("ColorPrimaries"),
             fp_v.get("color_primaries"),
         )
@@ -212,6 +218,10 @@ def _build_video_streams(
                 frame_rate=frame_rate,
                 frame_rate_mode=frame_rate_mode,
                 bitrate=bitrate,
+                color_evidence=collect_color_evidence(mi_v, fp_v, pix_fmt=pix_fmt, bit_depth=bit_depth,
+                    hdr_format=hdr_format, dolby_vision=has_dolby_vision, hdr10plus=has_hdr10plus),
+                sample_aspect_ratio=first_metadata_text(fp_v.get("sample_aspect_ratio")),
+                hdr10plus_profile=hdr10plus_profile_from_mediainfo(mi_v) if has_hdr10plus else None,
             )
         )
     return video_streams

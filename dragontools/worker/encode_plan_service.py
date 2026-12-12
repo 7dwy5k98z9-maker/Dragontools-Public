@@ -9,9 +9,12 @@ from .crop_geometry import CropRect, normalize_crop_filter
 from .encode_plan import EncodePlan
 from .encoder_args import _scale
 from .encode_color_plan import build_encode_color_filters, _is_dv5_source
+from .comfyui_hdr_geometry import plan_comfyui_geometry, plan_hdr_text_overlay
+from ..core.comfyui_hdr_resolution import PERFORMANCE
 from .converter_audio_args import build_planned_audio_args
 from ..core.models import TargetCodec
 from ..rules.audio_plan import AudioTrackDecision, audio_input_args_for_plan
+from ..rules.subtitle_rules import TEXT_SUBTITLE_CODECS
 
 
 class EncodePlanService:
@@ -115,9 +118,20 @@ class EncodePlanService:
         color_pre_filter, color_post_filters = build_encode_color_filters(
             media_info, pipeline, active_codec, active_options, logger=self._logger, log=self._log)
 
-        pre_filters = [color_pre_filter, *geometry.filters] if color_pre_filter else list(geometry.filters)
+        comfyui_geometry = _plan_comfyui(media_info, geometry, scale_mode or self._scale_mode, active_options)
+        decoder_burn = burn_sub_or_vf
+        if _post_hdr_burn(comfyui_geometry, burn_sub_or_vf):
+            codec = str(burn_sub_or_vf.codec or "").lower()
+            if codec not in TEXT_SUBTITLE_CODECS:
+                raise ValueError("Für eingebrannte Bilduntertitel ist der HDR-Modus Performance erforderlich. "
+                                 "Andere HDR-Modi können die Bilduntertitel als separate Spur übernehmen.")
+            subtitle_filter, preserve_ass = self._stream_args.prepare_text_burn(input_path, output_path, burn_sub_or_vf)
+            comfyui_geometry = plan_hdr_text_overlay(comfyui_geometry, subtitle_filter, preserve_ass, geometry.crop)
+            decoder_burn = None
+        filters = (geometry.crop, comfyui_geometry.pre_scale) if comfyui_geometry else geometry.filters
+        pre_filters = [value for value in (color_pre_filter, *filters) if value]
         vf_args = self._stream_args.build_vf_args(
-            input_path, output_path, media_info, burn_sub_or_vf, pre_filters,
+            input_path, output_path, media_info, decoder_burn, pre_filters,
             post_filters=color_post_filters,
         )
         if audio_plan is None:
@@ -142,4 +156,15 @@ class EncodePlanService:
             audio_args=audio_args,
             audio_input_args=audio_input_args,
             encoder_options=deepcopy(active_options),
+            comfyui_geometry=comfyui_geometry,
         )
+
+
+def _plan_comfyui(media_info, geometry, scale_mode, options):
+    if options.get("_sdr_hdr_applied") and str(options.get("sdr_hdr_backend")).strip().casefold() == "comfyui":
+        return plan_comfyui_geometry(media_info.primary_video, geometry, scale_mode, options)
+    return None
+
+
+def _post_hdr_burn(geometry, burn_sub):
+    return geometry is not None and geometry.mode != PERFORMANCE and burn_sub and not isinstance(burn_sub, list)

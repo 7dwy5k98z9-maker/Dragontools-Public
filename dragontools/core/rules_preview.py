@@ -31,7 +31,7 @@ from .rules_preview_video import (
 )
 from ..rules.move_rules import planned_target_dir
 from ..rules.audio_plan import compute_audio_track_plan
-from .rules_preview_context import build_sdr_hdr_preview, resolve_preview_pipeline
+from .rules_preview_context import build_sdr_hdr_preview, resolve_preview_pipeline, sdr_hdr_output_pending
 
 
 def _preview_option(explicit, options, key, fallback):
@@ -55,6 +55,15 @@ def _preview_dynamic_hdr(media, pipeline_ctx, options, container, *, strip_only,
     ):
         generate_hdr10plus = True
     return pipeline, generate_hdr10plus, generate_dv81, dv81_reason
+
+
+def _pending_dynamic_hdr(media, pipeline_ctx, options, container, *, strip_only, sdr_hdr_preview, already_planned):
+    if not sdr_hdr_output_pending(media, pipeline_ctx["target_codec"], sdr_hdr_preview, strip_only=strip_only):
+        return False, False
+    _, hdr10plus, dv81, _ = _preview_dynamic_hdr(
+        media, pipeline_ctx, options, container, strip_only=False, sdr_hdr_applied=True,
+    )
+    return hdr10plus and not already_planned[0], dv81 and not already_planned[1]
 
 
 def build_rules_preview(
@@ -129,6 +138,10 @@ def build_rules_preview(
         mi, pipeline_ctx, effective_options, container,
         strip_only=strip_only, sdr_hdr_applied=sdr_hdr_preview["sdr_hdr_applied"],
     )
+    pending_hdr10plus, pending_dv81 = _pending_dynamic_hdr(
+        mi, pipeline_ctx, effective_options, container, strip_only=strip_only, sdr_hdr_preview=sdr_hdr_preview,
+        already_planned=(generate_hdr10plus, generate_dv81),
+    )
     audio_exclusions = {}
     audio_plan = compute_audio_track_plan(mi.audio_streams, ov, container, explain_selection=True,
                                           excluded_reasons=audio_exclusions)
@@ -169,8 +182,10 @@ def build_rules_preview(
             pipeline_ctx.get("hdr10plus_generator_available")
         ),
         "generate_hdr10plus": generate_hdr10plus,
+        "hdr10plus_pending_sdr_hdr": pending_hdr10plus,
         "hdr10plus_profile": "B" if str(effective_options.get("hdr10plus_profile", "")).strip().upper() == "B" else "A",
         "generate_dv81": generate_dv81,
+        "dv81_pending_sdr_hdr": pending_dv81,
         "dv81_generation_reason": dv81_reason,
         **sdr_hdr_preview,
         "hdr10plus_generation_code": pipeline_ctx.get("hdr10plus_generation_code"),

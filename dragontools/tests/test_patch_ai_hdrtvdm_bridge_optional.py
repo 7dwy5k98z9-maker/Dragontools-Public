@@ -55,7 +55,8 @@ def test_hdrtvdm_bridge_cpu_mock_roundtrip_writes_uint16_tiff(tmp_path: Path):
     assert frame.shape == (8, 12, 3)
 
 
-def test_hdrtvdm_streaming_video_node_roundtrip_without_frame_dump(tmp_path: Path, recwarn):
+@pytest.mark.parametrize("pixel_format", ["yuv420p", "yuv420p10le"])
+def test_hdrtvdm_streaming_video_node_roundtrip_without_frame_dump(tmp_path: Path, recwarn, pixel_format):
     import json
     import shutil
     import subprocess
@@ -91,7 +92,7 @@ def test_hdrtvdm_streaming_video_node_roundtrip_without_frame_dump(tmp_path: Pat
     subprocess.run([
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=4:duration=1",
-        "-c:v", "ffv1", str(source),
+        "-pix_fmt", pixel_format, "-c:v", "ffv1", str(source),
     ], check=True)
 
     video, manifest_out = bridge.DragonHDRTVDMVideoConvert().convert_video(
@@ -99,7 +100,7 @@ def test_hdrtvdm_streaming_video_node_roundtrip_without_frame_dump(tmp_path: Pat
         json.dumps(["-map", "0:v:0"]),
         json.dumps(["-c:v", "libx265", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p10le"]),
         json.dumps(["-color_range", "tv", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"]),
-        4, 1, 1, 4, str(manifest),
+        4, 1, 1, 4, str(manifest), manage_timeout_externally=(pixel_format == "yuv420p10le"),
     )
     assert Path(video).is_file()
     assert Path(manifest_out) == manifest

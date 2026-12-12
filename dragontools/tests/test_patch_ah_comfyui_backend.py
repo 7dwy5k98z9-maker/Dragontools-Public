@@ -13,11 +13,13 @@ from dragontools.core.comfyui_workflow import (
 )
 from dragontools.core.comfyui_hdr_models import (
     HDRTVDM_PROFILE,
+    RTX_VIDEO_HDR_PROFILE,
     builtin_hdrtvdm_workflow,
     get_comfyui_hdr_profile,
     node_classes_available,
     required_node_classes,
     resolve_comfyui_model_assets,
+    resolve_comfyui_workflow,
 )
 from dragontools.core.sdr_hdr_enhancement import decide_sdr_hdr_enhancement
 from dragontools.core.tool_paths import ToolPathSettingsProvider, ToolPaths
@@ -205,6 +207,25 @@ def test_hdrtvdm_is_the_recommended_4080_profile_and_uses_3dm_checkpoint():
     assert profile.checkpoint_relative == "method/params_3DM.pth"
     assert profile.output_transfer == "smpte2084"
     assert profile.output_primaries == "bt2020"
+
+
+def test_rtx_profile_streams_without_hdrtvdm_assets_and_rejects_an_invalid_custom_graph(tmp_path):
+    status = resolve_comfyui_model_assets(RTX_VIDEO_HDR_PROFILE, repository=None, checkpoint=None)
+    assert status.ready and not status.checkpoint
+    workflow = resolve_comfyui_workflow(RTX_VIDEO_HDR_PROFILE)
+    assert workflow.ready and workflow.source == "builtin"
+    node, = workflow.workflow.values()
+    assert node["class_type"] == "DragonRTXVideoHDRConvert"
+    assert "model" not in node["inputs"]
+    assert node["inputs"]["manifest_path"] == "{{MANIFEST_PATH}}"
+
+    node["inputs"]["ffmpeg_path"] = "wrong-ffmpeg"
+    custom = tmp_path / "workflow.json"
+    custom.write_text(json.dumps(workflow.workflow), encoding="utf-8")
+    resolved = resolve_comfyui_workflow(RTX_VIDEO_HDR_PROFILE, workflow_path=custom)
+    assert resolved.source == "builtin"
+    assert "ffmpeg_path" in resolved.warning
+    assert resolved.workflow["1"]["inputs"]["ffmpeg_path"] == "{{FFMPEG}}"
 
 
 def test_hdrtvdm_assets_resolve_unicode_paths_and_prefer_3dm(tmp_path: Path):

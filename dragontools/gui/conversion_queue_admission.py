@@ -1,6 +1,8 @@
 """Confirm new live queue entries before atomically handing their settings to workers."""
 from ..core.path_syntax import display_name, path_compare_key
 from ..core.preflight_metadata_identity import with_planned_metadata
+from ..core.settings_access import settings_bool
+from ..core.settings_conversion import DEFAULT_SDR_HDR_ENABLED, SET_KEY_SDR_HDR_ENABLED
 
 
 def worker_queue_is_running(thread) -> bool:
@@ -25,6 +27,16 @@ def prepare_live_paths(file_list, paths: list[str], preflight) -> list[str]:
     return present_queue_paths(file_list, paths)
 
 
+def live_conversion_override(override: dict, settings) -> dict:
+    """Bind the current SDR→HDR switch before adding to a running batch."""
+    if settings is None or override.get("sdr_hdr") is not None:
+        return override
+    return {
+        **override,
+        "sdr_hdr": settings_bool(settings, SET_KEY_SDR_HDR_ENABLED, DEFAULT_SDR_HDR_ENABLED),
+    }
+
+
 def admit_live_queue_paths(queue, paths: list[str], *, remove_rejected, sync_order) -> list[str]:
     thread = queue.state.thread
     prepared = prepare_live_paths(queue.file_list, paths, queue.maybe_preflight_new_files)
@@ -39,10 +51,11 @@ def admit_live_queue_paths(queue, paths: list[str], *, remove_rejected, sync_ord
     if not worker_queue_is_running(thread):
         return prepared
     values = with_planned_metadata(queue.state.file_overrides, getattr(queue.state, 'planned_targets', {}))
+    settings = getattr(getattr(queue, "parent_widget", None), "settings", None)
     accepted, rejected = [], []
     for path in prepared:
         try:
-            override = values.get(path, {})
+            override = live_conversion_override(values.get(path, {}), settings)
             add_with_override = getattr(thread, 'add_file_with_override', None)
             result = add_with_override(path, override) if callable(add_with_override) else thread.add_file(path)
             if result is False:

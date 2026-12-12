@@ -15,6 +15,12 @@ _LEVEL_METHODS: dict[str, tuple[str, ...]] = {
 }
 
 
+def worker_verbose_log(worker):
+    """Return the converter's verbose writer and keep worker adapters compatible."""
+    writer = getattr(getattr(worker, "_verbose_logger", None), "write", None)
+    return writer if callable(writer) else getattr(worker, "_vlog", None)
+
+
 def normalize_log_level(level: str | None) -> str:
     value = str(level or "info").strip().lower()
     if value == "warning":

@@ -7,6 +7,7 @@ from pathlib import Path
 from .media_analyzer_io import AnalysisStoppedError, _PROBE_TIMEOUT_S
 from .process_runner import run_analysis_tool, tool_available
 from .type_utils import _safe_int
+from .video_color import matroska_color_signal
 
 
 _MATROSKA_SUFFIXES = {".mkv", ".mka", ".mks", ".mk3d", ".webm"}
@@ -65,6 +66,7 @@ def as_media_tracks(payload: dict) -> dict:
             "Channels": props.get("audio_channels"),
             "BitDepth": props.get("audio_bits_per_sample"),
             "SamplingRate": props.get("audio_sampling_frequency"),
+            "_mkv_color_signal": matroska_color_signal(props) if row["type"] == "video" else None,
         })
     if not tracks:
         return {}

@@ -156,6 +156,24 @@ def test_gui_new_attempt_is_not_erased_after_synchronous_worker_result():
     assert SOURCE in state.completed_inputs
 
 
+@pytest.mark.parametrize("file_override,expected", [({}, False), ({"sdr_hdr": True}, True)])
+def test_gui_live_admission_uses_current_sdr_hdr_switch(file_override, expected):
+    state = ConversionSessionState()
+    state.file_overrides[SOURCE] = file_override
+    add = Mock(return_value=True)
+    state.thread = SimpleNamespace(isRunning=lambda: True, add_file_with_override=add)
+    queue = SimpleNamespace(
+        state=state,
+        parent_widget=SimpleNamespace(settings=SimpleNamespace(value=lambda *_args, **_kwargs: False)),
+        file_list=SimpleNamespace(get_paths=lambda: [SOURCE]),
+        maybe_preflight_new_files=Mock(),
+        guard_queue_edit_allowed=lambda _action: True,
+        log=Mock(),
+    )
+    assert admit_live_queue_paths(queue, [SOURCE], remove_rejected=Mock(), sync_order=Mock()) == [SOURCE]
+    add.assert_called_once_with(SOURCE, {"sdr_hdr": expected})
+
+
 def test_gui_removal_of_stopped_worker_with_stale_current_path(qtbot):
     from dragontools.gui.convert_widget_file_queue import FileListWidget
     from dragontools.gui.convert_widget_queue_remove import ConvertWidgetQueueRemoveMixin

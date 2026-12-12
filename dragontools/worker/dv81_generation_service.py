@@ -43,10 +43,13 @@ def _main_video(inventory):
 
 
 def _video_format(video):
-    return tuple(video.get(key) for key in (
+    fields = tuple(video.get(key) for key in (
         "codec_name", "pix_fmt", "color_transfer", "color_primaries", "color_space",
-        "color_range", "width", "height", "sample_aspect_ratio",
+        "color_range", "width", "height",
     ))
+    sar = video.get("sample_aspect_ratio")
+    # Matroska may make the square-pixel default explicit after a stream copy.
+    return (*fields, "1:1" if sar in (None, "", "N/A", "0:1") else sar)
 
 
 def _track_metadata(row):

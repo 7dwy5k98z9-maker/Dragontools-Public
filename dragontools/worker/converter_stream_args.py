@@ -61,6 +61,15 @@ class ConverterStreamArgsHelper:
         return _base_vf_args(pre_filters, post_filters)
 
     def text_burn_vf_args(self, input_path: str, output_path: str, burn_sub, pre_filters: list[str], post_filters: list[str] | None = None) -> list:
+        subtitle_filter, preserve_ass = self.prepare_text_burn(input_path, output_path, burn_sub)
+        if preserve_ass:
+            # ASS positioning belongs to the source canvas, before crop/scale.
+            filters = [subtitle_filter, *pre_filters, *(post_filters or [])]
+        else:
+            filters = [*pre_filters, subtitle_filter, *(post_filters or [])]
+        return ["-map", "0:v:0", "-vf", ",".join(filters)]
+
+    def prepare_text_burn(self, input_path, output_path, burn_sub):
         worker = self.worker
         source_codec = str(getattr(burn_sub, "codec", "") or "").strip().lower()
         preserve_ass = source_codec in {"ass", "ssa"}
@@ -82,15 +91,8 @@ class ConverterStreamArgsHelper:
             detail = detail or "Timeout"
         if ok and Path(sub_tmp_path).exists() and Path(sub_tmp_path).stat().st_size > 0:
             subtitle_filter = f"subtitles='{_esc(sub_tmp_path)}'"
-            if preserve_ass:
-                # ASS/SSA positioning belongs to the source canvas. Render it
-                # before crop/scale so absolute signs/placements transform with
-                # the picture instead of being reinterpreted on a new canvas.
-                filters = [subtitle_filter] + list(pre_filters) + list(post_filters or [])
-            else:
-                filters = list(pre_filters) + [subtitle_filter] + list(post_filters or [])
             _set_burn_sub_tmp(worker, sub_tmp_path)
-            return ["-map", "0:v:0", "-vf", ",".join(filters)]
+            return subtitle_filter, preserve_ass
         worker.log("❌ Geplanter Burn-In konnte nicht vorbereitet werden; die Konvertierung wird nicht ohne den vorgesehenen Untertitel fortgesetzt.", "error")
         try:
             os.unlink(sub_tmp_path)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import queue
 import subprocess
 import tempfile
@@ -82,6 +83,21 @@ def _convert_batch(model: dict[str, Any], images: torch.Tensor) -> torch.Tensor:
     return output.movedim(1, -1).cpu()
 
 
+def _convert_rtx_batch(effect, device: torch.device, images: torch.Tensor) -> torch.Tensor:
+    frames = []
+    for image in images:
+        planar_rgb = image.movedim(-1, 0).to(device=device).contiguous()
+        # Undo BT.709 encoding and apply the SDK's full-range gamma 2.2 input transfer.
+        linear = torch.where(planar_rgb < 0.081, planar_rgb / 4.5, ((planar_rgb + 0.099) / 1.099).pow(1 / 0.45))
+        planar_rgb = linear.pow_(1 / 2.2)
+        result = effect.run(planar_rgb)
+        # The SDK reuses its output buffer. Finish copying before another run.
+        packed = torch.from_dlpack(result.image).view(torch.int32).cpu()
+        channels = [(packed >> shift) & 1023 for shift in (0, 10, 20)]
+        frames.append(torch.stack(channels, dim=-1).to(torch.float32).div_(1023.0))
+    return torch.stack(frames)
+
+
 class DragonHDRTVDMModelLoader:
     @classmethod
     def INPUT_TYPES(cls):
@@ -134,6 +150,9 @@ class DragonHDRTVDMVideoConvert:
             "batch_size": ("INT", {"default": 1, "min": 1, "max": 16}),
             "expected_frames": ("INT", {"default": 0, "min": 0}),
             "manifest_path": ("STRING", {"default": ""}),
+        }, "optional": {
+            "post_hdr_filters_json": ("STRING", {"default": "[]", "multiline": True}),
+            "manage_timeout_externally": ("BOOLEAN", {"default": False}),
         }}
 
     RETURN_TYPES = ("STRING", "STRING")
@@ -155,6 +174,8 @@ class DragonHDRTVDMVideoConvert:
         batch_size: int,
         expected_frames: int,
         manifest_path: str,
+        post_hdr_filters_json: str = "[]",
+        manage_timeout_externally: bool = False,
     ):
         _validate_job_paths(input_video, output_video, manifest_path)
         _check_job_stop(Path(manifest_path).expanduser())
@@ -166,6 +187,8 @@ class DragonHDRTVDMVideoConvert:
         decode_args = _json_arg_list(decode_args_json, "decode_args_json")
         encode_args = _json_arg_list(encode_args_json, "encode_args_json")
         hdr_args = _json_arg_list(hdr_args_json, "hdr_args_json")
+        post_filters, post_graph = _post_hdr_processing(post_hdr_filters_json)
+        process_timeout = None if manage_timeout_externally else _PROCESS_INACTIVITY_TIMEOUT_S
         fps_num, fps_den = int(fps_num), int(fps_den)
         if fps_num <= 0 or fps_den <= 0:
             raise ValueError("Invalid CFR frame rate")
@@ -176,7 +199,20 @@ class DragonHDRTVDMVideoConvert:
         encoder_writer = None
         decoder_err = tempfile.TemporaryFile(mode="w+b")
         encoder_err = tempfile.TemporaryFile(mode="w+b")
+        encoder_progress = tempfile.TemporaryFile(mode="w+b")
         frames = 0
+        processing_size = None
+        model_seconds = 0.0
+        convert = model.get("convert_batch") or (lambda images: _convert_batch(model, images))
+
+        def measure_model(images):
+            nonlocal model_seconds
+            start = time.monotonic()
+            result = convert(images)
+            model_seconds += time.monotonic() - start
+            return result
+
+        measured_model = {**model, "convert_batch": measure_model}
         try:
             if model["device"].type == "cuda":
                 torch.cuda.reset_peak_memory_stats(model["device"])
@@ -190,7 +226,7 @@ class DragonHDRTVDMVideoConvert:
             )
             if decoder.stdout is None:
                 raise RuntimeError("FFmpeg decoder stdout is unavailable")
-            frame_reader = _PPMFrameReader(decoder, timeout_s=_PROCESS_INACTIVITY_TIMEOUT_S, check_stop=lambda: _check_job_stop(manifest))
+            frame_reader = _PPMFrameReader(decoder, timeout_s=process_timeout, check_stop=lambda: _check_job_stop(manifest))
             batch: list[np.ndarray] = []
             last_manifest_write = time.monotonic()
             while True:
@@ -198,13 +234,19 @@ class DragonHDRTVDMVideoConvert:
                 frame = frame_reader.read()
                 if frame is None:
                     break
+                size = (frame.shape[1], frame.shape[0])
+                if processing_size not in (None, size):
+                    raise ValueError(f"Video frame size changed from {processing_size} to {size}")
+                processing_size = size
                 batch.append(frame)
                 if len(batch) < max(1, int(batch_size)):
                     continue
                 encoder, encoder_writer, count = _process_batch(
-                    model, batch, encoder, encoder_writer, encoder_err,
+                    measured_model, batch, encoder, encoder_writer, encoder_err,
                     ffmpeg_path=ffmpeg_path, output=output,
+                    encoder_progress=encoder_progress,
                     encode_args=encode_args, hdr_args=hdr_args,
+                    post_filters=post_filters, post_graph=post_graph, process_timeout=process_timeout,
                     fps_num=fps_num, fps_den=fps_den,
                     check_stop=lambda: _check_job_stop(manifest),
                 )
@@ -216,29 +258,36 @@ class DragonHDRTVDMVideoConvert:
                     last_manifest_write = now
             if batch:
                 encoder, encoder_writer, count = _process_batch(
-                    model, batch, encoder, encoder_writer, encoder_err,
+                    measured_model, batch, encoder, encoder_writer, encoder_err,
                     ffmpeg_path=ffmpeg_path, output=output,
+                    encoder_progress=encoder_progress,
                     encode_args=encode_args, hdr_args=hdr_args,
+                    post_filters=post_filters, post_graph=post_graph, process_timeout=process_timeout,
                     fps_num=fps_num, fps_den=fps_den,
                     check_stop=lambda: _check_job_stop(manifest),
                 )
                 frames += count
                 batch.clear()
-            decoder_rc = _wait_process(decoder, "FFmpeg decoder", timeout_s=30.0, check_stop=lambda: _check_job_stop(manifest))
+            decoder_rc = _wait_process(decoder, "FFmpeg decoder", timeout_s=None if manage_timeout_externally else 30.0,
+                                       check_stop=lambda: _check_job_stop(manifest))
             if decoder_rc != 0:
                 raise RuntimeError("FFmpeg decoder failed: " + _stderr_text(decoder_err))
             if int(expected_frames) > 0 and frames != int(expected_frames):
                 raise RuntimeError(
-                    f"Frame count mismatch: source metadata={int(expected_frames)}, HDRTVDM output={frames}"
+                    f"Frame count mismatch: source metadata={int(expected_frames)}, HDR output={frames}"
                 )
             if encoder is None or encoder_writer is None:
                 raise RuntimeError("No video frames were decoded")
             _check_job_stop(manifest)
             encoder_writer.close()
             encoder_writer = None
-            encoder_rc = _wait_process(encoder, "FFmpeg HDR encoder", timeout_s=_PROCESS_INACTIVITY_TIMEOUT_S, check_stop=lambda: _check_job_stop(manifest))
+            encoder_rc = _wait_process(encoder, "FFmpeg HDR encoder", timeout_s=process_timeout,
+                                       check_stop=lambda: _check_job_stop(manifest))
             if encoder_rc != 0:
                 raise RuntimeError("FFmpeg HDR encoder failed: " + _stderr_text(encoder_err))
+            encoded_frames = _encoded_frame_count(encoder_progress)
+            if encoded_frames != frames:
+                raise RuntimeError(f"FFmpeg HDR encoder wrote {encoded_frames} of {frames} supplied frames")
             if not output.is_file() or output.stat().st_size <= 0:
                 raise RuntimeError("FFmpeg HDR encoder produced no output file")
 
@@ -246,7 +295,9 @@ class DragonHDRTVDMVideoConvert:
             peak = int(torch.cuda.max_memory_allocated(model["device"])) if model["device"].type == "cuda" else 0
             _write_manifest(
                 manifest, success=True, state="complete", frames=frames,
+                encoded_frames=encoded_frames,
                 expected_frames=expected_frames, elapsed_s=elapsed,
+                model_elapsed_s=model_seconds, processing_size=processing_size,
                 peak_vram_bytes=peak, fps=f"{fps_num}/{fps_den}", input_path=str(Path(input_video).resolve()), output_path=str(output.resolve()),
             )
             return str(output), str(manifest)
@@ -274,6 +325,34 @@ class DragonHDRTVDMVideoConvert:
             _close_process_streams(encoder)
             decoder_err.close()
             encoder_err.close()
+            encoder_progress.close()
+
+
+class DragonRTXVideoHDRConvert(DragonHDRTVDMVideoConvert):
+    """Use NVIDIA TrueHDR for the shared full-file streaming workflow."""
+
+    FUNCTION = "convert_rtx_video"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        inputs = super().INPUT_TYPES()
+        del inputs["required"]["model"]
+        inputs["required"]["luminance"] = ("INT", {"default": 650, "min": 400, "max": 2000})
+        return inputs
+
+    def convert_rtx_video(self, luminance: int, **job):
+        from comfy.model_management import get_torch_device
+        from nvvfx import TrueHDR
+
+        device = get_torch_device()
+        if device.type != "cuda":
+            raise RuntimeError("NVIDIA RTX Video HDR requires a CUDA device")
+        _check_job_stop(Path(job["manifest_path"]).expanduser())
+        with torch.cuda.device(device), torch.cuda.stream(torch.cuda.default_stream(device)):
+            with TrueHDR(luminance=luminance, device=torch.cuda.current_device()) as effect:
+                effect.load()
+                model = {"device": device, "convert_batch": lambda images: _convert_rtx_batch(effect, device, images)}
+                return super().convert_video(model, **job)
 
 
 class DragonFrameSequenceLoader:
@@ -360,7 +439,7 @@ def _validate_job_paths(input_path, output_path, manifest_path) -> None:
 
 def _decoder_command(ffmpeg_path: str, input_video: str, decode_args: list[str]) -> list[str]:
     return [
-        ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", input_video,
+        ffmpeg_path, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-i", input_video,
         *decode_args, "-an", "-sn", "-dn", "-fps_mode", "passthrough",
         "-c:v", "ppm", "-f", "image2pipe", "pipe:1",
     ]
@@ -368,14 +447,18 @@ def _decoder_command(ffmpeg_path: str, input_video: str, decode_args: list[str])
 
 def _encoder_command(
     ffmpeg_path: str, output: Path, encode_args: list[str], hdr_args: list[str],
-    width: int, height: int, fps_num: int, fps_den: int,
+    width: int, height: int, fps_num: int, fps_den: int, post_filters=(), post_graph=None,
 ) -> list[str]:
+    filters = (["-filter_complex", post_graph, "-map", "[vout]"] if post_graph
+               else ["-vf", ",".join(post_filters) if post_filters else _HDR_RGB_TO_YUV])
     return [
-        ffmpeg_path, "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+        ffmpeg_path, "-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
+        "-progress", "pipe:1", "-stats_period", "2", "-nostats",
         "-f", "rawvideo", "-pix_fmt", "rgb48le", "-video_size", f"{width}x{height}",
         "-framerate", f"{fps_num}/{fps_den}", "-color_range", "pc",
         "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-i", "pipe:0",
-        "-vf", _HDR_RGB_TO_YUV, *encode_args, "-an", "-sn", "-dn", *hdr_args,
+        *filters,
+        *encode_args, "-an", "-sn", "-dn", *hdr_args,
         "-fps_mode", "cfr", str(output),
     ]
 
@@ -383,27 +466,31 @@ def _encoder_command(
 def _process_batch(
     model: dict[str, Any], batch: list[np.ndarray], encoder, encoder_writer, encoder_err,
     *, ffmpeg_path: str, output: Path, encode_args: list[str], hdr_args: list[str],
-    fps_num: int, fps_den: int, check_stop=None,
+    fps_num: int, fps_den: int, post_filters=(), post_graph=None, check_stop=None,
+    process_timeout=_PROCESS_INACTIVITY_TIMEOUT_S, encoder_progress=None,
 ):
     (check_stop or _check_interrupt)()
-    source = torch.from_numpy(np.stack(batch, axis=0)).float().div_(255.0)
-    converted = _convert_batch(model, source)
+    pixels = np.stack(batch, axis=0)
+    source = torch.from_numpy(pixels).float().div_(float(np.iinfo(pixels.dtype).max))
+    convert = model.get("convert_batch")
+    converted = convert(source) if convert is not None else _convert_batch(model, source)
     pixels = converted.numpy()
-    if pixels.ndim != 4 or pixels.shape[0] != len(batch) or pixels.shape[-1] != 3 or not np.isfinite(pixels).all():
-        raise ValueError('HDRTVDM model must return one finite RGB image per source frame')
+    if pixels.shape != source.shape or not np.isfinite(pixels).all():
+        raise ValueError('HDR model must return one finite RGB image of the same size per source frame')
     height, width = int(converted.shape[1]), int(converted.shape[2])
     if encoder is None:
         encoder = subprocess.Popen(
-            _encoder_command(ffmpeg_path, output, encode_args, hdr_args, width, height, fps_num, fps_den),
+            _encoder_command(ffmpeg_path, output, encode_args, hdr_args, width, height, fps_num, fps_den,
+                             post_filters, post_graph),
             stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
+            stdout=encoder_progress if encoder_progress is not None else subprocess.DEVNULL,
             stderr=encoder_err,
             **_no_window_kwargs(),
         )
     if encoder.stdin is None:
         raise RuntimeError("FFmpeg HDR encoder stdin is unavailable")
     if encoder_writer is None:
-        encoder_writer = _ProcessStdinWriter(encoder, timeout_s=_PROCESS_INACTIVITY_TIMEOUT_S, check_stop=check_stop)
+        encoder_writer = _ProcessStdinWriter(encoder, timeout_s=process_timeout, check_stop=check_stop)
     for frame in pixels:
         rgb16 = np.round(np.clip(frame, 0.0, 1.0) * 65535.0).astype("<u2", copy=False)
         encoder_writer.write(rgb16.tobytes(order="C"))
@@ -413,10 +500,10 @@ def _process_batch(
 
 
 class _PPMFrameReader:
-    def __init__(self, process, *, timeout_s: float, check_stop=None) -> None:
+    def __init__(self, process, *, timeout_s: float | None, check_stop=None) -> None:
         self.check_stop = check_stop or _check_interrupt
         self.process = process
-        self.timeout_s = max(1.0, float(timeout_s))
+        self.timeout_s = timeout_s
         self._queue: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=2)
         self._stop = threading.Event()
         self._last_activity = time.monotonic()
@@ -453,7 +540,7 @@ class _PPMFrameReader:
             try:
                 kind, value = self._queue.get(timeout=0.25)
             except queue.Empty:
-                if time.monotonic() - self._last_activity >= self.timeout_s:
+                if self.timeout_s is not None and time.monotonic() - self._last_activity >= self.timeout_s:
                     _terminate(self.process)
                     raise TimeoutError(f"FFmpeg decoder produced no frame for {self.timeout_s:.0f}s")
                 continue
@@ -474,13 +561,13 @@ class _PPMFrameReader:
 
 
 class _ProcessStdinWriter:
-    def __init__(self, process, *, timeout_s: float, check_stop=None) -> None:
+    def __init__(self, process, *, timeout_s: float | None, check_stop=None) -> None:
         self.check_stop = check_stop or _check_interrupt
         if process.stdin is None:
             raise RuntimeError("Process stdin is unavailable")
         self.process = process
         self.stream = process.stdin
-        self.timeout_s = max(1.0, float(timeout_s))
+        self.timeout_s = timeout_s
         self._queue: queue.Queue[tuple[bytes | None, threading.Event, list[BaseException]]] = queue.Queue(maxsize=2)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="DragonHDRTVDM-EncoderWriter", daemon=True)
@@ -511,14 +598,14 @@ class _ProcessStdinWriter:
                 self._queue.put((data, done, errors), timeout=0.25)
                 break
             except queue.Full:
-                if time.monotonic() - started >= self.timeout_s:
+                if self.timeout_s is not None and time.monotonic() - started >= self.timeout_s:
                     _terminate(self.process)
                     raise TimeoutError(f"FFmpeg encoder stdin blocked for {self.timeout_s:.0f}s")
         while not done.wait(0.25):
             self.check_stop()
             if self.process.poll() is not None:
                 raise RuntimeError("FFmpeg HDR encoder terminated while writing a frame")
-            if time.monotonic() - started >= self.timeout_s:
+            if self.timeout_s is not None and time.monotonic() - started >= self.timeout_s:
                 _terminate(self.process)
                 raise TimeoutError(f"FFmpeg encoder stdin blocked for {self.timeout_s:.0f}s")
         if errors:
@@ -555,10 +642,11 @@ def _read_ppm_frame(stream: BinaryIO) -> np.ndarray | None:
     if None in (width_b, height_b, maxval_b):
         raise EOFError("Incomplete PPM header")
     width, height, maxval = int(width_b), int(height_b), int(maxval_b)
-    if width <= 0 or height <= 0 or maxval != 255:
+    if width <= 0 or height <= 0 or maxval not in {255, 65535}:
         raise ValueError(f"Unsupported PPM frame {width}x{height}, maxval={maxval}")
-    raw = _read_exact(stream, width * height * 3)
-    return np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3).copy()
+    dtype = np.dtype(">u2") if maxval == 65535 else np.dtype("u1")
+    raw = _read_exact(stream, width * height * 3 * dtype.itemsize)
+    return np.frombuffer(raw, dtype=dtype).reshape(height, width, 3).astype(dtype.newbyteorder("="))
 
 
 def _ppm_token(stream: BinaryIO) -> bytes | None:
@@ -588,6 +676,15 @@ def _read_exact(stream: BinaryIO, size: int) -> bytes:
     return bytes(chunks)
 
 
+def _post_hdr_processing(raw):
+    payload = json.loads(raw)
+    if isinstance(payload, dict) and isinstance(payload.get("graph"), str) and payload["graph"].strip():
+        return (), payload["graph"]
+    if isinstance(payload, list) and all(isinstance(item, str) for item in payload):
+        return payload, None
+    raise ValueError("Invalid post_hdr_filters_json")
+
+
 def _json_arg_list(raw: str, label: str) -> list[str]:
     value = json.loads(str(raw or "[]"))
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
@@ -611,6 +708,16 @@ def _stderr_text(file_obj) -> str:
         return ""
 
 
+def _encoded_frame_count(progress_file) -> int | None:
+    end = progress_file.seek(0, os.SEEK_END)
+    progress_file.seek(max(0, end - 8192))
+    fields = dict(line.partition(b"=")[::2] for line in progress_file.read().splitlines() if b"=" in line)
+    count = fields.get(b"frame", b"").strip()
+    if fields.get(b"progress") == b"end" and count.isdigit():
+        return int(count)
+    return None
+
+
 def _close_stream(stream) -> None:
     if stream is None:
         return
@@ -627,11 +734,11 @@ def _close_process_streams(process) -> None:
         _close_stream(getattr(process, name, None))
 
 
-def _wait_process(process, label: str, *, timeout_s: float, check_stop=None) -> int:
-    deadline = time.monotonic() + max(1.0, float(timeout_s))
+def _wait_process(process, label: str, *, timeout_s: float | None, check_stop=None) -> int:
+    deadline = time.monotonic() + timeout_s if timeout_s is not None else None
     while True:
         (check_stop or _check_interrupt)()
-        remaining = deadline - time.monotonic()
+        remaining = deadline - time.monotonic() if deadline is not None else 0.25
         if remaining <= 0:
             _terminate(process)
             raise TimeoutError(f"{label} did not exit within {timeout_s:.0f}s")
@@ -691,3 +798,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "DragonHDRTVDMConvert": "DragonTools HDRTVDM SDR→HDR",
     "DragonHDR16TiffWriter": "DragonTools HDR 16-bit TIFF Writer",
 }
+
+if importlib.util.find_spec("nvvfx") is not None:
+    NODE_CLASS_MAPPINGS["DragonRTXVideoHDRConvert"] = DragonRTXVideoHDRConvert
+    NODE_DISPLAY_NAME_MAPPINGS["DragonRTXVideoHDRConvert"] = "DragonTools NVIDIA RTX Video HDR Full Video"

@@ -6,7 +6,7 @@ from PyQt6.QtCore import QTimer
 
 from ..core.encoder_profile_override import profile_to_override
 from .watch_folder_intake import apply_watch_profile_overrides
-from .conversion_queue_admission import prepare_live_paths, worker_queue_is_running
+from .conversion_queue_admission import live_conversion_override, prepare_live_paths, worker_queue_is_running
 from ..core.preflight_metadata_identity import with_planned_metadata
 from ..core.path_syntax import path_compare_key
 from ..core.callback_dispatch import invoke_callback, is_callback_like
@@ -129,7 +129,7 @@ class ConvertWidgetWatchMixin:
         for path in paths:
             try:
                 values = with_planned_metadata(self._state.file_overrides, getattr(self._state, "planned_targets", {}))
-                override = values.get(path, {})
+                override = live_conversion_override(values.get(path, {}), getattr(self, "settings", None))
                 add_with_override = getattr(thread, "add_file_with_override", None)
                 ok = add_with_override(path, override) if callable(add_with_override) else thread.add_file(path)
                 if ok is not False and override and not callable(add_with_override) and hasattr(thread, "update_override"):

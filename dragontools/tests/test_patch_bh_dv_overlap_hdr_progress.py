@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClient
+from dragontools.worker.hdr10plus_generator_client import HDR10PlusGeneratorClient, _scan_progress
 from dragontools.worker.tool_runner import ToolRunResult
 from dragontools.worker.worker_events import HDR_GENERATION
 
@@ -61,6 +61,35 @@ def test_hdr10plus_raw_stream_progress_uses_verified_count_without_reprobing(tmp
     assert [(event.frames, event.total_frames, event.eta) for event in events[1:]] == [
         (1200, 2400, 12.0), (2400, 2400, 0.0), (2410, None, None),
     ]
+
+
+def test_hdr10plus_raw_without_encode_progress_counts_access_units(tmp_path):
+    source = tmp_path / "encode.hevc"
+    source.touch()
+    executable = tmp_path / "HDRPlusGenerator.exe"
+    executable.touch()
+    events = []
+    worker = SimpleNamespace(worker_event=SimpleNamespace(emit=events.append))
+
+    def run(command, **kwargs):
+        if command[0] == "ffprobe":
+            assert "-count_packets" in command
+            return ToolRunResult(command, 0, stdout="2400\n")
+        kwargs["stderr_line"]("HDR10+ scan: 1200 frames | 100.0 fps | elapsed 00:00:12")
+        return ToolRunResult(command, 1, stdout='{"success": false}')
+
+    HDR10PlusGeneratorClient(str(executable), worker=worker, ffprobe_path="ffprobe", run_tool_fn=run).analyze(
+        source, tmp_path / "metadata.json", progress_path="Original.mkv",
+    )
+    assert [(event.percent, event.total_frames, event.estimated) for event in events if event.phase == HDR_GENERATION] == [
+        (0, 2400, False), (50, 2400, False),
+    ]
+
+
+def test_hdr10plus_progress_ignores_generator_estimates():
+    line = "HDR10+ scan: 1200/3000 frames (geschätzt) | 100.0 fps"
+    assert _scan_progress(line, None) == {"frames": 1200}
+    assert _scan_progress(line, 2400)["percent"] == 50
 
 
 def test_dv_pipeline_releases_encode_slot_exactly_once_after_success(monkeypatch):

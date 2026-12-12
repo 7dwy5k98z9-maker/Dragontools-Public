@@ -30,6 +30,7 @@ from ..core.autocrop_sampling import statistical_autocrop_options
 from ..core.settings_access import settings_bool, settings_float, settings_int
 from ..core.codec_utils import encoder_quality_range as encoder_quality_range
 from ..core.comfyui_hdr_models import collect_comfyui_hdr_options
+from ..core.video_color_settings import read_color_options
 from ..core.video_rate_control import MAX_AV1_FILM_GRAIN, MAX_OUTPUT_SIZE_MIB, MAX_VIDEO_BUFFER_KBIT, MAX_VIDEO_RATE_KBPS
 from .encoder_profile_options import profile_policy_settings
 
@@ -178,6 +179,7 @@ class EncoderSettingsOptionsMixin:
                 allowed={"ffmpeg", "davinci_free", "comfyui"},
             )
             opts.update(collect_comfyui_hdr_options(policy_settings))
+            opts.update(read_color_options(policy_settings))
             opts["hdr10plus_generator_enabled"] = settings_bool(
                 policy_settings, SET_KEY_HDR10PLUS_GENERATOR_ENABLED, DEFAULT_HDR10PLUS_GENERATOR_ENABLED
             )

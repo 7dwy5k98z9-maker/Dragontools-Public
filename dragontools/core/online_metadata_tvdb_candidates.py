@@ -8,6 +8,7 @@ from typing import Any
 from .online_metadata_tvdb_helpers import _tvdb_record_id
 from .online_metadata_common import (
     EpisodeMetadataSuggestion,
+    OnlineMetadataError,
     OnlineMetadataNotFoundError,
     OnlineMetadataResponseError,
     _float_or_none,
@@ -16,6 +17,7 @@ from .online_metadata_common import (
     normalize_episode_metadata_title,
     parse_series_query,
 )
+from .renamer_lookup_scope import RenamerLookupTimeLimit, current_renamer_lookup
 from .online_metadata_tvdb_candidate_cache import collect_candidate_records
 from .online_metadata_tvdb_helpers import (
     _tvdb_localized_title,
@@ -154,27 +156,33 @@ def resolve_episode_candidates(
         return ()
 
     ranked = sorted(
-        records,
-        key=lambda record: _record_rank(client, record, query=request["query"], year=request["year"]),
-        reverse=True,
+        [(_record_rank(client, record, query=request["query"], year=request["year"]), record) for record in records],
+        key=lambda pair: pair[0], reverse=True,
     )
     suggestions: list[EpisodeMetadataSuggestion] = []
+    errors: list[OnlineMetadataError] = []
     cap = max(1, int(limit))
-    for record in ranked:
-        if _record_rank(client, record, query=request["query"], year=request["year"])[0] < request["title_floor"]:
+    for rank, record in ranked:
+        if rank[0] < request["title_floor"]:
+            break
+        try:
+            suggestion = _build_suggestion(
+                client, path=path, request=request, record=record,
+                series_builder=series_builder, force_refresh=force_refresh,
+            )
+        except OnlineMetadataError as exc:
+            errors.append(exc)
+            if isinstance(exc, RenamerLookupTimeLimit):
+                break
             continue
-        suggestion = _build_suggestion(
-            client,
-            path=path,
-            request=request,
-            record=record,
-            series_builder=series_builder,
-            force_refresh=force_refresh,
-        )
         if suggestion is not None:
             suggestions.append(suggestion)
         if len(suggestions) >= cap:
             break
+    if errors and not suggestions:
+        raise errors[-1]
+    if errors and (lookup := current_renamer_lookup()) is not None:
+        lookup.unavailable_providers.add("TheTVDB")
     return tuple(suggestions)
 
 

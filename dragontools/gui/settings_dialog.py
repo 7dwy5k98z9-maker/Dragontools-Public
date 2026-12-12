@@ -42,6 +42,7 @@ class SettingsDialog(QDialog):
         "quality_target": "Automatisches VMAF-Qualitätsziel",
         "video_rate": "Dateigröße, Videobitrate und Filmkorn",
         "sdr_hdr": "SDR → HDR Enhancement (experimentell)",
+        "video_color": "Farbraumanalyse und SDR-Standardisierung",
         "hdr10plus_generator": "Dragon HDR10+ Generator",
         "save": "Speichereinstellungen",
         "validation": "Output-Validierung / Reparatur",

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import re
 
 from ..core.media_metadata import normalize_video_codec
+from ..core.video_color import ColorSignal
 from .media_contract_types import ExpectedMediaContract
 
 
@@ -105,6 +106,11 @@ def evaluate_video_contract(contract: ExpectedMediaContract, streams: list[dict]
                 f"Video-Bittiefe abweichend: mindestens {contract.min_video_bit_depth} Bit erwartet, "
                 f"gefunden {depth if depth is not None else '<unbekannt>'}."
             )
+    if contract.expected_color is not None:
+        actual_color = ColorSignal.from_values(video.get("color_primaries"), video.get("color_transfer"),
+            video.get("color_space"), video.get("color_range"))
+        if not contract.expected_color.describes(actual_color):
+            non_geometry_errors.append(f"Video-Farbparameter abweichend: erwartet {contract.expected_color.label()}, gefunden {actual_color.label()}.")
 
     try:
         width, height = int(video.get("width") or 0), int(video.get("height") or 0)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from fractions import Fraction
 from typing import Any, Iterable
 
 from .media_metadata import normalize_video_codec
@@ -22,6 +23,7 @@ _HDR10PLUS_RE = re.compile(
     re.IGNORECASE,
 )
 _DV_TEXT_MARKERS = ("dolby vision", "dovi", "dvhe", "dvh1", "dva1", "dvav", "dav1")
+_HDR10PLUS_PROFILE_RE = re.compile(r"\bprofil(?:e)?\s+([AB])\b", re.IGNORECASE)
 
 
 def _default_dv_info() -> dict[str, Any]:
@@ -345,13 +347,18 @@ def detect_hdr_from_ffprobe_stream(stream: dict) -> tuple[bool, bool, str | None
     return is_hdr, has_hdr10plus, dv_profile
 
 
-def detect_hdr10plus_from_ffprobe_frames(payload: dict) -> bool:
-    """Detect frame-level ST-2094-40 metadata from a short ffprobe probe."""
+def hdr10plus_profile_from_mediainfo(track: dict) -> str | None:
+    profile = _text(track.get("HDR_Format_Profile") or track.get("HDR Format profile"))
+    match = _HDR10PLUS_PROFILE_RE.search(profile)
+    return match.group(1).upper() if match else None
+
+
+def _hdr10plus_frame_data(payload: dict):
     if not isinstance(payload, dict):
-        return False
+        return
     frames = payload.get("frames") or []
     if not isinstance(frames, list):
-        return False
+        return
     for frame in frames:
         if not isinstance(frame, dict):
             continue
@@ -362,8 +369,30 @@ def detect_hdr10plus_from_ffprobe_frames(payload: dict) -> bool:
             if not isinstance(side_data, dict):
                 continue
             if contains_hdr10plus_marker(side_data.get("side_data_type")) or contains_hdr10plus_marker(side_data):
-                return True
-    return False
+                yield side_data
+
+
+def detect_hdr10plus_from_ffprobe_frames(payload: dict) -> bool:
+    """Detect frame-level ST-2094-40 metadata from a short ffprobe probe."""
+    return next(_hdr10plus_frame_data(payload), None) is not None
+
+
+def hdr10plus_profile_from_ffprobe_frames(payload: dict) -> str | None:
+    """Infer an HDR10+ profile from the parameters reported in sampled frames."""
+    profiles = set()
+    for data in _hdr10plus_frame_data(payload):
+        if str(data.get("application version", "")) != "1" or str(data.get("num_windows", "")) != "1":
+            continue
+        try:
+            target = Fraction(str(data.get("targeted_system_display_maximum_luminance")))
+        except (ValueError, ZeroDivisionError):
+            continue
+        has_curve = any(key.startswith(("knee_point", "bezier_curve")) for key in data)
+        if target == 0 and not has_curve and "num_distribution_maxrgb_percentiles" in data:
+            profiles.add("A")
+        elif target > 0 and has_curve:
+            profiles.add("B")
+    return next(iter(profiles)) if len(profiles) == 1 else None
 
 
 def validate_hdr_flags(

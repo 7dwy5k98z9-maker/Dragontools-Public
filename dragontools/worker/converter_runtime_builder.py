@@ -15,6 +15,7 @@ import json
 import sys
 
 from ..core.tool_paths import get_tool_paths
+from ..core.timeout_settings import get_comfyui_timeout_action, get_timeout
 from ..core.settings_conversion import DEFAULT_OUTPUT_DURATION_MAX_EXTRA_S, DEFAULT_OUTPUT_DURATION_MAX_PERCENT, DEFAULT_OUTPUT_DURATION_MIN_PERCENT, DEFAULT_OUTPUT_MIN_SIZE_KB, DEFAULT_REPAIR_DURATION_REMUX_ENABLED, DEFAULT_REPAIR_DURATION_TIMESTAMP_ENABLED, SET_KEY_OUTPUT_DURATION_MAX_EXTRA_S, SET_KEY_OUTPUT_DURATION_MAX_PERCENT, SET_KEY_OUTPUT_DURATION_MIN_PERCENT, SET_KEY_OUTPUT_MIN_SIZE_KB, SET_KEY_REPAIR_DURATION_REMUX_ENABLED, SET_KEY_REPAIR_DURATION_TIMESTAMP_ENABLED
 from ..core.settings_access import settings_bool, settings_int
 from ..core.settings_conversion import SET_KEY_CORRUPT_SOURCE_RPU_FALLBACK, DEFAULT_CORRUPT_SOURCE_RPU_FALLBACK
@@ -185,6 +186,11 @@ class ConverterRuntimeBuilder:
             preset=job.preset,
             encoder_options=job.encoder_options,
             progress_runner=services.progress.run_p,
+            comfyui_progress_runner=lambda cmd, path, duration: services.progress.run_p(
+                cmd, path, duration, timeout_s=get_timeout("comfyui_inactivity_timeout_s"),
+                timeout_action=get_comfyui_timeout_action(), label="ComfyUI: HDR-Mux",
+            ),
+            comfyui_mux_frame_count=services.progress.output_frame_count,
             log=worker.log,
             subtitle_rules=job.subtitle_rules,
             worker=worker,

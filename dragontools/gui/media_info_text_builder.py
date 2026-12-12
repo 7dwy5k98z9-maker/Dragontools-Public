@@ -129,6 +129,10 @@ def _video_lines(mi: Any) -> list[str]:
         if str(color_range_raw or "").strip().lower() in ("full", "pc", "full range")
         else ("Limited" if color_range_raw else "—")
     )
+    hdr10plus = _yes_no(bool(getattr(mi, "has_hdr10plus", False)))
+    hdr10plus_profile = getattr(video, "hdr10plus_profile", None)
+    if hdr10plus_profile:
+        hdr10plus += f" (Profil {hdr10plus_profile})"
     return [
         "========= Video =========",
         f"Auflösung:      {resolution}",
@@ -139,7 +143,7 @@ def _video_lines(mi: Any) -> list[str]:
         f"Framerate:      {_fps_label(getattr(video, 'frame_rate', None) if video else None)}",
         f"Framerate-Modus: {_safe(getattr(video, 'frame_rate_mode', None) if video else None)}",
         f"HDR:            {'Ja' if bool(getattr(mi, 'is_hdr', False)) else 'Nein / SDR'}",
-        f"HDR10+:         {_yes_no(bool(getattr(mi, 'has_hdr10plus', False)))}",
+        f"HDR10+:         {hdr10plus}",
         f"Dolby Vision:   {_dolby_vision_label(mi)}",
         f"Bit-Tiefe:      {bit_depth_text}",
         "Farbraum:       "
@@ -361,11 +365,17 @@ def _rules_preview_lines(preview: dict[str, Any]) -> list[str]:
         f"DV erhalten:    {_yes_no(bool(preview.get('dv_preserved')))}",
         f"HDR10+ erhalten: {_yes_no(bool(preview.get('hdr10plus_preserved')))}",
     ]
-    if preview.get("generate_dv81") or preview.get("dv81_generation_reason"):
+    if preview.get("dv81_pending_sdr_hdr"):
+        lines.append("Dolby Vision 8.1 erzeugen: Nach erfolgreicher SDR→HDR-Konvertierung")
+    elif preview.get("generate_dv81") or preview.get("dv81_generation_reason"):
         detail = "Geplant" if preview.get("generate_dv81") else preview["dv81_generation_reason"]
         lines.append(f"Dolby Vision 8.1 erzeugen: {detail}")
     if preview.get("effective_hdr10plus_generator_enabled"):
-        detail = f"Profil {preview.get('hdr10plus_profile', 'A')} geplant" if preview.get("generate_hdr10plus") else _safe(preview.get("hdr10plus_generation_reason"))
+        detail = _safe(preview.get("hdr10plus_generation_reason"))
+        if preview.get("hdr10plus_pending_sdr_hdr"):
+            detail = f"Profil {preview.get('hdr10plus_profile', 'A')} nach erfolgreicher SDR→HDR-Konvertierung"
+        elif preview.get("generate_hdr10plus"):
+            detail = f"Profil {preview.get('hdr10plus_profile', 'A')} geplant"
         lines.append(f"HDR10+ erzeugen: {detail}")
     lines.append("")
     lines.extend(_audio_preview_lines(preview))

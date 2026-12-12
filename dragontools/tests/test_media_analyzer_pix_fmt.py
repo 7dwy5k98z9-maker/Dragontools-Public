@@ -57,6 +57,12 @@ def test_build_video_streams_speichert_mediainfo_pix_fmt_im_model():
     assert streams[0].bit_depth == 10
 
 
+def test_colour_primaries_source_is_not_a_primaries_value():
+    track = {**_track(), "colour_primaries_Source": "Stream"}
+    streams = _build_video_streams([track], [{"index": 0, "color_primaries": "bt709"}], {}, [])
+    assert streams[0].color_primaries == "bt709"
+
+
 
 def test_build_video_streams_speichert_frame_infos_im_model():
     track = _track("YUV", "4:2:0", "8")

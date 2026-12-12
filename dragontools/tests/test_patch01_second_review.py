@@ -15,7 +15,7 @@ def test_timeout_dialog_preserves_untouched_seconds(qtbot,monkeypatch,seconds):
     monkeypatch.setattr(module,'is_timeout_enabled',lambda key:True)
     monkeypatch.setattr(module,'install_persistent_window_geometry',lambda *a,**k:None)
     saved=[]
-    monkeypatch.setattr(module,'save_all_timeouts',lambda values,enabled:saved.append(dict(values)))
+    monkeypatch.setattr(module,'save_all_timeouts',lambda values,enabled,**kwargs:saved.append(dict(values)))
     dialog=module.TimeoutSettingsDialog()
     qtbot.addWidget(dialog)
     dialog._save_and_accept()

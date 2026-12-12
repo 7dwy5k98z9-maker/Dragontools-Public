@@ -85,8 +85,12 @@ def _hdr_summary(preview: dict[str, Any]) -> str:
         parts.append("HDR10+ ignoriert")
     if preview.get("generate_hdr10plus"):
         parts.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} erzeugen")
+    elif preview.get("hdr10plus_pending_sdr_hdr"):
+        parts.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} nach SDR→HDR")
     if preview.get("generate_dv81"):
         parts.append("Dolby Vision 8.1 erzeugen")
+    elif preview.get("dv81_pending_sdr_hdr"):
+        parts.append("Dolby Vision 8.1 nach SDR→HDR")
     return " | ".join(parts)
 
 

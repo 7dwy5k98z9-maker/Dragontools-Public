@@ -10,7 +10,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ...core import settings as cfg
-from ...core.comfyui_hdr_models import CUSTOM_PROFILE, HDRTVDM_PROFILE
+from ...core.comfyui_hdr_models import CUSTOM_PROFILE, HDRTVDM_PROFILE, RTX_VIDEO_HDR_PROFILE, get_comfyui_hdr_profile
+from ...core.comfyui_hdr_resolution import BALANCED, HDR_PROCESSING_HEIGHTS, HDR_PROCESSING_MODES, hdr_processing_height
 from ..info_button import InfoButton
 
 
@@ -72,12 +73,14 @@ def build_comfyui_fields(dialog, grid: QGridLayout) -> int:
     grid.addWidget(QLabel("AI-HDR-Modell:"), 6, 0)
     dialog.comfyui_model_profile_combo = QComboBox()
     dialog.comfyui_model_profile_combo.addItem("HDRTVDM LSN / params_3DM.pth (empfohlen)", HDRTVDM_PROFILE)
+    rtx_profile = get_comfyui_hdr_profile(RTX_VIDEO_HDR_PROFILE)
+    dialog.comfyui_model_profile_combo.addItem(rtx_profile.display_name, rtx_profile.key)
     dialog.comfyui_model_profile_combo.addItem("Benutzerdefiniert / später", CUSTOM_PROFILE)
     grid.addWidget(dialog.comfyui_model_profile_combo, 6, 1)
     grid.addWidget(InfoButton(
-        "Für RTX 4080 16 GB ist HDRTVDM das ausführbare Startprofil: SDR BT.709 → PQ/BT.2020. "
-        "DragonTools erwartet das offizielle Repository und bevorzugt method/params_3DM.pth. "
-        "Der Checkpoint beeinflusst den HDR-Look deutlich stärker als fp16/fp32 oder die Batchgröße."
+        "NVIDIA RTX Video HDR verwendet die NVIDIA-VFX-Bindings in ComfyUI und den DragonTools-Streaming-Node. "
+        "HDRTVDM verwendet das externe Repository und bevorzugt method/params_3DM.pth. "
+        "Beide Profile erzeugen PQ/BT.2020 aus geeignetem SDR BT.709."
     ), 6, 2)
 
     grid.addWidget(QLabel("HDRTVDM Repository:"), 7, 0)
@@ -109,7 +112,54 @@ def build_comfyui_fields(dialog, grid: QGridLayout) -> int:
         "auf den eingebauten Voll-Datei-Workflow zurück. Das Video wird frameweise über Pipes verarbeitet; eine komplette "
         "TIFF-Sequenz wird nicht auf Platte geschrieben."
     ), 9, 2)
-    return 10
+
+    def update_model_fields():
+        accepts_model_paths = dialog.comfyui_model_profile_combo.currentData() != RTX_VIDEO_HDR_PROFILE
+        dialog.comfyui_model_root_edit.setEnabled(accepts_model_paths)
+        dialog.comfyui_checkpoint_edit.setEnabled(accepts_model_paths)
+
+    dialog.comfyui_model_profile_combo.currentIndexChanged.connect(update_model_fields)
+    _build_resolution_fields(dialog, grid, 10)
+    return 12
+
+
+def _build_resolution_fields(dialog, grid, row):
+    mode = dialog.comfyui_hdr_resolution_mode_combo = QComboBox()
+    height = dialog.comfyui_hdr_resolution_height_combo = QComboBox()
+    height_label = QLabel("HDR-Zwischenauflösung:")
+    mode_label = QLabel("HDR-Verarbeitungsauflösung:")
+    for key, label in HDR_PROCESSING_MODES.items():
+        mode.addItem(label, key)
+    for pixels in HDR_PROCESSING_HEIGHTS:
+        height.addItem(f"{pixels}p", pixels)
+    grid.addWidget(mode_label, row, 0)
+    grid.addWidget(mode, row, 1)
+    grid.addWidget(InfoButton("Bestimmt, in welcher Auflösung ComfyUI die Bilder verarbeitet. "
+        "Die Ausgabeauflösung und der Encoder werden weiterhin in DragonTools gewählt."), row, 2)
+    grid.addWidget(height_label, row + 1, 0)
+    grid.addWidget(height, row + 1, 1)
+
+    def update_resolution_controls():
+        comfy = dialog.sdr_hdr_backend_combo.currentData() == "comfyui"
+        mode.setEnabled(comfy)
+        height_label.setEnabled(comfy and mode.currentData() == BALANCED)
+        height.setEnabled(height_label.isEnabled())
+
+    dialog.sdr_hdr_backend_combo.currentIndexChanged.connect(update_resolution_controls)
+    mode.currentIndexChanged.connect(update_resolution_controls)
+    update_resolution_controls()
+
+
+def load_comfyui_resolution_fields(dialog, settings):
+    mode = settings.value(cfg.SET_KEY_COMFYUI_HDR_RESOLUTION_MODE, "performance", type=str)
+    height = hdr_processing_height(settings.value(cfg.SET_KEY_COMFYUI_HDR_RESOLUTION_HEIGHT))
+    dialog.comfyui_hdr_resolution_mode_combo.setCurrentIndex(max(0, dialog.comfyui_hdr_resolution_mode_combo.findData(mode)))
+    dialog.comfyui_hdr_resolution_height_combo.setCurrentIndex(dialog.comfyui_hdr_resolution_height_combo.findData(height))
+
+
+def save_comfyui_resolution_fields(dialog, settings):
+    settings.setValue(cfg.SET_KEY_COMFYUI_HDR_RESOLUTION_MODE, dialog.comfyui_hdr_resolution_mode_combo.currentData())
+    settings.setValue(cfg.SET_KEY_COMFYUI_HDR_RESOLUTION_HEIGHT, dialog.comfyui_hdr_resolution_height_combo.currentData())
 
 
 __all__ = ["build_comfyui_fields"]

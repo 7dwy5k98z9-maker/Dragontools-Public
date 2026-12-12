@@ -160,6 +160,23 @@ TIMEOUT_DEFS: list[TimeoutDef] = [
         ),
     ),
 
+    # ── SDR zu HDR ──────────────────────────────────────────────────────────
+    TimeoutDef(
+        key="comfyui_inactivity_timeout_s",
+        label="ComfyUI-Inaktivität",
+        default_s=36_000,
+        category="SDR zu HDR",
+        description=(
+            "Inaktivitäts-Timeout für ComfyUI (SDR zu HDR), inklusive FFmpegs Bildzahlprüfung und Mux.\n\n"
+            "Der Auftrag darf beliebig lange laufen, solange DragonTools "
+            "Fortschritt erkennt. Nach dieser Zeit ohne erkannten Fortschritt "
+            "wird je nach Einstellung nachgefragt oder automatisch abgebrochen. "
+            "Bei deaktiviertem Timeout "
+            "bleiben manuelle Abbrüche und API-Fehler wirksam.\n"
+            "Standard: 600 Minuten (10 Stunden)"
+        ),
+    ),
+
     # ── Spezialtools ─────────────────────────────────────────────────────────
     TimeoutDef(
         key="hdrplus_tool",
@@ -310,6 +327,10 @@ _BY_KEY: dict[str, TimeoutDef] = {td.key: td for td in TIMEOUT_DEFS}
 # QSettings-Präfix für alle Timeout-Keys
 _SETTINGS_PREFIX = "timeouts/"
 _ENABLED_PREFIX = "timeouts_enabled/"
+_COMFYUI_ACTION_KEY = "timeouts/comfyui_inactivity_action"
+_TIMEOUT_ACTION_KEY = "timeouts/process_action"
+DEFAULT_PROCESS_TIMEOUT_ACTION = "auto"
+DEFAULT_COMFYUI_TIMEOUT_ACTION = "ask"
 _V91_MIGRATION_KEY = "timeouts/v91_inactivity_migrated"
 _INACTIVITY_TIMEOUT_KEYS = {"encoder_general", "dv_encode"}
 
@@ -406,6 +427,25 @@ def get_timeout(key: str) -> int | None:
     return get_timeout_value(key)
 
 
+def get_comfyui_timeout_action() -> str:
+    """Keep the original ComfyUI default until a common action is chosen."""
+    return _get_timeout_action(DEFAULT_COMFYUI_TIMEOUT_ACTION)
+
+
+def get_process_timeout_action() -> str:
+    return _get_timeout_action(DEFAULT_PROCESS_TIMEOUT_ACTION)
+
+
+def _get_timeout_action(default: str) -> str:
+    qs = _read_qsettings_or_none()
+    if qs is None:
+        return default
+    value = qs.value(_TIMEOUT_ACTION_KEY)
+    if value not in ("ask", "auto"):
+        value = qs.value(_COMFYUI_ACTION_KEY)
+    return value if value in ("ask", "auto") else default
+
+
 def get_all_timeouts() -> dict[str, int]:
     """Gibt alle Timeout-Werte (Sekunden) als Dict zurück."""
     return {td.key: get_timeout_value(td.key) for td in TIMEOUT_DEFS}
@@ -438,6 +478,9 @@ def save_timeout_enabled(key: str, enabled: bool) -> None:
 def save_all_timeouts(
     values: dict[str, int],
     enabled: dict[str, bool] | None = None,
+    *,
+    comfyui_timeout_action: str | None = None,
+    timeout_action: str | None = None,
 ) -> None:
     """Speichert mehrere Timeout-Werte auf einmal und prüft den Persistenzstatus."""
     normalized_values = {
@@ -451,7 +494,16 @@ def save_all_timeouts(
         if key in _BY_KEY
     }
 
+    if comfyui_timeout_action not in (None, "ask", "auto"):
+        raise ValueError("Invalid ComfyUI timeout action")
+    if timeout_action not in (None, "ask", "auto"):
+        raise ValueError("Invalid process timeout action")
+
     def _apply(qs) -> None:
+        if comfyui_timeout_action is not None:
+            qs.setValue(_COMFYUI_ACTION_KEY, comfyui_timeout_action)
+        if timeout_action is not None:
+            qs.setValue(_TIMEOUT_ACTION_KEY, timeout_action)
         for key, seconds in normalized_values.items():
             qs.setValue(_SETTINGS_PREFIX + key, seconds)
         for key, is_enabled in normalized_enabled.items():
@@ -463,6 +515,8 @@ def save_all_timeouts(
 def reset_all_timeouts() -> None:
     """Setzt alle Timeouts auf ihre Standardwerte zurück."""
     def _apply(qs) -> None:
+        qs.remove(_COMFYUI_ACTION_KEY)
+        qs.remove(_TIMEOUT_ACTION_KEY)
         for td in TIMEOUT_DEFS:
             qs.remove(_SETTINGS_PREFIX + td.key)
             qs.remove(_ENABLED_PREFIX + td.key)

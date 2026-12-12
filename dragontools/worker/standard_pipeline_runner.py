@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import subprocess
 from copy import deepcopy
+from fractions import Fraction
 from pathlib import Path
 
 from ..core.codec_utils import normalize_target_codec
+from ..core.comfyui_hdr_models import comfyui_backend_label
+from ..core.video_color import color_output_args
 from ..core.path_syntax import user_path_name
 from ..core.output_timestamps import build_output_timestamp_args
 from ..core.media_stream_selection import primary_ffmpeg_video_index
@@ -15,9 +18,12 @@ from .comfyui_video_worker import ComfyUIHDRVideoService
 from .hdrplus_workspace import HDRPlusWorkspace
 from .log_dispatch import dispatch_log
 from .comfyui_video_contract import verify_comfyui_mux
-from .comfyui_mux_plan import comfyui_output_args, build_comfyui_mux_command, log_comfyui_completion
+from .worker_events import emit_file_phase
+from .comfyui_mux_plan import (
+    build_comfyui_mux_command, comfyui_output_args, log_comfyui_completion, log_comfyui_geometry, log_verified_comfyui_geometry,
+)
 from ..core.comfyui_timing import source_cfr
-from .hdr10_color import hdr10_output_args
+from .hdr10_color import hdr10_output_args, hlg_output_args
 from .hdr10_optimization import prepare_hdr10_optimization
 from .workflow_models import PipelineExecutionRequest, PipelineExecutionResult
 from .subtitle_sidecar_service import SubtitleSidecarService
@@ -26,6 +32,24 @@ from .required_sidecar_step import finalize_required_sidecars
 from ..rules.subtitle_rules import any_sidecar_export_enabled, compute_subtitle_plan
 
 _VIDEO_STAT_TAGS_TO_CLEAR = ("BPS", "DURATION", "NUMBER_OF_FRAMES", "NUMBER_OF_BYTES")
+
+
+def _comfyui_display_aspect(media, crop):
+    video = getattr(media, "primary_video", None)
+    raw = getattr(video, "sample_aspect_ratio", None)
+    if not raw:
+        return []
+    try:
+        sar = Fraction(str(raw).replace(":", "/"))
+        if sar <= 0 or sar == 1:
+            return []
+        width, height = video.width, video.height
+        if crop:
+            width, height = (int(value) for value in crop.removeprefix("crop=").split(":")[:2])
+        dar = Fraction(width, height) * sar
+    except (ValueError, TypeError, ZeroDivisionError):
+        return []
+    return ["-aspect", f"{dar.numerator}:{dar.denominator}"]
 
 
 def _clear_reencoded_video_stat_tags() -> list[str]:
@@ -50,6 +74,8 @@ class StandardPipelineRunner:
         log=None,
         subtitle_rules: dict | None = None,
         worker=None,
+        comfyui_progress_runner=None,
+        comfyui_mux_frame_count=None,
     ) -> None:
         self._tools = tools
         self._codec = codec
@@ -57,6 +83,8 @@ class StandardPipelineRunner:
         self._preset = preset
         self._encoder_options = encoder_options
         self._progress_runner = progress_runner
+        self._comfyui_progress_runner = comfyui_progress_runner or progress_runner
+        self._comfyui_mux_frame_count = comfyui_mux_frame_count
         self._log = log
         self._worker = worker
         self._subtitle_rules = dict(subtitle_rules or {})
@@ -144,6 +172,11 @@ class StandardPipelineRunner:
                     "(BT.2020/PQ/10-bit/Limited).",
                     "info",
                 )
+        elif hlg_args := hlg_output_args(request.media_info, codec):
+            output_args += hlg_args
+            encoder_options["_force_10bit"] = True
+        elif color_signal := encoder_options.get("_sdr_color_output"):
+            output_args += color_output_args(color_signal)
         encoder_options = prepare_hdr10_optimization(
             codec, encoder_options, request.media_info,
             normalized_to_pq=bool(encoder_options.get("_hdr10_pixels_normalized")),
@@ -212,8 +245,9 @@ class StandardPipelineRunner:
         output_args: list[str],
     ) -> PipelineExecutionResult:
         plan = request.plan
+        backend_label = comfyui_backend_label(encoder_options)
         if plan is None:
-            return PipelineExecutionResult(False, failure_stage="ComfyUI/HDRTVDM", failure_reason="Encode-Plan fehlt.")
+            return PipelineExecutionResult(False, failure_stage=backend_label, failure_reason="Encode-Plan fehlt.")
 
         parent = Path(request.output_path).parent
         parent.mkdir(parents=True, exist_ok=True)
@@ -223,7 +257,11 @@ class StandardPipelineRunner:
             temp_root = workspace.root
             hdr_video = temp_root / "hdrtvdm_video.mkv"
             manifest = temp_root / "hdrtvdm_manifest.json"
-            video_args = _vid_args(codec, crf, preset, encoder_options)
+            geometry = getattr(plan, "comfyui_geometry", None)
+            aspect_args = (["-aspect", str(geometry.display_aspect).replace("/", ":")] if geometry
+                           else _comfyui_display_aspect(request.media_info, getattr(plan, "crop", None)))
+            video_args = _vid_args(codec, crf, preset, encoder_options) + aspect_args
+            log_comfyui_geometry(self._worker, request.media_info, geometry, plan.vf_args, video_args)
             service = ComfyUIHDRVideoService(tools=self._tools, worker=self._worker, log=self._log)
             rendered = service.render(
                 input_path=request.input_path,
@@ -234,6 +272,7 @@ class StandardPipelineRunner:
                 encode_args=video_args,
                 hdr_output_args=hdr10_args,
                 manifest_path=str(manifest),
+                geometry=geometry,
             )
             if not rendered.success:
                 preserve = bool(getattr(rendered, 'preserve_artifacts', False))
@@ -241,17 +280,18 @@ class StandardPipelineRunner:
                     workspace.mark_persisted()
                 return PipelineExecutionResult(
                     False,
-                    failure_stage="ComfyUI/HDRTVDM",
+                    failure_stage=backend_label,
                     failure_reason=(rendered.message or rendered.error or "AI-HDR-Konvertierung fehlgeschlagen.")
                         + (f" Temporäre Auftragsdateien erhalten: {temp_root}" if preserve else ""),
                     tool="ComfyUI",
                     tool_output=rendered.error,
                     failure_artifact_paths=(str(temp_root),) if preserve else (),
                 )
-            log_comfyui_completion(self._log, rendered)
+            log_comfyui_completion(self._log, rendered, backend_label)
             mux_cmd = build_comfyui_mux_command(
                 self._tools.ffmpeg, request, hdr_video, rendered, output_args, plan.sn)
-            return_code = self._progress_runner(mux_cmd, request.input_path, request.duration_ms)
+            emit_file_phase(self._worker, request.input_path, "Ton und Untertitel muxen")
+            return_code = self._comfyui_progress_runner(mux_cmd, request.input_path, request.duration_ms)
             fallback_sidecars: tuple[str, ...] = ()
             if return_code != 0:
                 mov_streams = [] if return_code in {124, 130} else self._selected_mkv_mov_text_streams(request)
@@ -274,7 +314,7 @@ class StandardPipelineRunner:
                         self._tools.ffmpeg, request, hdr_video, rendered, output_args, fallback_sn)
                     if self._log:
                         dispatch_log(self._log, "⚠️ mov_text→SRT fehlgeschlagen; Originalspur als MP4-Sidecar gesichert. Mux wird ohne diese Spur wiederholt.", "warn")
-                    return_code = self._progress_runner(retry_cmd, request.input_path, request.duration_ms)
+                    return_code = self._comfyui_progress_runner(retry_cmd, request.input_path, request.duration_ms)
                     if return_code == 0:
                         verified = self._verify_comfyui_mux(request, rendered, video_args, fallback_sn, temp_root)
                         if verified is not None:
@@ -299,15 +339,19 @@ class StandardPipelineRunner:
             verified = self._verify_comfyui_mux(request, rendered, video_args, plan.sn, temp_root)
             if verified is not None:
                 return verified
+            log_verified_comfyui_geometry(self._worker, rendered, source_cfr(request.media_info))
             workspace.mark_persisted()
         finally:
             workspace.finish()
         return self._finish_sidecars(request)
 
     def _verify_comfyui_mux(self, request, rendered, video_args, subtitle_args, temp_root):
+        frame_count = self._comfyui_mux_frame_count
         evidence = verify_comfyui_mux(tools=self._tools, worker=self._worker, log=self._log,
             output_path=request.output_path, container=request.container, fps=source_cfr(request.media_info),
-            rendered=rendered, encode_args=video_args, audio_args=request.plan.audio_args, subtitle_args=subtitle_args)
+            rendered=rendered, encode_args=video_args, audio_args=request.plan.audio_args,
+            subtitle_args=subtitle_args, source_path=request.input_path,
+            muxed_frames=frame_count(request.input_path) if frame_count else None)
         if evidence.success:
             return None
         return PipelineExecutionResult(False, failure_stage='ComfyUI-HDR-Mux-Verifikation',

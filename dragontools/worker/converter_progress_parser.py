@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from math import isfinite
 from .converter_progress_eta import estimate_eta, progress_percent, progress_from_eta
+from .ffmpeg_progress_activity import FFmpegProgressActivity
 
 
 def _parse_out_time(value: str) -> int | None:
@@ -51,6 +52,7 @@ def read_progress(worker, proc, path, dur_ms: int | None, total_frames: int | No
     last_out_ms = 0
     last_speed = None
     start_ts = time.time()
+    activity = FFmpegProgressActivity()
 
     for raw in proc.stdout:
         worker.wait_if_paused()
@@ -59,7 +61,7 @@ def read_progress(worker, proc, path, dur_ms: int | None, total_frames: int | No
         abort_type = control.abort_type if control is not None else getattr(worker, "abort_type", None)
         if abort_requested and abort_type == "sofort":
             break
-        if on_activity:
+        if on_activity and activity.advance(raw):
             on_activity()
         line = raw.strip()
         if "=" not in line:

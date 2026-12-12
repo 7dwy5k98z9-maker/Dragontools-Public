@@ -8,6 +8,8 @@ import tempfile
 import time
 
 from .owned_process import close_owned_job, spawn_owned_process, terminate_owned_job
+from . import comfyui_timeout_prompts as prompts
+from .timeout_settings import get_process_timeout_action
 
 MAX_ANALYSIS_OUTPUT_BYTES = 64 * 1024 * 1024
 
@@ -45,16 +47,33 @@ def _read_output(stream, *, text=True):
 
 def _wait_analysis(proc, streams, timeout):
     started = time.monotonic()
-    while True:
-        if any(os.fstat(stream.fileno()).st_size > MAX_ANALYSIS_OUTPUT_BYTES for stream in streams):
-            raise RuntimeError("Analyse-Tool-Ausgabe überschreitet die Speichergrenze; Ergebnis ist unvollständig.")
-        remaining = None if timeout is None else float(timeout) - (time.monotonic() - started)
-        if remaining is not None and remaining <= 0:
-            raise subprocess.TimeoutExpired(proc.args, timeout)
-        try:
-            return proc.wait(timeout=.1 if remaining is None else min(.1, remaining))
-        except subprocess.TimeoutExpired:
-            continue
+    pending = None
+    try:
+        while True:
+            if any(os.fstat(stream.fileno()).st_size > MAX_ANALYSIS_OUTPUT_BYTES for stream in streams):
+                raise RuntimeError("Analyse-Tool-Ausgabe überschreitet die Speichergrenze; Ergebnis ist unvollständig.")
+            if proc.poll() is not None:
+                return proc.returncode
+            elapsed = time.monotonic() - started
+            if pending is not None:
+                decision = prompts.get_decision(pending)
+                if decision == "abort":
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                if decision == "continue":
+                    prompts.dismiss(pending)
+                    pending = None
+                    started = time.monotonic()
+            elif timeout is not None and elapsed >= timeout:
+                if not prompts.interactive_timeout_available() or get_process_timeout_action() != "ask":
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                pending = prompts.request(str(proc.pid), "", os.path.basename(proc.args[0]), elapsed, "absolute")
+            try:
+                return proc.wait(timeout=.1)
+            except subprocess.TimeoutExpired:
+                continue
+    finally:
+        if pending is not None:
+            prompts.dismiss(pending)
 
 
 def run_owned_analysis(cmd, *, timeout, no_window_kwargs, text=True):

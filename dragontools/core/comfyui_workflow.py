@@ -23,6 +23,7 @@ _ALLOWED_PLACEHOLDERS = {
     "DECODE_ARGS_JSON",
     "ENCODE_ARGS_JSON",
     "HDR_ARGS_JSON",
+    "POST_HDR_FILTERS_JSON",
     "FPS_NUM",
     "FPS_DEN",
     "EXPECTED_FRAMES",
@@ -115,19 +116,61 @@ def validate_comfyui_video_workflow(
             + ", ".join("{{" + name + "}}" for name in missing_placeholders)
         )
     if 'DragonHDRTVDMVideoConvert' in required:
-        _validate_hdrtvdm_graph(payload)
+        _validate_hdrtvdm_graph(payload, _validate_streaming_video_inputs(payload, 'DragonHDRTVDMVideoConvert'))
+    if 'DragonRTXVideoHDRConvert' in required:
+        _validate_streaming_video_inputs(payload, 'DragonRTXVideoHDRConvert')
 
 
-def _validate_hdrtvdm_graph(payload):
-    converters = [node for node in payload.values() if node.get('class_type') == 'DragonHDRTVDMVideoConvert']
+def _validate_streaming_video_inputs(payload, conversion_node):
+    converters = [node for node in payload.values() if node.get('class_type') == conversion_node]
     if len(converters) != 1:
-        raise ValueError('HDRTVDM benötigt genau einen aktiven Voll-Datei-Video-Node.')
+        raise ValueError(f'{conversion_node} muss genau einmal im Voll-Datei-Workflow vorkommen.')
     inputs = converters[0].get('inputs') or {}
     for name, token in (('input_video', 'INPUT_VIDEO'), ('output_video', 'OUTPUT_VIDEO'), ('manifest_path', 'MANIFEST_PATH'),
         ('ffmpeg_path', 'FFMPEG'), ('decode_args_json', 'DECODE_ARGS_JSON'), ('encode_args_json', 'ENCODE_ARGS_JSON'),
         ('hdr_args_json', 'HDR_ARGS_JSON'), ('fps_num', 'FPS_NUM'), ('fps_den', 'FPS_DEN'), ('expected_frames', 'EXPECTED_FRAMES')):
         if inputs.get(name) != '{{' + token + '}}':
-            raise ValueError(f'HDRTVDM-Input {name} muss direkt an {{{{{token}}}}} gebunden sein.')
+            raise ValueError(f'{conversion_node}-Input {name} muss direkt an {{{{{token}}}}} gebunden sein.')
+    return inputs
+
+
+COMFYUI_CONVERSION_NODES = ("DragonHDRTVDMVideoConvert", "DragonRTXVideoHDRConvert")
+POST_HDR_FILTERS_INPUT = "post_hdr_filters_json"
+
+
+def bind_post_hdr_filters(template, *, builtin):
+    """Bind the dedicated input on known streaming nodes for new workflows."""
+    nodes = [node for node in template.values() if node.get("class_type") in COMFYUI_CONVERSION_NODES]
+    if len(nodes) != 1:
+        raise ValueError("Die HDR-Verarbeitungsauflösung benötigt genau einen unterstützten DragonTools-Videonode.")
+    inputs = nodes[0].setdefault("inputs", {})
+    placeholder = "{{POST_HDR_FILTERS_JSON}}"
+    if builtin:
+        inputs[POST_HDR_FILTERS_INPUT] = placeholder
+    elif inputs.get(POST_HDR_FILTERS_INPUT) != placeholder:
+        raise ValueError("Der eigene Video-Workflow benötigt post_hdr_filters_json mit {{POST_HDR_FILTERS_JSON}}.")
+    return template
+
+
+def optional_video_input_available(node_registry, required, input_name):
+    for name in set(required).intersection(COMFYUI_CONVERSION_NODES):
+        inputs = node_registry.get(name, {}).get("input", {})
+        if input_name in inputs.get("optional", {}):
+            return True
+    return False
+
+
+def post_hdr_filters_available(node_registry, required):
+    return optional_video_input_available(node_registry, required, POST_HDR_FILTERS_INPUT)
+
+
+def delegate_streaming_timeout(template):
+    for node in template.values():
+        if node.get("class_type") in COMFYUI_CONVERSION_NODES:
+            node.setdefault("inputs", {})["manage_timeout_externally"] = True
+
+
+def _validate_hdrtvdm_graph(payload, inputs):
     link = inputs.get('model')
     if not isinstance(link, list) or len(link) != 2 or link[1] != 0:
         raise ValueError('HDRTVDM-Videonode besitzt keine gültige Modellverbindung.')

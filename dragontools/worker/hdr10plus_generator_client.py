@@ -28,6 +28,8 @@ def _scan_progress(line: str, expected_frames: int | None) -> dict | None:
     if not match:
         return None
     current, reported, speed = match.groups()
+    if "geschätzt" in line or "Metadaten" in line:
+        reported = None
     current, total, fps = int(current), expected_frames or int(reported or 0), float(speed)
     if total < current or not total:
         return {"frames": current}
@@ -35,7 +37,6 @@ def _scan_progress(line: str, expected_frames: int | None) -> dict | None:
         "percent": min(99, current * 100 // total),
         "eta": (total - current) / fps if fps > 0 else None,
         "frames": current, "total_frames": total,
-        "estimated": not expected_frames and ("geschätzt" in line or "Metadaten" in line),
     }
 
 
@@ -194,8 +195,7 @@ class HDR10PlusGeneratorClient:
                     False, 2, error="INVALID_TARGET_NITS", message="Profil B benötigt eine Referenzhelligkeit von 1–10000 Nits.",
                 )
         output.unlink(missing_ok=True)
-        emit_file_phase(self._worker, progress_path, HDR_GENERATION,
-                        percent=0 if expected_frames else None, total_frames=expected_frames)
+        expected_frames = self._start_analysis_progress(source, progress_path, timeout_s, expected_frames)
         result = self._invoke(
             self.build_analyze_command(input_path, output, analysis_width=analysis_width, profile=profile, target_nits=target_nits),
             timeout_s=timeout_s,
@@ -334,6 +334,25 @@ class HDR10PlusGeneratorClient:
             payload=payload,
         )
 
+
+    def _start_analysis_progress(self, source, progress_path, timeout_s, expected_frames):
+        if expected_frames is None and progress_path and self.ffprobe_path and source.suffix.casefold() in {".hevc", ".h265"}:
+            expected_frames = self._count_encoded_access_units(source, progress_path, timeout_s)
+        if expected_frames and callable(self._log):
+            self._log(f"HDR10+ Generator: bestätigte Gesamtbildzahl {expected_frames}.", "info")
+        emit_file_phase(self._worker, progress_path, HDR_GENERATION,
+                        percent=0 if expected_frames else None, total_frames=expected_frames)
+        return expected_frames
+
+    def _count_encoded_access_units(self, source, progress_path, timeout_s):
+        # FFmpeg's Annex-B HEVC parser emits one packet per complete access unit.
+        # This fallback reads the encoded stream without decoding the pictures.
+        emit_file_phase(self._worker, progress_path, "HDR+ Bildzahl ermitteln")
+        result = self._run_tool([self.ffprobe_path, "-v", "error", "-select_streams", "v:0", "-count_packets",
+            "-show_entries", "stream=nb_read_packets", "-of", "default=nw=1:nk=1", str(source)],
+            label="HDR10+ HEVC-Bildzahl", worker=self._worker, log=self._log, abort_on_request=True, timeout_s=timeout_s)
+        count = self._int_or_none(str(result.stdout or "").strip())
+        return count if result.ok and count and count > 0 else None
 
     def _progress_line(self, line: str, path=None, expected_frames=None) -> None:
         text = str(line or "").strip()

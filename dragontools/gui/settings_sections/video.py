@@ -4,14 +4,15 @@ from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, Q
 from ...core import settings as cfg
 from ...core.settings_conversion import MAX_QUALITY_TARGET_TIME_LIMIT_S
 from ..info_button import InfoButton
-from .comfyui_fields import build_comfyui_fields
+from .comfyui_fields import build_comfyui_fields, load_comfyui_resolution_fields, save_comfyui_resolution_fields
 from .video_rate_fields import build_video_rate_fields
+from .video_color_fields import build_video_color_fields, load_video_color_fields, save_video_color_fields
 from .base import SettingsSection
 from .autocrop_fields import build_autocrop_fields, load_autocrop_fields, save_autocrop_fields, sync_autocrop_fields
 
 
 class VideoAnalysisSection(SettingsSection):
-    section_keys = ("containers", "autocrop", "imax", "quality_target", "video_rate", "sdr_hdr", "hdr10plus_generator")
+    section_keys = ("containers", "autocrop", "imax", "quality_target", "video_rate", "sdr_hdr", "video_color", "hdr10plus_generator")
 
     def build(self, vl) -> None:
         d = self.dialog
@@ -186,7 +187,7 @@ class VideoAnalysisSection(SettingsSection):
         shg.addWidget(d.sdr_hdr_enabled_cb, 0, 0, 1, 2)
         shg.addWidget(InfoButton(
             "Experimentell und standardmäßig aus. Nur eindeutig als SDR BT.709 getaggte Quellen werden berücksichtigt. "
-            "FFmpeg/libplacebo und ComfyUI/HDRTVDM sind ausführbare Backends. Bei HDRTVDM lag der gemessene Praxiswert "
+            "FFmpeg/libplacebo und ComfyUI mit HDRTVDM oder NVIDIA RTX Video HDR sind ausführbare Backends. Bei HDRTVDM lag der gemessene Praxiswert "
             "auf einer RTX 4080 SUPER bei 1080p bei ungefähr 4:1 Konvertierungsdauer zu Filmdauer; Quelle, Auflösung, "
             "Modell und Hardware können deutlich abweichen. HDR/DV/HLG, H.264-Ziele oder fehlende Backend-Voraussetzungen "
             "fallen sicher auf den normalen SDR-Encode zurück."
@@ -195,10 +196,10 @@ class VideoAnalysisSection(SettingsSection):
         d.sdr_hdr_backend_combo = QComboBox()
         d.sdr_hdr_backend_combo.addItem("FFmpeg / libplacebo", "ffmpeg")
         d.sdr_hdr_backend_combo.addItem("DaVinci Resolve Free (vorbereitet)", "davinci_free")
-        d.sdr_hdr_backend_combo.addItem("ComfyUI / HDRTVDM", "comfyui")
+        d.sdr_hdr_backend_combo.addItem("ComfyUI", "comfyui")
         shg.addWidget(d.sdr_hdr_backend_combo, 1, 1)
         shg.addWidget(InfoButton(
-            "FFmpeg/libplacebo ist der klassische lokale Filterpfad. ComfyUI/HDRTVDM verarbeitet geeignete CFR-Quellen "
+            "FFmpeg/libplacebo ist der klassische lokale Filterpfad. ComfyUI verarbeitet geeignete CFR-Quellen "
             "über die lokale API als Voll-Datei-Workflow und kann bei Bedarf automatisch gestartet werden. DaVinci Resolve Free "
             "bleibt ein manuell zu startendes externes Werkzeug; DragonTools setzt keine Studio-only Remote-/Developer-Scripting-API voraus."
         ), 1, 2)
@@ -214,6 +215,7 @@ class VideoAnalysisSection(SettingsSection):
             "stärker betonen und sollten visuell geprüft werden."
         ), next_sdr_hdr_row, 2)
         vl.addWidget(sdr_hdr_grp)
+        build_video_color_fields(d, vl)
 
         hdrgen_grp = QGroupBox("Dragon HDR10+ Generator und Dolby Vision 8.1")
         d._section_widgets["hdr10plus_generator"] = hdrgen_grp
@@ -316,6 +318,7 @@ class VideoAnalysisSection(SettingsSection):
         for key, spin in d.video_rate_spins.items():
             spin.setValue(s.value(key, 0, type=int))
         d.sdr_hdr_enabled_cb.setChecked(bool(s.value(cfg.SET_KEY_SDR_HDR_ENABLED, cfg.DEFAULT_SDR_HDR_ENABLED, type=bool)))
+        load_video_color_fields(d, s)
         d.sdr_hdr_contrast_spin.setValue(float(s.value(cfg.SET_KEY_SDR_HDR_CONTRAST_RECOVERY, cfg.DEFAULT_SDR_HDR_CONTRAST_RECOVERY)))
         backend = cfg.settings_text(
             s, cfg.SET_KEY_SDR_HDR_BACKEND, cfg.DEFAULT_SDR_HDR_BACKEND,
@@ -340,6 +343,7 @@ class VideoAnalysisSection(SettingsSection):
         ) or cfg.DEFAULT_COMFYUI_MODEL_PROFILE)
         idx = d.comfyui_model_profile_combo.findData(model_profile)
         d.comfyui_model_profile_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        load_comfyui_resolution_fields(d, s)
         d.comfyui_model_root_edit.setText(str(s.value(
             cfg.SET_KEY_COMFYUI_MODEL_ROOT, cfg.DEFAULT_COMFYUI_MODEL_ROOT, type=str
         ) or ""))
@@ -391,6 +395,8 @@ class VideoAnalysisSection(SettingsSection):
         if self.is_visible("video_rate"):
             for key, spin in d.video_rate_spins.items():
                 s.setValue(key, spin.value())
+        if self.is_visible("video_color"):
+            save_video_color_fields(d, s)
         if self.is_visible("sdr_hdr"):
             s.setValue(cfg.SET_KEY_SDR_HDR_ENABLED, d.sdr_hdr_enabled_cb.isChecked())
             s.setValue(cfg.SET_KEY_SDR_HDR_CONTRAST_RECOVERY, d.sdr_hdr_contrast_spin.value())
@@ -403,6 +409,7 @@ class VideoAnalysisSection(SettingsSection):
             s.setValue(cfg.SET_KEY_COMFYUI_MODEL_ROOT, d.comfyui_model_root_edit.text().strip())
             s.setValue(cfg.SET_KEY_COMFYUI_CHECKPOINT, d.comfyui_checkpoint_edit.text().strip())
             s.setValue(cfg.SET_KEY_COMFYUI_WORKFLOW_PATH, d.comfyui_workflow_path_edit.text().strip())
+            save_comfyui_resolution_fields(d, s)
         if self.is_visible("hdr10plus_generator"):
             s.setValue(cfg.SET_KEY_HDR10PLUS_GENERATOR_ENABLED, d.hdr10plus_generator_enabled_cb.isChecked())
             s.setValue(cfg.SET_KEY_DV81_GENERATOR_ENABLED, d.dv81_generator_cb.isChecked())

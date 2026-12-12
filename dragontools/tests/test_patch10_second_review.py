@@ -272,7 +272,8 @@ def test_hdrtvdm_workflow_cannot_hide_dynamic_paths_in_unused_metadata():
         validate_comfyui_video_workflow(workflow, required_class_types=required_node_classes(HDRTVDM_PROFILE))
 
 
-@pytest.mark.parametrize('damage', ['fps', 'count', 'codec', 'transfer', 'depth', 'audio', 'source_count', 'timed_out', 'aborted'])
+@pytest.mark.parametrize('damage', ['fps', 'count', 'codec', 'transfer', 'depth', 'audio', 'source_count',
+                                    'timed_out', 'aborted', 'decode_timeout', 'progress_incomplete'])
 def test_independent_probe_rejects_false_success(damage, monkeypatch):
     from copy import deepcopy
     from fractions import Fraction
@@ -295,6 +296,14 @@ def test_independent_probe_rejects_false_success(damage, monkeypatch):
         assert kwargs['abort_on_request'] is True
         assert kwargs['timeout_mode'] == 'inactivity'
         calls.append(command)
+        if command[0] == 'ffmpeg':
+            assert '-progress' in command and 'pipe:1' in command
+            assert '-xerror' in command and 'passthrough' in command
+            data = (output if 'out.mkv' in command else source)['streams'][0]
+            progress = 'continue' if damage == 'progress_incomplete' else 'end'
+            return NS(returncode=0, stdout=f"frame={data['nb_read_frames']}\nprogress={progress}\n", stderr='',
+                      timed_out=damage == 'decode_timeout', aborted=False)
+        assert '-count_frames' not in command
         return NS(returncode=0, stdout=json.dumps(output if command[-1]=='out.mkv' else source), stderr='',
             timed_out=damage=='timed_out', aborted=damage=='aborted')
     monkeypatch.setattr(contract, 'run_tool', run)
@@ -302,24 +311,37 @@ def test_independent_probe_rejects_false_success(damage, monkeypatch):
         input_path='source.mkv', output_path='out.mkv', source_index=3, fps=Fraction(24000,1001), frames=100,
         encode_args=['-c:v','libx265'])
     assert not result.success
+    if damage == 'decode_timeout':
+        assert 'Bildzahlprüfung ohne Fortschritt' in result.message and 'out.mkv' in result.message
 
 
-def test_probe_preserves_source_video_offset_and_global_primary_index(monkeypatch):
+@pytest.mark.parametrize("encoded_frames", [None, 100, 99])
+def test_probe_preserves_source_video_offset_and_global_primary_index(monkeypatch, encoded_frames):
     from fractions import Fraction
     from dragontools.worker import comfyui_video_contract as contract
     video = {'index':0, 'codec_type':'video', 'codec_name':'hevc', 'color_primaries':'bt2020',
         'color_transfer':'smpte2084', 'color_space':'bt2020nc', 'pix_fmt':'yuv420p10le',
         'nb_read_frames':'100', 'avg_frame_rate':'24000/1001', 'start_time':'0'}
     source_video = dict(video, index=3, start_time='2.2')
+    decodes = []
     def run(command, **kwargs):
+        if command[0] == 'ffmpeg':
+            decodes.append(command[-1])
+            assert command[command.index('-map') + 1] == ('0:0' if 'out.mkv' in command else '0:3')
+            return NS(returncode=0, stdout='frame=99\nprogress=continue\nframe=100\nprogress=end\n', stderr='',
+                      timed_out=False, aborted=False)
         data = {'streams':[video], 'format':{'start_time':'0'}} if command[-1]=='out.mkv' else {
             'streams':[dict(source_video,index=0,nb_read_frames='1'), source_video], 'format':{'start_time':'2'}}
         return NS(returncode=0, stdout=json.dumps(data), stderr='', timed_out=False, aborted=False)
     monkeypatch.setattr(contract, 'run_tool', run)
     result = contract.verify_comfyui_video(tools=NS(ffprobe='ffprobe'), worker=None, log=None,
         input_path='source.mkv', output_path='out.mkv', source_index=3, fps=Fraction(24000,1001), frames=100,
-        encode_args=['-c:v','libx265'])
-    assert result.success and result.video_offset_s == pytest.approx(.2)
+        encode_args=['-c:v','libx265'], encoded_frames=encoded_frames)
+    assert len(decodes) == (2 if encoded_frames is None else 0)
+    if encoded_frames == 99:
+        assert not result.success and '99 statt 100' in result.message
+    else:
+        assert result.success and result.video_offset_s == pytest.approx(.2)
 
 
 def test_comfy_decoder_pins_nonzero_primary_global_index(tmp_path, monkeypatch):

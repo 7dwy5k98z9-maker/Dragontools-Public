@@ -30,6 +30,7 @@ class RenamerLookup:
     cooldowns: dict[str, float]
     should_pause: Callable[[], bool]
     wait_for_pause: Callable[[float], bool]
+    budget_s: float | None = None
     limited: bool = field(init=False, default=False)
     unavailable_providers: set[str] = field(init=False, default_factory=set)
     _responses: dict = field(init=False, repr=False, default_factory=dict)
@@ -37,7 +38,10 @@ class RenamerLookup:
     _deadline: float = field(init=False)
 
     def __post_init__(self):
-        self._deadline = monotonic() + PROPOSAL_BUDGET_S
+        self._deadline = monotonic() + (PROPOSAL_BUDGET_S if self.budget_s is None else self.budget_s)
+
+    def retry_scope(self) -> RenamerLookup:
+        return RenamerLookup(self.executor, self.cooldowns, self.should_pause, self.wait_for_pause, budget_s=6.0)
 
     @contextmanager
     def activate(self):

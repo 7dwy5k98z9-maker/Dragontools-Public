@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..core.models import TargetCodec
+from ..core.video_color import canonical_color, color_output_args, primary_color_evidence
 from .encoder_args import encoder_10bit_filter_pixel_format
 
 
@@ -75,6 +76,8 @@ def source_has_hdr10_base(media_info) -> bool:
         return True
 
     primary_video = getattr(media_info, "primary_video", None)
+    if getattr(primary_video, "hdr_format", None) == "hlg" or canonical_color(getattr(primary_video, "color_transfer", None)) == "arib-std-b67":
+        return False
     hdr_format = _norm(getattr(primary_video, "hdr_format", None))
     if hdr_format in {"hdr10", "hdr10plus"}:
         return True
@@ -100,3 +103,11 @@ def should_apply_standard_hdr10_color(media_info, target_codec: str, *, force_hd
 
 def hdr10_output_args(media_info, target_codec: str, *, force_hdr: bool = False) -> list[str]:
     return list(HDR10_OUTPUT_ARGS) if should_apply_standard_hdr10_color(media_info, target_codec, force_hdr=force_hdr) else []
+
+
+def hlg_output_args(media_info, target_codec: str) -> list[str]:
+    evidence = primary_color_evidence(media_info)
+    if target_codec not in {"h265", "av1"} or evidence is None or evidence.conflicts:
+        return []
+    signal = evidence.agreed
+    return color_output_args(signal) if signal.complete and signal.transfer == "arib-std-b67" else []

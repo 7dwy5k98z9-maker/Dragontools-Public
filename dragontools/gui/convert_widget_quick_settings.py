@@ -77,7 +77,7 @@ QUICK_TOGGLE_SPECS = (
         "SDR → HDR",
         SET_KEY_SDR_HDR_ENABLED,
         DEFAULT_SDR_HDR_ENABLED,
-        "SDR→HDR global ein-/ausschalten. Gilt für neu gestartete Jobs. "
+        "SDR→HDR global ein-/ausschalten. Gilt auch für Dateien, die du einem laufenden Stapel neu hinzufügst. "
         "Vorgaben für einzelne Dateien haben Vorrang.",
     ),
     QuickToggleSpec(

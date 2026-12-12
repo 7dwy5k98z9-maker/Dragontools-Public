@@ -10,10 +10,12 @@ from __future__ import annotations
 from .hdr10plus_generator_client import HDR10PlusGeneratorClient, generator_executable_available
 from .sdr_hdr_runtime import ffmpeg_has_libplacebo
 from .comfyui_runtime import configure_comfyui_runtime
+from .video_color_planning import prepare_video_color, restore_color_if_comfyui_unavailable
 from .log_dispatch import dispatch_log
 from ..core.file_override_normalization import normalize_override_dict
 from ..core.encoder_profile_override import file_override_may_enable_encoder_option
 from ..core.sdr_hdr_enhancement import SdrHdrEnhancementConfig, sdr_hdr_source_problem
+from ..core.comfyui_hdr_resolution import PERFORMANCE, hdr_processing_mode
 
 
 def configure_optional_runtime_features(worker, tools) -> None:
@@ -84,15 +86,16 @@ def _configure_hdr10plus_generator(worker, tools, options: dict) -> None:
 
 
 
-def configure_optional_file_runtime(worker, tools, media_info, codec: str, options: dict) -> None:
+def configure_optional_file_runtime(worker, tools, media_info, codec: str, options: dict):
     """Probe ComfyUI only for a suitable file with an effective SDR→HDR request."""
     config = SdrHdrEnhancementConfig.from_encoder_options(options)
+    effective_media = prepare_video_color(worker, tools, media_info, codec, options)
     if not config.enabled or config.backend != "comfyui":
-        return
-    if sdr_hdr_source_problem(media_info, target_codec=codec, backend=config.backend):
-        return
+        return effective_media
+    if sdr_hdr_source_problem(effective_media, target_codec=codec, backend=config.backend, color_options=options):
+        return restore_color_if_comfyui_unavailable(media_info, effective_media, options)
     if getattr(worker, "abort_requested", False):
-        return
+        return restore_color_if_comfyui_unavailable(media_info, effective_media, options)
     try:
         configure_comfyui_runtime(worker, tools, options)
     except Exception as exc:
@@ -100,6 +103,11 @@ def configure_optional_file_runtime(worker, tools, media_info, codec: str, optio
         options["_comfyui_api_available"] = False
         options["_comfyui_model_error"] = str(exc)
         dispatch_log(worker.log, f"Optionale ComfyUI-Prüfung fehlgeschlagen: {exc}", "warn")
+    if (hdr_processing_mode(options) != PERFORMANCE and not options.get("_comfyui_backend_ready")
+            and not getattr(worker, "abort_requested", False)):
+        detail = options.get("_comfyui_start_error") or options.get("_comfyui_model_error") or options.get("_comfyui_workflow_error")
+        raise RuntimeError(detail or "ComfyUI ist für den gewählten HDR-Auflösungsmodus nicht bereit.")
+    return restore_color_if_comfyui_unavailable(media_info, effective_media, options)
 
 
 __all__ = ["configure_optional_runtime_features", "configure_optional_file_runtime"]

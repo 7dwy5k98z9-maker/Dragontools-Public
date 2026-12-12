@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .file_override_normalization import normalize_override_dict
+from .video_color import VideoColorEvidence
 
 class JobStatus(str, Enum):
     PENDING = "PENDING"
@@ -95,6 +96,9 @@ class VideoStream:
     frame_rate: str | None = None
     frame_rate_mode: str | None = None
     bitrate: int | None = None
+    color_evidence: VideoColorEvidence | None = None
+    sample_aspect_ratio: str | None = None
+    hdr10plus_profile: str | None = None
 
 @dataclass(frozen=True, slots=True)
 class SourceProbeInventory:

@@ -59,7 +59,7 @@ class MainWindowSettingsActionsMixin:
 
     def _open_settings_sdr_hdr(self):
         self._exec_settings_dialog(
-            visible_sections=("sdr_hdr",),
+            visible_sections=("sdr_hdr", "video_color"),
             window_title="SDR → HDR / ComfyUI",
         )
 

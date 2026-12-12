@@ -45,6 +45,33 @@ def test_renamer_queries_both_providers_in_parallel_and_keeps_order(tmp_path):
     ]
 
 
+def test_from_episode_recovers_tvdb_on_first_automatic_search():
+    first_scope = None
+
+    class Provider:
+        config = OnlineMetadataConfig()
+
+        def __init__(self, label, provider, provider_id):
+            self.provider_label = label
+            self.provider = provider
+            self.provider_id = provider_id
+
+        def resolve_renamer_episode_candidates(self, path, *, limit):
+            assert Path(path).stem == "From - S01E01"
+            if self.provider == "thetvdb" and renamer_lookup_scope.current_renamer_lookup() is first_scope:
+                raise RenamerLookupTimeLimit("TheTVDB-Details fehlen nach dem ersten Versuch")
+            return ({"series": "From", "season": 1, "episode": 1, "episode_title": "Long Day's Journey Into Night",
+                     "provider": self.provider, "provider_id": self.provider_id, "episode_id": self.provider_id},)
+
+    client = CompositeMetadataClient((Provider("TMDB", "tmdb", 7), Provider("TheTVDB", "thetvdb", 8)))
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_scope = _lookup(executor)
+        with first_scope.activate():
+            results = client.resolve_renamer_episode_candidates("From - S01E01.mkv")
+    assert {result["provider"] for result in results} == {"tmdb", "thetvdb"}
+    assert not first_scope.unavailable_providers
+
+
 def test_identical_forced_requests_share_one_response_per_proposal(tmp_path):
     timeouts = []
 

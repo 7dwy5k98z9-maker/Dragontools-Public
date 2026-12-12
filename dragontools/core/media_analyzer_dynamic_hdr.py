@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from .media_analyzer_io import _run_ffprobe_dynamic_hdr_frames
-from .media_hdr_detection import detect_hdr10plus_from_ffprobe_frames
+from .media_hdr_detection import detect_hdr10plus_from_ffprobe_frames, hdr10plus_profile_from_ffprobe_frames
 from .media_metadata import normalize_video_codec
 from .models import VideoStream
 from .tool_paths import ToolPaths
@@ -14,7 +14,7 @@ def needs_hdr10plus_frame_probe(video_streams: list[VideoStream]) -> bool:
     # Only the stream actually converted/remuxed by the pipeline may suppress
     # the fallback. HDR10+ on a secondary video track is irrelevant to v:0.
     if primary.has_hdr10plus or primary.hdr_format == "hdr10plus":
-        return False
+        return primary.hdr10plus_profile is None
     if normalize_video_codec(primary.codec) not in {"hevc", "av1"}:
         return False
     transfer = str(primary.color_transfer or "").lower()
@@ -54,12 +54,15 @@ def apply_hdr10plus_frame_fallback(
     if not detect_hdr10plus_from_ffprobe_frames(payload):
         return False
 
+    already_detected = primary.has_hdr10plus or primary.hdr_format == "hdr10plus"
     primary.has_hdr10plus = True
+    primary.hdr10plus_profile = hdr10plus_profile_from_ffprobe_frames(payload)
     if primary.hdr_format != "dolby_vision":
         primary.hdr_format = "hdr10plus"
-    warnings.append(
-        "[HDR10+-Erkennung] SMPTE ST 2094-40 wurde per kurzem ffprobe-Frame-Fallback erkannt."
-    )
+    if not already_detected:
+        warnings.append(
+            "[HDR10+-Erkennung] SMPTE ST 2094-40 wurde per kurzem ffprobe-Frame-Fallback erkannt."
+        )
     return True
 
 

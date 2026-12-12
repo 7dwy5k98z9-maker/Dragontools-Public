@@ -35,27 +35,35 @@ class ConverterProgressHelper:
     def run_capture(self, cmd, *, timeout_s: int | None = None, label: str = "Tool-Prozess") -> tuple[int, str, str]:
         return self._executor.run_capture(cmd, timeout_s=timeout_s, label=label)
 
-    def take_output_frame_count(self, path, *, process_rc: int | None = None) -> int | None:
+    def output_frame_count(self, path) -> int | None:
         counts = getattr(self.worker, "_progress_frame_counts", None)
         completed = getattr(self.worker, "_progress_end_seen", None)
         key = str(path)
-        progress_end_seen = bool(completed.pop(key, False)) if isinstance(completed, dict) else False
-        if process_rc != 0 or not progress_end_seen or not isinstance(counts, dict):
-            if isinstance(counts, dict):
-                counts.pop(key, None)
+        if not isinstance(completed, dict) or not completed.get(key) or not isinstance(counts, dict):
             return None
         try:
-            value = int(counts.pop(key, 0) or 0)
+            value = int(counts.get(key, 0) or 0)
         except (TypeError, ValueError):
             return None
         return value if value > 0 else None
 
-    def run_p(self, cmd, path, dur_ms, *, timeout_s: int | None | object = _DEFAULT_TIMEOUT, label: str = "FFmpeg-Encode") -> int:
+    def take_output_frame_count(self, path, *, process_rc: int | None = None) -> int | None:
+        value = self.output_frame_count(path) if process_rc == 0 else None
+        key = str(path)
+        for attr in ("_progress_frame_counts", "_progress_end_seen"):
+            table = getattr(self.worker, attr, None)
+            if isinstance(table, dict):
+                table.pop(key, None)
+        return value
+
+    def run_p(self, cmd, path, dur_ms, *, timeout_s: int | None | object = _DEFAULT_TIMEOUT,
+              label: str = "FFmpeg-Encode", timeout_action: str | None = None) -> int:
         effective_timeout = get_timeout("encoder_general") if timeout_s is _DEFAULT_TIMEOUT else timeout_s
         return self._executor.run_progress(
             cmd, path, dur_ms,
             timeout_s=effective_timeout,
             label=label,
+            timeout_action=timeout_action,
             probe_frames=self.probe_frames,
             read_progress=self.read_prog,
         )

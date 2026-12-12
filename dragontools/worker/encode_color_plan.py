@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .hdr10_color import dv_p5_libplacebo_filter, hdr10_setparams_filter, should_apply_standard_hdr10_color
 from ..core.sdr_hdr_enhancement import decide_sdr_hdr_enhancement
+from ..core.comfyui_hdr_models import comfyui_backend_label
 
 
 def _is_dv5_source(media_info) -> bool:
@@ -66,12 +67,12 @@ def build_encode_color_filters(media_info, pipeline, codec, options, *, logger, 
             if backend == "comfyui":
                 log(
                     "🧠 SDR→HDR Enhancement aktiv: BT.709 → BT.2020/PQ "
-                    "per ComfyUI/HDRTVDM.",
+                    f"per {comfyui_backend_label(options)}.",
                     "info",
                 )
             else:
                 log(
-                    "🧪 SDR→HDR Enhancement aktiv: BT.709 → BT.2020/PQ per libplacebo "
+                    "🧪 SDR→HDR Enhancement aktiv: SDR → BT.2020/PQ per libplacebo "
                     "Inverse Tone Mapping / Range Expansion.",
                     "warn",
                 )
@@ -90,4 +91,6 @@ def build_encode_color_filters(media_info, pipeline, codec, options, *, logger, 
                     "warn",
                 )
 
+    if color_pre_filter is None and is_standard_pipeline:
+        color_pre_filter = options.get("_source_color_filter")
     return color_pre_filter, color_post_filters

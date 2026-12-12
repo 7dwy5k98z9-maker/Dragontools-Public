@@ -43,10 +43,14 @@ def _append_encoder_override_reason(reasons: list[str], overrides: dict[str, Any
 def _append_hdr_reasons(reasons: list[str], preview: dict[str, Any]) -> None:
     if preview.get("generate_hdr10plus"):
         reasons.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} wird aus der fertigen PQ-Ausgabe erzeugt.")
+    elif preview.get("hdr10plus_pending_sdr_hdr"):
+        reasons.append(f"HDR10+ Profil {preview.get('hdr10plus_profile', 'A')} ist nach erfolgreicher SDR→HDR-Konvertierung vorgesehen.")
     elif preview.get("effective_hdr10plus_generator_enabled") and preview.get("hdr10plus_generation_reason"):
         reasons.append(str(preview["hdr10plus_generation_reason"]))
     if preview.get("generate_dv81"):
         reasons.append("Dolby Vision 8.1 wird aus der fertigen PQ-Ausgabe erzeugt.")
+    elif preview.get("dv81_pending_sdr_hdr"):
+        reasons.append("Dolby Vision 8.1 ist nach erfolgreicher SDR→HDR-Konvertierung vorgesehen.")
     elif preview.get("dv81_generation_reason"):
         reasons.append(f"Dolby Vision 8.1 übersprungen. {preview['dv81_generation_reason']}")
     if preview.get("sdr_hdr_requested"):

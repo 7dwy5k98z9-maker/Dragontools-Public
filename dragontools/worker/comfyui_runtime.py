@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.comfyui_hdr_models import (
     HDRTVDM_PROFILE,
+    comfyui_backend_label,
     node_classes_available,
     required_node_classes,
     resolve_comfyui_model_assets,
     resolve_comfyui_workflow,
 )
 from .comfyui_client import ComfyUIClient
+from ..core.comfyui_hdr_resolution import PERFORMANCE, hdr_processing_mode
+from ..core.comfyui_workflow import optional_video_input_available, post_hdr_filters_available
+from ..core import comfyui_timeout_prompts as prompts
+from ..core.timeout_settings import get_comfyui_timeout_action
 from .hdr10plus_generator_client import generator_executable_available
 from ..core.type_utils import _safe_bool
 from .log_dispatch import dispatch_log
@@ -28,6 +35,12 @@ _COMMON_PORTABLE_LAUNCHERS = (
     "run_nvidia_gpu_fast_fp16_accumulation.bat",
     "run_cpu.bat",
 )
+
+
+@dataclass(frozen=True)
+class ComfyUILaunch:
+    process: subprocess.Popen
+    log_path: Path
 
 
 def configure_comfyui_runtime(worker, tools, options: dict) -> None:
@@ -71,6 +84,8 @@ def configure_comfyui_runtime(worker, tools, options: dict) -> None:
 
     nodes_ready = False
     missing_nodes: tuple[str, ...] = ()
+    advanced = hdr_processing_mode(options) != PERFORMANCE
+    supports_filters = False
     if health.success:
         required = required_node_classes(profile)
         if not required:
@@ -79,11 +94,18 @@ def configure_comfyui_runtime(worker, tools, options: dict) -> None:
             info = client.object_info()
             if info.success:
                 nodes_ready, missing_nodes = node_classes_available(info.payload, required)
+                supports_filters = advanced and post_hdr_filters_available(info.payload, required)
+                options["_comfyui_client_controls_timeout"] = optional_video_input_available(
+                    info.payload, required, "manage_timeout_externally",
+                )
             else:
                 missing_nodes = required
     options["_comfyui_required_nodes_available"] = nodes_ready
     options["_comfyui_missing_nodes"] = missing_nodes
     options["_comfyui_backend_ready"] = bool(health.success and workflow.ready and assets.ready and nodes_ready)
+    if advanced and options["_comfyui_backend_ready"] and not supports_filters:
+        options["_comfyui_backend_ready"] = False
+        options["_comfyui_model_error"] = "Die gewählte HDR-Verarbeitungsauflösung benötigt eine aktualisierte DragonTools-ComfyUI-Bridge."
 
     _log_readiness(
         worker,
@@ -93,6 +115,7 @@ def configure_comfyui_runtime(worker, tools, options: dict) -> None:
         workflow.warning,
         missing_nodes,
         options["_comfyui_backend_ready"],
+        comfyui_backend_label(options),
     )
 
 
@@ -130,11 +153,9 @@ def _auto_start_and_wait(worker, tools, options: dict, client: ComfyUIClient, *,
         last_attempt = _COMFYUI_START_ATTEMPTS.get(launcher_key, 0.0)
         now = time.monotonic()
         if last_attempt and now - last_attempt < 60.0:
-            dispatch_log(worker.log, 
-                "ComfyUI wurde vor weniger als 60 s bereits automatisch gestartet; "
-                "kein zweiter Launcher wird parallel geöffnet.",
-                "warn",
-            )
+            reason = "ComfyUI-API weiterhin nicht erreichbar. Ein Startversuch für diesen Launcher lief bereits."
+            options["_comfyui_start_error"] = reason
+            dispatch_log(worker.log, reason, "warn")
             return health
         _COMFYUI_START_ATTEMPTS[launcher_key] = now
         dispatch_log(worker.log, 
@@ -142,35 +163,64 @@ def _auto_start_and_wait(worker, tools, options: dict, client: ComfyUIClient, *,
             "info",
         )
         try:
-            _launch_file(launcher)
+            launch = _launch_file(launcher)
         except Exception as exc:
             _COMFYUI_START_ATTEMPTS.pop(launcher_key, None)
-            dispatch_log(worker.log, f"⚠️ ComfyUI konnte nicht gestartet werden: {exc}", "warn")
+            options["_comfyui_start_error"] = f"ComfyUI konnte nicht gestartet werden. {exc}"
+            dispatch_log(worker.log, options["_comfyui_start_error"], "warn")
             return initial_health
-
-        deadline = time.monotonic() + wait_seconds
-        last_health = initial_health
-        while time.monotonic() < deadline:
-            if bool(getattr(worker, "abort_requested", False)):
-                dispatch_log(worker.log, "⚠️ ComfyUI-Startwartezeit wegen Abbruch beendet.", "warn")
-                return last_health
-            # Polling instead of a blind 30-second sleep keeps fast launches fast
-            # while preserving the requested 30-second maximum startup window.
-            time.sleep(1.0)
-            last_health = client.health()
-            if last_health.success:
-                elapsed = max(1, wait_seconds - int(max(0.0, deadline - time.monotonic())))
-                dispatch_log(worker.log, f"✅ ComfyUI API nach ca. {elapsed} s erreichbar.", "success")
-                return last_health
-
-        dispatch_log(worker.log, 
-            f"ComfyUI wurde gestartet, die API ist nach {wait_seconds} s aber weiterhin nicht erreichbar.",
-            "warn",
-        )
-        return last_health
+        return _wait_for_comfyui_api(worker, client, launch, wait_seconds, options, health)
 
     finally:
         _COMFYUI_START_LOCK.release()
+
+
+def _wait_for_comfyui_api(worker, client, launch, wait_seconds, options, last_health):
+    start = time.monotonic()
+    deadline = start + wait_seconds
+    pending = None
+    try:
+        while True:
+            if bool(getattr(worker, "abort_requested", False)):
+                dispatch_log(worker.log, "ComfyUI-Startwartezeit wegen Abbruch beendet.", "warn")
+                return last_health
+            last_health = client.health()
+            if last_health.success:
+                elapsed = max(1, round(time.monotonic() - start))
+                dispatch_log(worker.log, f"✅ ComfyUI API nach ca. {elapsed} s erreichbar.", "success")
+                return last_health
+            exit_code = launch.process.poll()
+            if exit_code not in (None, 0):
+                reason = f"ComfyUI-Launcher wurde vor Erreichen der API beendet (Exitcode {exit_code})."
+                break
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(1.0, remaining))
+                continue
+            if pending is None and _ask_about_startup_timeout():
+                pending = prompts.request(str(launch.process.pid), str(launch.log_path),
+                                          "ComfyUI-Start", wait_seconds, "absolute")
+            decision = prompts.get_decision(pending) if pending else "abort"
+            if decision == "abort":
+                reason = f"ComfyUI-API nach {round(time.monotonic() - start)} s weiterhin nicht erreichbar."
+                if exit_code == 0:
+                    reason += " Der Launcher wurde bereits beendet."
+                break
+            if decision == "continue":
+                prompts.dismiss(pending)
+                pending = None
+                deadline = time.monotonic() + wait_seconds
+            time.sleep(0.75)
+    finally:
+        if pending is not None:
+            prompts.dismiss(pending)
+    options["_comfyui_start_error"] = f"{reason} Startprotokoll: {launch.log_path}"
+    dispatch_log(worker.log, options["_comfyui_start_error"], "warn")
+    return last_health
+
+
+def _ask_about_startup_timeout():
+    return prompts.interactive_timeout_available() and get_comfyui_timeout_action() == "ask"
 
 
 def _acquire_start_lock(worker):
@@ -220,7 +270,7 @@ def _supported_launcher(path: Path) -> bool:
     return path.suffix.lower() in {".bat", ".cmd", ".exe"}
 
 
-def _launch_file(path: Path) -> None:
+def _launch_file(path: Path) -> ComfyUILaunch:
     suffix = path.suffix.lower()
     cwd = str(path.parent)
     creationflags = 0
@@ -238,15 +288,14 @@ def _launch_file(path: Path) -> None:
     else:
         raise RuntimeError("Unterstützt werden .bat, .cmd und .exe als ComfyUI-Startdatei.")
 
-    subprocess.Popen(
-        command,
-        cwd=cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=None,
-        stderr=None,
-        close_fds=True,
-        creationflags=creationflags,
-    )
+    log_dir = Path(tempfile.gettempdir()) / "DragonTools"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="ComfyUI-Start-", suffix=".log", dir=log_dir, delete=False) as log:
+        process = subprocess.Popen(
+            command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            close_fds=True, creationflags=creationflags,
+        )
+    return ComfyUILaunch(process, Path(log.name))
 
 
 def _bounded_int(value, default: int, minimum: int, maximum: int) -> int:
@@ -265,6 +314,7 @@ def _log_readiness(
     workflow_warning: str,
     missing_nodes: tuple[str, ...],
     ready: bool,
+    backend_label: str,
 ) -> None:
     if not health.success:
         dispatch_log(worker.log, 
@@ -279,7 +329,7 @@ def _log_readiness(
         return
     if missing_nodes:
         dispatch_log(worker.log, 
-            f"⚠️ ComfyUI{version}{device}: DragonTools-HDRTVDM-Nodes fehlen: {', '.join(missing_nodes)}", "warn",
+            f"⚠️ ComfyUI{version}{device}: Nodes für {backend_label} fehlen: {', '.join(missing_nodes)}", "warn",
         )
         return
     if workflow_error:
@@ -287,8 +337,9 @@ def _log_readiness(
         return
     if workflow_warning:
         dispatch_log(worker.log, f"⚠️ ComfyUI{version}{device}: {workflow_warning}", "warn")
+    model_name = backend_label.split("/", 1)[-1]
     dispatch_log(worker.log, 
-        f"🧪 ComfyUI{version}{device}: HDRTVDM-Modell, Streaming-Video-Node und Workflow sind ausführbar."
+        f"🧪 ComfyUI{version}{device}: {model_name}-Modell, Streaming-Video-Node und Workflow sind ausführbar."
         if ready else f"🧪 ComfyUI{version}{device}: Backend vorbereitet.",
         "info",
     )

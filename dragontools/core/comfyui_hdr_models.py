@@ -15,6 +15,7 @@ from .comfyui_workflow import load_comfyui_api_workflow, validate_comfyui_video_
 
 
 HDRTVDM_PROFILE = "hdrtvdm_lsn_3dm"
+RTX_VIDEO_HDR_PROFILE = "nvidia_rtx_video_hdr"
 CUSTOM_PROFILE = "custom"
 
 
@@ -60,6 +61,13 @@ _PROFILES: dict[str, ComfyUIHDRModelProfile] = {
             "DragonHDRTVDMVideoConvert",
         ),
     ),
+    RTX_VIDEO_HDR_PROFILE: ComfyUIHDRModelProfile(
+        key=RTX_VIDEO_HDR_PROFILE,
+        display_name="NVIDIA RTX Video HDR (PQ)",
+        repository_url="https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes",
+        checkpoint_relative="",
+        required_nodes=("DragonRTXVideoHDRConvert",),
+    ),
 }
 
 
@@ -83,6 +91,8 @@ def resolve_comfyui_model_assets(
     profile = get_comfyui_hdr_profile(normalized_key)
     if profile is None:
         return ComfyUIModelAssets(False, error="Unbekanntes ComfyUI-Modellprofil.")
+    if not profile.checkpoint_relative:
+        return ComfyUIModelAssets(True)
 
     repo = Path(str(repository or "").strip()).expanduser() if str(repository or "").strip() else None
     if repo is None or not repo.is_dir():
@@ -113,8 +123,15 @@ def required_node_classes(profile_key: str) -> tuple[str, ...]:
     return profile.required_nodes if profile is not None else ()
 
 
+def comfyui_backend_label(options: Mapping[str, Any]) -> str:
+    profile = options.get("comfyui_model_profile") or options.get("_comfyui_model_profile") or HDRTVDM_PROFILE
+    labels = {HDRTVDM_PROFILE: "HDRTVDM", RTX_VIDEO_HDR_PROFILE: "NVIDIA RTX Video HDR", CUSTOM_PROFILE: "Benutzerdefiniert"}
+    return "ComfyUI/" + labels.get(str(profile).strip().lower(), "HDRTVDM")
+
+
 
 def collect_comfyui_hdr_options(settings) -> dict[str, Any]:
+    from .comfyui_hdr_resolution import HDR_PROCESSING_MODES, PERFORMANCE, hdr_processing_height
     from .settings_access import settings_bool, settings_int, settings_text
     from .settings_conversion import (
         DEFAULT_COMFYUI_AUTO_START, DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_CHECKPOINT,
@@ -123,8 +140,11 @@ def collect_comfyui_hdr_options(settings) -> dict[str, Any]:
         SET_KEY_COMFYUI_AUTO_START, SET_KEY_COMFYUI_BASE_URL, SET_KEY_COMFYUI_CHECKPOINT,
         SET_KEY_COMFYUI_MODEL_PROFILE, SET_KEY_COMFYUI_MODEL_ROOT, SET_KEY_COMFYUI_START_FILE,
         SET_KEY_COMFYUI_START_WAIT_SECONDS, SET_KEY_COMFYUI_WORKFLOW_PATH,
+        SET_KEY_COMFYUI_HDR_RESOLUTION_MODE, SET_KEY_COMFYUI_HDR_RESOLUTION_HEIGHT,
     )
     return {
+        "comfyui_hdr_resolution_mode": settings_text(settings, SET_KEY_COMFYUI_HDR_RESOLUTION_MODE, PERFORMANCE, allowed=HDR_PROCESSING_MODES),
+        "comfyui_hdr_resolution_height": hdr_processing_height(settings_text(settings, SET_KEY_COMFYUI_HDR_RESOLUTION_HEIGHT)),
         "comfyui_base_url": settings_text(settings, SET_KEY_COMFYUI_BASE_URL, DEFAULT_COMFYUI_BASE_URL),
         "comfyui_workflow_path": settings_text(settings, SET_KEY_COMFYUI_WORKFLOW_PATH, DEFAULT_COMFYUI_WORKFLOW_PATH),
         "comfyui_model_profile": settings_text(settings, SET_KEY_COMFYUI_MODEL_PROFILE, DEFAULT_COMFYUI_MODEL_PROFILE),
@@ -159,25 +179,34 @@ def builtin_hdrtvdm_workflow() -> dict[str, Any]:
             "class_type": "DragonHDRTVDMVideoConvert",
             "inputs": {
                 "model": ["1", 0],
-                "input_video": "{{INPUT_VIDEO}}",
-                "output_video": "{{OUTPUT_VIDEO}}",
-                "ffmpeg_path": "{{FFMPEG}}",
-                "decode_args_json": "{{DECODE_ARGS_JSON}}",
-                "encode_args_json": "{{ENCODE_ARGS_JSON}}",
-                "hdr_args_json": "{{HDR_ARGS_JSON}}",
-                "fps_num": "{{FPS_NUM}}",
-                "fps_den": "{{FPS_DEN}}",
-                "batch_size": "{{BATCH_SIZE}}",
-                "expected_frames": "{{EXPECTED_FRAMES}}",
-                "manifest_path": "{{MANIFEST_PATH}}",
+                **_video_inputs(),
             },
         },
     }
 
 
+def _video_inputs() -> dict[str, str]:
+    return {
+        "input_video": "{{INPUT_VIDEO}}",
+        "output_video": "{{OUTPUT_VIDEO}}",
+        "ffmpeg_path": "{{FFMPEG}}",
+        "decode_args_json": "{{DECODE_ARGS_JSON}}",
+        "encode_args_json": "{{ENCODE_ARGS_JSON}}",
+        "hdr_args_json": "{{HDR_ARGS_JSON}}",
+        "fps_num": "{{FPS_NUM}}",
+        "fps_den": "{{FPS_DEN}}",
+        "batch_size": "{{BATCH_SIZE}}",
+        "expected_frames": "{{EXPECTED_FRAMES}}",
+        "manifest_path": "{{MANIFEST_PATH}}",
+    }
+
+
 def builtin_workflow_for_profile(profile_key: str) -> dict[str, Any] | None:
-    if str(profile_key or "").strip().lower() == HDRTVDM_PROFILE:
+    profile = str(profile_key or "").strip().lower()
+    if profile == HDRTVDM_PROFILE:
         return builtin_hdrtvdm_workflow()
+    if profile == RTX_VIDEO_HDR_PROFILE:
+        return {"1": {"class_type": "DragonRTXVideoHDRConvert", "inputs": {**_video_inputs(), "luminance": 650}}}
     return None
 
 
@@ -221,7 +250,7 @@ def resolve_comfyui_workflow(
                 True, builtin, source="builtin", configured_path=configured,
                 warning=(
                     f"Konfigurierter ComfyUI-Workflow wird ignoriert ({exc}). "
-                    "DragonTools verwendet den eingebauten HDRTVDM-Voll-Datei-Workflow."
+                    f"DragonTools verwendet den eingebauten {'HDRTVDM' if profile == HDRTVDM_PROFILE else 'RTX Video HDR'}-Voll-Datei-Workflow."
                 ),
             )
 
@@ -242,10 +271,10 @@ def node_classes_available(payload: Mapping[str, Any], required: tuple[str, ...]
 
 
 __all__ = [
-    "CUSTOM_PROFILE", "HDRTVDM_PROFILE", "ComfyUIHDRModelProfile", "ComfyUIModelAssets",
+    "CUSTOM_PROFILE", "HDRTVDM_PROFILE", "RTX_VIDEO_HDR_PROFILE", "ComfyUIHDRModelProfile", "ComfyUIModelAssets",
     "ComfyUIWorkflowSelection",
     "available_comfyui_hdr_profiles", "builtin_hdrtvdm_workflow", "builtin_workflow_for_profile",
-    "collect_comfyui_hdr_options",
+    "collect_comfyui_hdr_options", "comfyui_backend_label",
     "get_comfyui_hdr_profile", "node_classes_available", "required_node_classes",
     "resolve_comfyui_model_assets", "resolve_comfyui_workflow",
 ]

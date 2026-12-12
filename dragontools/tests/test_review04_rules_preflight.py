@@ -577,3 +577,31 @@ def test_rules_preview_reports_sdr_hdr_applied_when_runtime_capability_is_known(
     assert preview["sdr_hdr_capability_known"] is True
     assert preview["sdr_hdr_applied"] is True
     assert _hdr_summary(preview) == "SDR → HDR"
+
+
+@pytest.mark.parametrize(("codec", "strip_only", "expected"), [
+    ("h265", False, True),
+    ("av1", False, False),
+    ("h265", True, False),
+])
+def test_preview_plans_dynamic_metadata_after_comfyui(codec, strip_only, expected):
+    from dragontools.core.batch_preflight_decisions import _decision_reasons
+
+    media = _sdr_bt709_media()
+    media.primary_video.frame_rate = "25/1"
+    media.primary_video.frame_rate_mode = "CFR"
+    preview = build_rules_preview(
+        "sdr.mkv", codec=codec, media_info=media, global_strip_only=strip_only,
+        default_encoder_options={
+            "sdr_hdr_enabled": True, "sdr_hdr_backend": "comfyui", "dv81_generator_enabled": True,
+            "hdr10plus_generator_enabled": True, "_hdr10plus_generator_available": True, "hdr10plus_profile": "B",
+        },
+    )
+    assert preview["hdr10plus_pending_sdr_hdr"] is expected
+    assert preview["dv81_pending_sdr_hdr"] is expected
+    assert not preview["sdr_hdr_applied"]
+    reasons = " ".join(_decision_reasons(preview))
+    if expected:
+        assert "Dolby Vision 8.1 ist nach erfolgreicher SDR→HDR-Konvertierung vorgesehen." in reasons
+        assert "HDR10+ Profil B ist nach erfolgreicher SDR→HDR-Konvertierung vorgesehen." in reasons
+        assert "keine PQ" not in reasons

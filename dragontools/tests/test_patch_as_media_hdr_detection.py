@@ -153,6 +153,33 @@ def test_stream_builder_verliert_ffprobe_hdr10plus_nicht_wenn_mediainfo_track_ex
     assert dv is False
 
 
+def test_mixed_hdr_shows_profile_a_from_frame_metadata():
+    from dragontools.core.media_analyzer_dynamic_hdr import needs_hdr10plus_frame_probe
+    from dragontools.core.media_hdr_detection import hdr10plus_profile_from_ffprobe_frames
+    from dragontools.core.models import VideoStream
+
+    video = VideoStream(0, "hevc", 1920, 1080, hdr_format="dolby_vision", has_hdr10plus=True)
+    assert needs_hdr10plus_frame_probe([video])
+    profile_a = {
+        "side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)",
+        "application version": 1,
+        "num_windows": 1,
+        "targeted_system_display_maximum_luminance": "0/1",
+        "num_distribution_maxrgb_percentiles": 9,
+    }
+    profile_b = {
+        **profile_a,
+        "targeted_system_display_maximum_luminance": "650/1",
+        "knee_point_x": "2000/4095",
+        "knee_point_y": "1500/4095",
+    }
+    assert hdr10plus_profile_from_ffprobe_frames({"frames": [{"side_data_list": [profile_a]}]}) == "A"
+    assert hdr10plus_profile_from_ffprobe_frames({"frames": [{"side_data_list": [profile_b]}]}) == "B"
+    assert hdr10plus_profile_from_ffprobe_frames(
+        {"frames": [{"side_data_list": [profile_a]}, {"side_data_list": [profile_b]}]}
+    ) is None
+
+
 def test_analyze_media_nutzt_kurzen_frame_fallback_fuer_hdr10plus(monkeypatch):
     import dragontools.core.media_analyzer as analyzer
 

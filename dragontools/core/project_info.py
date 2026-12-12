@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1454,
-    total_lines=236356,
-    code_lines=199984,
-    test_package_files=440,
-    test_files=433,
-    static_tests=3852,
+    python_files=1468,
+    total_lines=239027,
+    code_lines=202258,
+    test_package_files=443,
+    test_files=436,
+    static_tests=3883,
     dynamic=False,
 )
 
@@ -167,7 +167,7 @@ def build_about_html(root: str | Path | None = None) -> str:
         f"{_fmt_int(stats.total_lines)} Gesamtzeilen · "
         f"{_fmt_int(stats.code_lines)} Codezeilen ({source_note})<br>"
         f"Testbestand: {stats.test_files} Testdateien · {_fmt_int(stats.static_tests)} statisch erkannte Testfunktionen<br>"
-        "Versionsstand 04.12.2026<br><br>"
+        "Versionsstand 12.12.2026<br><br>"
         "<b>Integrierte Zusatzkomponente</b><br>"
         "Dragon HDR10+ Generator (separate EXE/CLI, im Projektumfang enthalten)<br><br>"
         "<b>Externe Werkzeuge &amp; optionale Komponenten</b><br>"

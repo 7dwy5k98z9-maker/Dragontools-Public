@@ -212,7 +212,15 @@ def _fallback_video_rows(media_info: MediaInfo, ffprobe: dict) -> list[tuple[str
         ("Transfer", _value(video.color_transfer)),
         ("Primärfarben", _value(video.color_primaries)),
         ("HDR", _value(hdr)),
+        *_hdr10plus_profile_rows(media_info),
     ]
+
+
+def _hdr10plus_profile_rows(media_info: MediaInfo | None) -> list[tuple[str, str]]:
+    if not media_info or not media_info.has_hdr10plus:
+        return []
+    profile = getattr(media_info.primary_video, "hdr10plus_profile", None)
+    return [("HDR10+-Profil", f"Profil {profile}" if profile else "Nicht eindeutig erkannt")]
 
 
 def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) -> list[tuple[str, str]]:
@@ -222,8 +230,8 @@ def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) ->
     height = _first_number(track, "Height")
     hdr_format = _join_values(
         track.get("HDR_Format"),
-        track.get("HDR_Format_Profile"),
-        track.get("HDR_Format_Compatibility"),
+        str(track.get("HDR_Format_Profile") or "").strip(" /"),
+        str(track.get("HDR_Format_Compatibility") or "").strip(" /"),
     )
     if media_info:
         if media_info.dolby_vision and "dolby vision" not in hdr_format.casefold():
@@ -253,6 +261,7 @@ def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) ->
         ("Matrix", _value(track.get("matrix_coefficients") or track.get("MatrixCoefficients"))),
         ("Farbbereich", _value(track.get("colour_range") or track.get("ColorRange"))),
         ("HDR-Format", _value(hdr_format)),
+        *_hdr10plus_profile_rows(media_info),
         ("Mastering Display", _value(track.get("MasteringDisplay_ColorPrimaries"))),
         ("MaxCLL / MaxFALL", _join_values(track.get("MaxCLL"), track.get("MaxFALL"), separator=" / ")),
         ("Bits/(Pixel*Frame)", _value(track.get("Bits-(Pixel*Frame)") or track.get("Bits__Pixel_Frame_"))),

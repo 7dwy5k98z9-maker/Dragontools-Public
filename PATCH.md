@@ -4,7 +4,7 @@
 **Zwischenrelease:** Dragon Tools 9.8.6  
 **Zielversion / aktueller Stand:** Dragon Tools 10.0.5
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 11.12.2026
+**Letzte Aktualisierung:** 12.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
@@ -17,6 +17,10 @@ Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwi
 - Die manuelle Freigabe zeigt Bildbeispiele mit Crop-Rahmen. Wartende Dateien geben ihren Worker-Platz frei und stehen nach der Freigabe wieder in der Warteschlange. IMAX erhält erzwungene Untertitel als MKV-Spuren.
 - Verschiebeprotokolle tragen den jeweiligen Modus im Namen. Beim Verschieben nach jeder Datei werden die Einzelprotokolle in einem gemeinsamen datierten Ordner abgelegt. Das vollständige Protokoll heißt Complet Log mit Datum und Uhrzeit.
 - Auto-Crop-Vorschau und kurzer Wiedergabetest sind im Kontextmenü an Symbolen erkennbar.
+- ComfyUI unterstützt NVIDIA RTX Video HDR und HDRTVDM mit drei Auflösungsmodi, optionaler Farbraumanalyse und Startprotokoll. Die Bridge vergleicht gelesene Bilder mit dem Abschlusszähler des Encoders. DragonTools prüft auch den Mux anhand der tatsächlich gemeldeten Bildzahl.
+- Medieninfo zeigt HDR10+-Profile. Der Fortschritt der HDR10+-Analyse nutzt die exakte Gesamtbildzahl. Dolby Vision 8.1 und HDR10+ verwenden bei erfolgreicher SDR-Erweiterung das fertige Bild.
+- Laufende Stapel übernehmen für neue Aufträge den aktuellen SDR→HDR-Schalter. Die gemeinsame Prozess-Timeout-Aktion kann nachfragen oder abbrechen, während Inaktivitätsgrenzen auch für die ComfyUI-FFmpeg-Schritte gelten.
+- Die automatische Episodensuche wiederholt unvollständige TheTVDB-Abfragen. [Release-Hinweise zu 10.0.5](RELEASE_NOTES_v10.0.5.md)
 
 ## Umgesetzt in 10.0.4
 

@@ -91,7 +91,11 @@ def test_comfyui_autostart_launches_once_and_polls_until_api_ready(tmp_path: Pat
             return down if self.calls == 1 else up
 
     launched: list[Path] = []
-    monkeypatch.setattr(comfy_runtime, "_launch_file", lambda path: launched.append(path))
+    def launch(path):
+        launched.append(path)
+        return comfy_runtime.ComfyUILaunch(SimpleNamespace(poll=lambda: None), tmp_path / "start.log")
+
+    monkeypatch.setattr(comfy_runtime, "_launch_file", launch)
     monkeypatch.setattr(comfy_runtime.time, "sleep", lambda _seconds: None)
     comfy_runtime._COMFYUI_START_ATTEMPTS.clear()
 
@@ -102,6 +106,19 @@ def test_comfyui_autostart_launches_once_and_polls_until_api_ready(tmp_path: Pat
     assert launched == [launcher.resolve()]
     assert any("Starte 'run_nvidia_gpu.bat'" in msg for msg, _ in logs)
     assert any("API nach" in msg for msg, _ in logs)
+
+
+def test_comfyui_autostart_reports_early_failure_with_start_log(tmp_path: Path):
+    down = SimpleNamespace(success=False)
+    worker = SimpleNamespace(abort_requested=False, log=lambda *_args: None)
+    client = SimpleNamespace(health=lambda: down)
+    logfile = tmp_path / "comfyui-start.log"
+    launch = comfy_runtime.ComfyUILaunch(SimpleNamespace(poll=lambda: 7), logfile)
+    options = {}
+
+    assert comfy_runtime._wait_for_comfyui_api(worker, client, launch, 30, options, down) is down
+    assert "Exitcode 7" in options["_comfyui_start_error"]
+    assert str(logfile) in options["_comfyui_start_error"]
 
 
 def test_hdr10plus_and_queued_sdr_hdr_overrides_do_not_warm_up_comfyui(monkeypatch):
@@ -138,7 +155,7 @@ def test_settings_menu_exposes_direct_sdr_hdr_entry():
     actions = (root / "dragontools" / "gui" / "main_window_settings_actions.py").read_text(encoding="utf-8")
     assert "SDR → HDR / ComfyUI" in menu
     assert "triggered=self._open_settings_sdr_hdr" in menu
-    assert 'visible_sections=("sdr_hdr",)' in actions
+    assert 'visible_sections=("sdr_hdr", "video_color")' in actions
 
 
 def test_settings_menu_exposes_direct_hdr10plus_generator_entry():

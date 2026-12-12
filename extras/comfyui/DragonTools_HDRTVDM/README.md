@@ -1,5 +1,11 @@
 # DragonTools HDRTVDM ComfyUI bridge
 
+Der Ordner enthält ebenfalls `DragonRTXVideoHDRConvert`. Dieser Voll-Datei-Node verwendet NVIDIA TrueHDR (`nvidia-vfx`) auf derselben FFmpeg-Streamingstrecke. Er hält das Effektobjekt während des Auftrags geöffnet, schreibt dasselbe Fortschrittsmanifest und benötigt keine HDRTVDM-Modellgewichte.
+
+Der mitgelieferte Workflow übergibt den NVIDIA-Standardwert von 650 Nits an `luminance`. Der API-Knoten akzeptiert Zielwerte von 400 bis 2.000 Nits. Die Einstellung steuert die SDR→HDR-Bildumrechnung. [NVIDIA TrueHDR](https://docs.nvidia.com/maxine/vfx/latest/Filters/TrueHDR.html)
+
+Beide Voll-Datei-Knoten vergleichen die Zahl der gelesenen Bilder mit dem abschließenden FFmpeg-Zähler und schreiben `encoded_frames` in das Erfolgsmanifest. DragonTools verwendet diesen Nachweis zur Ausgabeprüfung.
+
 Optionaler ComfyUI-Node-Pack für das **extern installierte offizielle HDRTVDM-Repository**. HDRTVDM-Quellcode und Modellgewichte werden von DragonTools nicht weiterverteilt.
 
 Erwartete externe Assets:
@@ -15,7 +21,7 @@ Diesen Ordner nach `ComfyUI/custom_nodes/DragonTools_HDRTVDM` kopieren, `require
 `DragonHDRTVDMModelLoader` lädt das externe Modell. `DragonHDRTVDMVideoConvert` verarbeitet anschließend eine komplette CFR-Videodatei streamend:
 
 ```text
-FFmpeg SDR decode/filter → RGB24 pipe → HDRTVDM → RGB48 PQ/BT.2020 pipe → FFmpeg 10-bit HDR encode
+FFmpeg SDR decode/filter → 8-bit or 16-bit RGB pipe → HDRTVDM or NVIDIA RTX Video HDR → RGB48 PQ/BT.2020 pipe → FFmpeg 10-bit HDR encode
 ```
 
 Dadurch werden keine kompletten Frame-Sequenzen auf Platte geschrieben. Crop/Scale/Burn-in werden vor der AI-Verarbeitung über die von DragonTools gelieferten FFmpeg-Argumente angewendet; der resultierende Videostream wird anschließend von DragonTools mit den vorhandenen Audio-/Untertitelregeln gemuxt.

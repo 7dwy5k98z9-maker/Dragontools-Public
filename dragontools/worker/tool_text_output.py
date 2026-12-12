@@ -53,26 +53,35 @@ def _queue_line(callback_queue, callback, text, stop):
             continue
 
 
-def _start_text_drain(stream, target, callback, callback_queue, lifecycle, stop):
+def _start_text_drain(stream, target, callback, callback_queue, lifecycle, stop, *, progress_output=False):
     def _drain():
         if stream is None:
             return
         pending = ""
+        monitor = progress_output and getattr(lifecycle, "has_ffmpeg_progress", False)
+        callbacks = is_callback_like(callback)
         try:
             for text in _text_chunks(stream):
                 if stop.is_set():
                     return
-                lifecycle.note_activity()
+                if not getattr(lifecycle, "has_ffmpeg_progress", False):
+                    lifecycle.note_activity()
                 target.append(text)
-                if not is_callback_like(callback):
+                if not (monitor or callbacks):
                     continue
                 pending += text
                 while "\n" in pending or len(pending) >= 65536:
                     newline = pending.find("\n")
                     end = newline + 1 if 0 <= newline < 65536 else 65536
-                    _queue_line(callback_queue, callback, pending[:end], stop)
+                    line = pending[:end]
+                    if monitor:
+                        lifecycle.note_progress_line(line)
+                    if callbacks:
+                        _queue_line(callback_queue, callback, line, stop)
                     pending = pending[end:]
-            if pending:
+            if pending and monitor:
+                lifecycle.note_progress_line(pending)
+            if pending and callbacks:
                 _queue_line(callback_queue, callback, pending, stop)
         except (OSError, ValueError) as exc:
             if not stop.is_set():

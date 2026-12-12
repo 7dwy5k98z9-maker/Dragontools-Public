@@ -6,11 +6,15 @@ import subprocess
 import time
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Literal
 
 from ..core.crash_guard import mark_activity
 from ..core.conversion_job_report import record_tool_start
 from ..core.owned_process import terminate_owned_job
+from ..core import comfyui_timeout_prompts as prompts
+from ..core.timeout_settings import get_process_timeout_action
+from .ffmpeg_progress_activity import FFmpegProgressActivity
 from .log_dispatch import dispatch_log
 from .process_control import terminate_process_tree, wait_while_paused
 
@@ -187,6 +191,8 @@ class ProcessLifecycle:
     timeout_mode: TimeoutMode = "absolute"
     file_path: str | os.PathLike | None = None
     absolute_deadline: float | None = None
+    timeout_action: str | None = None
+    activity_path: str | os.PathLike | None = None
 
     def __post_init__(self) -> None:
         if self.timeout_mode not in {"absolute", "inactivity"}:
@@ -197,6 +203,13 @@ class ProcessLifecycle:
         self.last_activity = self.started
         self.timed_out = False
         self.aborted = False
+        self._timeout_prompt = None
+        self._prompt_activity = self.last_activity
+        self._file_signature = None
+        self._file_checked = 0.0
+        self.ffmpeg_progress = FFmpegProgressActivity()
+        self.has_ffmpeg_progress = bool(self.command and "-progress" in self.command
+                                        and Path(self.command[0]).stem.casefold() == "ffmpeg")
 
     def mark_starting(self) -> None:
         mark_activity(f"{self.label} wird gestartet", file_path=self.file_path, command=self.command)
@@ -216,6 +229,23 @@ class ProcessLifecycle:
 
     def note_activity(self) -> None:
         self.last_activity = time.monotonic()
+
+    def note_progress_line(self, line: str) -> None:
+        if self.ffmpeg_progress.advance(line):
+            self.note_activity()
+
+    def _observe_output_file(self, now):
+        if self.activity_path is None or now - self._file_checked < 1:
+            return
+        self._file_checked = now
+        try:
+            stat = os.stat(self.activity_path)
+        except OSError:
+            return
+        signature = (stat.st_size, stat.st_mtime_ns)
+        if signature != self._file_signature:
+            self._file_signature = signature
+            self.note_activity()
 
     def _abort_requested(self) -> bool:
         if self.worker is None:
@@ -275,10 +305,18 @@ class ProcessLifecycle:
         message: str | None = None,
     ) -> int | None:
         now = time.monotonic()
+        if self.timeout_mode == "inactivity":
+            self._observe_output_file(now)
         deadline_reached = self.absolute_deadline is not None and now >= self.absolute_deadline
         origin = self.last_activity if self.timeout_mode == "inactivity" else self.started
-        if not deadline_reached and (self.timeout_s is None or now - origin < float(self.timeout_s)):
-            return None
+        if self._timeout_prompt is not None and not deadline_reached:
+            if not self._resolve_timeout_prompt(now):
+                return None
+        elif not deadline_reached:
+            if self.timeout_s is None or now - origin < float(self.timeout_s):
+                return None
+            if self._offer_timeout_prompt(now - origin):
+                return None
 
         self.timed_out = True
         if message is None:
@@ -294,7 +332,42 @@ class ProcessLifecycle:
         self._terminate()
         return 124
 
+    def _offer_timeout_prompt(self, elapsed):
+        if not prompts.interactive_timeout_available():
+            return False
+        if (self.timeout_action or get_process_timeout_action()) != "ask":
+            return False
+        path = self.file_path
+        if path is None and "-i" in self.command:
+            index = self.command.index("-i") + 1
+            path = self.command[index] if index < len(self.command) else None
+        self._prompt_activity = self.last_activity
+        self._timeout_prompt = prompts.request(
+            str(getattr(self.proc, "pid", "")), str(path or ""), self.label,
+            elapsed, self.timeout_mode, self.ffmpeg_progress.summary(),
+        )
+        dispatch_log(self.log, f"{self.label}: Zeitlimit erreicht. Auftrag läuft bis zur Entscheidung weiter.", "warn")
+        return True
+
+    def _resolve_timeout_prompt(self, now):
+        decision = prompts.get_decision(self._timeout_prompt)
+        recovered = self.timeout_mode == "inactivity" and self.last_activity > self._prompt_activity
+        if decision is None and not recovered:
+            return False
+        self._dismiss_timeout_prompt()
+        if decision == "abort":
+            return True
+        if decision == "continue":
+            self.started = self.last_activity = now
+        return False
+
+    def _dismiss_timeout_prompt(self):
+        if self._timeout_prompt is not None:
+            prompts.dismiss(self._timeout_prompt)
+            self._timeout_prompt = None
+
     def finish(self, returncode: int | None) -> None:
+        self._dismiss_timeout_prompt()
         if self.proc is not None and self.proc.poll() is None:
             dispatch_log(self.log, f"{self.label}: Abschluss ohne bestätigtes Prozessende; Prozess bleibt registriert.", "error")
             mark_activity(f"{self.label}: Prozessende unbestätigt", file_path=self.file_path,

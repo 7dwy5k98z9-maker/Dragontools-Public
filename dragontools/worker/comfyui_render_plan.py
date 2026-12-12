@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from ..core.comfyui_hdr_models import HDRTVDM_PROFILE
+from ..core.comfyui_hdr_models import HDRTVDM_PROFILE, comfyui_backend_label
 from ..core.comfyui_timing import source_cfr
-from ..core.comfyui_workflow import render_comfyui_workflow
+from ..core.comfyui_workflow import bind_post_hdr_filters, delegate_streaming_timeout, render_comfyui_workflow
 from ..core.media_stream_selection import primary_ffmpeg_video_index, pin_primary_video_selector
 from ..core.sdr_hdr_enhancement import source_is_supported_sdr_bt709
 from ..core.strict_numbers import nonnegative_integer
@@ -29,10 +29,11 @@ class ComfyUIRenderPlan:
     output: Path
     manifest: Path
     encode_args: tuple[str, ...]
+    geometry: object = None
 
 
 def prepare_render_plan(*, tools, log, resolve_workflow, input_path, output_path, media_info,
-    encoder_options, decode_args, encode_args, hdr_output_args, manifest_path):
+    encoder_options, decode_args, encode_args, hdr_output_args, manifest_path, geometry=None):
     try:
         validate_job_paths(input_path, output_path, manifest_path)
     except ValueError as exc:
@@ -58,7 +59,7 @@ def prepare_render_plan(*, tools, log, resolve_workflow, input_path, output_path
     if not selection.ready or selection.workflow is None:
         return ComfyUIVideoResult(False, error='WORKFLOW_MISSING', message=selection.error or 'ComfyUI API-Workflow fehlt.')
     if selection.warning:
-        dispatch_log(log, f'⚠️ ComfyUI/HDRTVDM: {selection.warning}', 'warn')
+        dispatch_log(log, f'⚠️ {comfyui_backend_label(options)}: {selection.warning}', 'warn')
     try:
         expected = nonnegative_integer(getattr(media_info.primary_video, 'frame_count', 0) or 0)
         values = {
@@ -71,7 +72,20 @@ def prepare_render_plan(*, tools, log, resolve_workflow, input_path, output_path
             'FPS_NUM': fps.numerator, 'FPS_DEN': fps.denominator, 'BATCH_SIZE': 1,
             'EXPECTED_FRAMES': expected, 'MANIFEST_PATH': str(manifest_path),
         }
-        rendered = render_comfyui_workflow(selection.workflow, values)
+        rendered = _render_workflow(selection, geometry, values, options.get("_comfyui_client_controls_timeout", False))
     except (ValueError, TypeError, OverflowError) as exc:
         return ComfyUIVideoResult(False, error='WORKFLOW_RENDER_FAILED', message=str(exc))
-    return ComfyUIRenderPlan(fps, source_index, expected, rendered, options, Path(output_path), Path(manifest_path), tuple(encode_args))
+    return ComfyUIRenderPlan(fps, source_index, expected, rendered, options, Path(output_path), Path(manifest_path), tuple(encode_args), geometry)
+
+
+def _render_workflow(selection, geometry, values, client_controls_timeout):
+    template = deepcopy(selection.workflow)
+    if client_controls_timeout:
+        delegate_streaming_timeout(template)
+    payload = geometry.post_filters if geometry else ()
+    if geometry and geometry.post_graph:
+        payload = {"graph": geometry.post_graph}
+    if payload:
+        template = bind_post_hdr_filters(template, builtin=selection.source == "builtin")
+    values["POST_HDR_FILTERS_JSON"] = json.dumps(payload, ensure_ascii=False)
+    return render_comfyui_workflow(template, values)

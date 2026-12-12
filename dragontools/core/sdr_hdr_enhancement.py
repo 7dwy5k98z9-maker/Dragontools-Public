@@ -6,6 +6,8 @@ from .codec_utils import encoder_10bit_filter_pixel_format
 from .media_metadata import normalize_video_codec
 from .type_utils import _safe_bool
 from .comfyui_timing import source_cfr
+from .comfyui_hdr_models import comfyui_backend_label
+from .video_color import source_is_protected_hdr
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,24 +115,32 @@ def build_sdr_to_hdr_filters(
     return inverse, setparams
 
 
-def sdr_hdr_source_problem(media_info, *, target_codec: str, backend: str) -> str:
+def sdr_hdr_source_problem(media_info, *, target_codec: str, backend: str, color_options=None) -> str:
     if normalize_video_codec(target_codec) not in {"hevc", "av1"}:
         return "SDR→HDR wird nur für H.265/HEVC und AV1 angeboten."
 
-    supported, reason = source_is_supported_sdr_bt709(media_info)
-    if not supported:
-        return reason
+    options = color_options or {}
+    if source_is_protected_hdr(media_info):
+        return "Quelle enthält HDR-Signalisierung; SDR→HDR wird übersprungen."
+    if options.get("_sdr_color_conflict"):
+        return f"Widersprüchliche Farbparameter ({options['_sdr_color_conflict']})."
+    if options.get("_sdr_color_incomplete"):
+        return "Für SDR→HDR werden eindeutige Primärfarben, Transferfunktion, Matrix und Farbbereich benötigt."
+    if backend != "ffmpeg" or not options.get("_sdr_hdr_native_color"):
+        supported, reason = source_is_supported_sdr_bt709(media_info)
+        if not supported:
+            return reason
 
     if backend == "comfyui":
         video = getattr(media_info, "primary_video", None)
         frame_rate_mode = str(getattr(video, "frame_rate_mode", "") or "").strip().upper()
         if frame_rate_mode != "CFR":
             return (
-                "ComfyUI/HDRTVDM unterstützt aktuell nur eindeutig erkannte CFR-Quellen; "
+                "ComfyUI unterstützt aktuell nur eindeutig erkannte CFR-Quellen; "
                 f"Framerate-Modus ist {frame_rate_mode or 'unbekannt'}."
             )
         if source_cfr(media_info) is None:
-            return "ComfyUI/HDRTVDM benötigt eine bekannte Quellframerate."
+            return "ComfyUI benötigt eine bekannte Quellframerate."
     return ""
 
 
@@ -146,7 +156,7 @@ def decide_sdr_hdr_enhancement(
     if config.backend not in {"ffmpeg", "davinci_free", "comfyui"}:
         return SdrHdrEnhancementDecision(True, False, f"Unbekanntes SDR→HDR-Backend: {config.backend}.")
 
-    if problem := sdr_hdr_source_problem(media_info, target_codec=target_codec, backend=config.backend):
+    if problem := sdr_hdr_source_problem(media_info, target_codec=target_codec, backend=config.backend, color_options=encoder_options):
         return SdrHdrEnhancementDecision(True, False, problem)
 
     if config.backend == "davinci_free":
@@ -164,6 +174,7 @@ def decide_sdr_hdr_enhancement(
 
     if config.backend == "comfyui":
         data = encoder_options or {}
+        backend_label = comfyui_backend_label(data)
         if not _safe_bool(data.get("_comfyui_api_available", False), False):
             return SdrHdrEnhancementDecision(
                 True, False,
@@ -177,7 +188,7 @@ def decide_sdr_hdr_enhancement(
         if not _safe_bool(data.get("_comfyui_required_nodes_available", False), False):
             return SdrHdrEnhancementDecision(
                 True, False,
-                "ComfyUI ist erreichbar, aber die DragonTools-HDRTVDM-Custom-Nodes fehlen.",
+                f"ComfyUI ist erreichbar, aber die Nodes für {backend_label} fehlen.",
             )
         if not _safe_bool(data.get("_comfyui_workflow_valid", False), False):
             return SdrHdrEnhancementDecision(
@@ -186,7 +197,7 @@ def decide_sdr_hdr_enhancement(
             )
         return SdrHdrEnhancementDecision(
             True, True,
-            "SDR BT.709 wird über ComfyUI/HDRTVDM als vollständige Datei nach BT.2020/PQ konvertiert.",
+            f"SDR BT.709 wird über {backend_label} als vollständige Datei nach BT.2020/PQ konvertiert.",
         )
 
     if not _safe_bool((encoder_options or {}).get("_sdr_hdr_libplacebo_available", False), False):
@@ -194,6 +205,6 @@ def decide_sdr_hdr_enhancement(
     return SdrHdrEnhancementDecision(
         True,
         True,
-        "SDR BT.709 wird per FFmpeg/libplacebo Range Expansion nach BT.2020/PQ erweitert.",
+        "SDR wird mit FFmpeg/libplacebo nach BT.2020/PQ erweitert.",
         build_sdr_to_hdr_filters(config, encoder_options),
     )
