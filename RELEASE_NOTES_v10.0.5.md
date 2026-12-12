@@ -24,8 +24,12 @@ Stand 12.12.2026
 - **Aktion bei Prozess-Timeout** legt für ComfyUI und die überwachten Medienwerkzeuge fest, ob DragonTools nachfragt oder automatisch abbricht. Während einer Nachfrage läuft der Schritt weiter. Neuer Fortschritt schließt eine offene Inaktivitätsnachfrage. Streamen, Bildzahlprüfung und Mux eines ComfyUI-Auftrags verwenden dessen Inaktivitätslimit.
 - **HDR+ Generierung** zeigt den Prozentwert aus verarbeiteten Bildern und der exakten Bildzahl des Encodes oder Streams, sobald diese verfügbar ist. **HDR/DV Mux** bleibt als eigene Phase sichtbar.
 - Dateien, die einem laufenden Stapel neu hinzugefügt werden, übernehmen den aktuellen SDR→HDR-Schalter. Bereits eingereihte Aufträge und ausdrückliche Dateivorgaben behalten ihre Auswahl.
-- Die Medieninfo zeigt das erkannte HDR10+-Profil auch neben Dolby Vision. Fehlt die Profilangabe in den Containerdaten, prüft DragonTools eine kurze Stichprobe der dynamischen Bildmetadaten.
+- Die Medieninfo zeigt Dolby Vision und HDR10+ mit eigenen Profilzeilen. Fehlt die HDR10+-Profilangabe in den Containerdaten, prüft DragonTools eine kurze Stichprobe der dynamischen Bildmetadaten.
 
 ## Renamer
 
 - Die automatische Episodensuche wiederholt einen unvollständigen TheTVDB-Abruf mit einem begrenzten eigenen Zeitbudget. Vorhandene Kandidaten bleiben erhalten.
+
+## Programmhilfe
+
+- Unter der Kopfzeile folgt direkt das Inhaltsverzeichnis. „Über Dragon Tools“ enthält wieder die Projektstatistik mit der Aufschlüsselung nach Quellbereichen.

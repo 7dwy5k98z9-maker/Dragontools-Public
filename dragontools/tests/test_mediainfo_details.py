@@ -89,3 +89,17 @@ def test_mediainfo_details_schaetzt_videobitrate_wenn_video_bitrate_fehlt():
     details = build_mediainfo_display_details("C:/Videos/Folge.mkv", payload=payload)
 
     assert dict(details.overview_rows)["Videobitrate"] == "772 kb/s (geschätzt)"
+
+
+def test_mediainfo_details_zeigt_beide_hdr_profile_in_eigenen_zeilen():
+    payload = {"media": {"track": [{
+        "@type": "Video",
+        "HDR_Format": "Dolby Vision / SMPTE ST 2094 App 4",
+        "HDR_Format_Profile": "dvhe.08.06 / HDR10+ Profile A",
+    }]}}
+
+    rows = dict(build_mediainfo_display_details("Film.mkv", payload=payload).video_rows)
+
+    assert rows["HDR-Format"] == "Dolby Vision / SMPTE ST 2094 App 4"
+    assert rows["Dolby-Vision-Profil"] == "Profil 8 / Level 6 / dvhe.08.06"
+    assert rows["HDR10+-Profil"] == "Profil A"

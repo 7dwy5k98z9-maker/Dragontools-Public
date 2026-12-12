@@ -64,7 +64,9 @@ def test_ffprobe_publishes_streams_and_dolby_vision_before_mediainfo_retries(mon
         assert mi.ffmpeg_stream_indices_trusted
         assert (mi.dv_profile_major, mi.dv_level) == (7, "6")
         details = build_mediainfo_display_details(SOURCE, analysis=snapshot)
-        assert "Dolby Vision / Profil 7 / Level 6" == dict(details.video_rows)["HDR"]
+        video = dict(details.video_rows)
+        assert video["HDR-Format"] == "Dolby Vision"
+        assert video["Dolby-Vision-Profil"] == "Profil 7 / Level 6"
         assert dict(details.overview_rows)["Kapitel"] == "1"
         assert details.audio_rows[0]["Spur"] == "#2"
         assert details.audio_rows[0]["Sampling"] == "48.0 kHz"

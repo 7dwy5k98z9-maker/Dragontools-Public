@@ -16,7 +16,9 @@ body {
 .container { padding: 16px 20px; }
 h1 {
   font-weight: 700;
-  text-align: center; margin: 8px 0 4px; color: #1a202c;
+  text-align: center;
+  margin: 8px 0 4px;
+  color: #1a202c;
 }
 h2 {
   font-weight: 700;
@@ -30,8 +32,7 @@ h3 { font-weight: 700; color: #1d4ed8; margin: 12px 0 4px; }
 p  { margin: 4px 0; }
 a  { color: #1d4ed8; }
 
-/* Tabellenüberschriften grundsätzlich linksbündig ausrichten.
-   Gilt auch für Tabellen ohne .table-Klasse, z.B. die Aufschlüsselung im Über-Bereich. */
+/* Tabellenüberschriften grundsätzlich linksbündig ausrichten. */
 th { text-align: left; }
 .muted { color: #64748b; }
 .panel {
@@ -106,17 +107,7 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 <body>
 <div class="container">
 <h1>🐉 Dragon Tools V10.0.5</h1>
-<h2>Neu in 10.0.5</h2><ul><li>Der ISO-Tab liest den tatsächlichen DVD-Titel mit FFmpeg, wenn MakeMKV keine Titelliste liefert. ISO-/IMG-Dateien und Disc-Ordner lassen sich per Drag-and-drop hinzufügen. Bei leerem Zielpfad wird die MKV neben der jeweiligen Eingabe abgelegt.</li><li>Bei unterschiedlichen Auto-Crop-Messpunkten kann DragonTools die gesamte Bildfläche schützen, nach Mehrheit entscheiden, IMAX aktivieren oder eine manuelle Freigabe anfordern. Bei Gleichstand schützt die Mehrheitsoption alle gleich häufig erkannten Bildbereiche.</li><li>Die manuelle Freigabe zeigt Bildbeispiele mit Crop-Rahmen. Wartende Dateien geben ihren Worker-Platz frei und stehen nach der Freigabe wieder in der Warteschlange. IMAX erhält erzwungene Untertitel als MKV-Spuren.</li><li>Verschiebeprotokolle tragen den jeweiligen Modus im Namen. Beim Verschieben nach jeder Datei werden die Einzelprotokolle in einem gemeinsamen datierten Ordner abgelegt. Das vollständige Protokoll heißt Complet Log mit Datum und Uhrzeit.</li><li>Auto-Crop-Vorschau und kurzer Wiedergabetest sind im Kontextmenü an Symbolen erkennbar.</li></ul>
-<h3>Ergänzungen vom 12.12.2026</h3><ul><li>NVIDIA RTX Video HDR (PQ) ist neben HDRTVDM / LSN als ComfyUI-Modell auswählbar. Der eingebaute NVIDIA-Workflow verwendet den TrueHDR-Standard von 650 Nits. Die Ausgabe verwendet 10 Bit mit PQ und BT.2020.</li><li>Performance skaliert auf die Zielauflösung vor dem HDR-Schritt. Balanced verarbeitet in einer begrenzten Zwischenauflösung. Maximum Quality verarbeitet in der zugeschnittenen Quellauflösung und skaliert anschließend. Die fortgeschrittenen Modi skalieren HDR im linearen Farbraum. Das Bild wird einmal mit dem gewählten Encoder komprimiert.</li><li>Die optionale Farbraumanalyse protokolliert fehlende und widersprüchliche Angaben und kann eine Originaldatei daneben zum Vergleich nutzen. Fehlende Werte lassen sich bei hoher Sicherheit ergänzen oder manuell vorgeben. Bekannte BT.601-Quellen lassen sich für die HDR-Verarbeitung nach BT.709 umrechnen.</li><li>Die Regelvorschau zeigt HDR10+ und Dolby Vision 8.1 für SDR-Quellen als geplante Folgeschritte, wenn ihre Voraussetzungen erfüllt sind. Die dynamischen Metadaten entstehen aus dem fertigen HDR-HEVC-Bild. Ein gemeinsamer Mux übernimmt die Metadaten und schützt das Pixelseitenverhältnis.</li><li>Der ComfyUI-Autostart protokolliert die Ausgabe des Launchers und meldet den Pfad bei Startfehlern. Mehrere Aufträge teilen einen laufenden Startversuch.</li><li>Die aktuelle ComfyUI-Bridge vergleicht die Zahl der gelesenen Bilder mit der Abschlussmeldung des FFmpeg-Encoders. DragonTools übernimmt auch die tatsächliche Bildzahl des Mux. So entfallen zusätzliche Voll-Decodes im normalen Ablauf. Bei fehlenden Abschlusszahlen greift eine Bildzahlprüfung mit sichtbarem Fortschritt. Bei fehlgeschlagener Prüfung bleiben der fertige HDR-Zwischenstream und sein Manifest für die Diagnose verfügbar.</li><li>Aktion bei Prozess-Timeout legt für ComfyUI und die überwachten Medienwerkzeuge fest, ob DragonTools nachfragt oder automatisch abbricht. Während einer Nachfrage läuft der Schritt weiter. Neuer Fortschritt schließt eine offene Inaktivitätsnachfrage. Streamen, Bildzahlprüfung und Mux eines ComfyUI-Auftrags verwenden dessen Inaktivitätslimit.</li><li>HDR+ Generierung zeigt den Prozentwert aus verarbeiteten Bildern und der exakten Bildzahl des Encodes oder Streams, sobald diese verfügbar ist. HDR/DV Mux bleibt als eigene Phase sichtbar.</li><li>Dateien, die einem laufenden Stapel neu hinzugefügt werden, übernehmen den aktuellen SDR→HDR-Schalter. Bereits eingereihte Aufträge und ausdrückliche Dateivorgaben behalten ihre Auswahl.</li><li>Die Medieninfo zeigt das erkannte HDR10+-Profil auch neben Dolby Vision. Fehlt die Profilangabe in den Containerdaten, prüft DragonTools eine kurze Stichprobe der dynamischen Bildmetadaten.</li><li>Die automatische Episodensuche wiederholt einen unvollständigen TheTVDB-Abruf mit einem begrenzten eigenen Zeitbudget. Vorhandene Kandidaten bleiben erhalten.</li></ul>
-
-<p>Stand 10.12.2026. Die Stapelvorschau berücksichtigt Ausgabenamen und Codecs pro Datei. Standarduntertitel folgen dem endgültigen Audioplan, und geprüfte Zwischenstände lassen sich bei späten Fehlern wiederverwenden.</p>
-<ul><li>Die Stapelvorschau verwendet den Codec der einzelnen Datei, reserviert Ausgabenamen innerhalb des Stapels und meldet mehrfach geplante endgültige Ziele.</li><li>Schreibprobe und freier Speicher werden je Zielordner und Vorprüfung einmal ermittelt. Zielkonflikte werden weiterhin je Datei geprüft.</li><li>Standarduntertitel folgen der geplanten Standardtonspur im Ausgabecontainer. Die Konvertierung und der Simulator verwenden den bereits berechneten Audioplan.</li><li>Abgeschlossene Zwischenstände können bei gleicher Quelle und gleichen Verarbeitungseinstellungen erneut geprüft werden. Der Auftrag setzt bei Ausgabeprüfung, Dolby-Vision-8.1-Erzeugung oder Dateiübernahme an. Ein neuer Encode ist dann entbehrlich.</li><li>In den Audioregeln bleibt die Einstellung Alle erhalten. Die automatische Auswahl setzt eine Standardspur und erklärt ausgelassene Spuren. Als Sprachrückfall kann DragonTools die beste vorhandene Spur wählen.</li><li>Automatische und manuelle Renamer-Suchen verwenden dieselben Zeitgrenzen. Unvollständige Antworten der Metadatenanbieter werden angezeigt.</li></ul>
-<p><strong>Nur verschieben:</strong> Namensgleiche Begleitdateien und Ordner im selben Quellordner werden mitgenommen, auch XML, JSON, Bilder, <code>_chapters.xml</code> und Trickplay. Punkt, Unterstrich und Bindestrich können Namen und Zusatz trennen. Andere Videos und Begleitdateien eines spezifischeren Videonamens bleiben im Quellordner. Sidecars mit einem alten abweichenden Titel müssen vorher passend benannt werden. Die Rechtsklick-Auswahl berücksichtigt auch neu gefundene Sidecars nach einer früheren Verarbeitung. Bei konfliktbedingter Umbenennung folgen sie dem neuen Videonamen.</p>
-<p>DragonTools unterstützt die Verarbeitung von Videodateien, die Verwaltung von Untertiteln und die Benennung anhand von Metadaten. Diese Hilfe erklärt die Einstellungen, den Ablauf der Verarbeitung und die Prüfung von Serienbeständen.</p>
-<p style="text-align:center;color:#64748b;">
-  Multifunktionales Video-Konvertierungstool · H.264 · H.265 · AV1 · DV · HDR10+ · Remux · ISO-Remux · Videomerge  
-
-</p>
+<p style="text-align:center;color:#64748b;">Multifunktionales Video-Konvertierungstool · H.264 · H.265 · AV1 · DV · HDR10+ · Remux · ISO-Remux · Videomerge</p>
 <!-- TOC -->
 <div class="panel">
 <div class="toc-title">Inhaltsverzeichnis</div>
@@ -1463,7 +1454,7 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
   --input "D:\Videos\Film.mkv" `
   --output "D:\Videos\Film_hdr10plus.json"</code></pre>
 <p>Mit <code>--profile B --target-nits 400</code> wird Profil B erzeugt. Optionale Analyseparameter sind <code>--analysis-width</code> (256), <code>--scene-threshold</code> (0.32), <code>--min-scene-frames</code> (6) sowie explizite <code>--ffmpeg</code>- und <code>--ffprobe</code>-Pfade.</p>
-<p>Die Medieninfo zeigt das erkannte HDR10+-Profil auch neben Dolby Vision. Falls die Containerangabe fehlt, prüft DragonTools dafür eine kurze Stichprobe der HDR10+-Bildmetadaten.</p>
+<p>Die Medieninfo zeigt Dolby Vision und HDR10+ mit eigenen Profilzeilen. Falls die HDR10+-Profilangabe im Container fehlt, prüft DragonTools dafür eine kurze Stichprobe der dynamischen Bildmetadaten.</p>
 <h3>Dolby Vision 8.1 erzeugen</h3>
 <p>Die Option im selben Einstellungsbereich ergänzt Dolby Vision 8.1 in einer geeigneten 10-Bit-HEVC-Ausgabe als MKV oder MP4. Sie ist standardmäßig aus. Der eingestellte Ausgabecontainer gilt weiterhin.</p>
 <ul>
@@ -2208,9 +2199,36 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <div class="panel"><h3>Laufzeit und Paketprüfung</h3><p>Ein Starttest der fertigen EXE prüft Qt, Bilddarstellung und benötigte Laufzeitmodule. Die Ausgabe besteht aus der EXE und dem Ordner Daten. Beide müssen beim Kopieren oder Entpacken zusammenbleiben. Eine SHA-256-Datei gehört jeweils zur gleichnamigen EXE oder ZIP-Datei.</p></div>
 <div class="panel"><h3>Optionale Komponenten</h3><p>FFmpeg, MKVToolNix, MediaInfo und weitere Medienwerkzeuge werden anhand ihrer konfigurierten Pfade geprüft. DV-/HDR-Verarbeitung, OCR und der HDR10+-Generator benötigen ihre jeweiligen Zusatzprogramme. Deren Funktionsprüfung erfolgt mit passenden Medien und den tatsächlich vorhandenen Werkzeugen.</p></div>
 <a name="über"></a><h2 id="über"><span style="color:#64748b;font-size:.85em;margin-right:6px;">66.</span>ℹ️ Über Dragon Tools</h2>
-<div class="panel"><h3>DragonTools</h3><p>Mit DragonTools lassen sich Videodateien analysieren, konvertieren, umbenennen und für eine Mediathek aufbereiten. Profile und Regeln unterstützen wiederkehrende Aufgaben; die Tabellen und Dialoge zeigen die Entscheidungen vor der Verarbeitung.</p></div>
-<div class="panel"><h3>Aufbau des Programms</h3><p>Benutzeroberfläche, Medienanalyse, Verarbeitung, Regeln, Untertitel und Diagnose sind in eigene Bereiche aufgeteilt. Lange Arbeiten laufen im Hintergrund. Der Dragon HDR10+ Generator ist ein separates Werkzeug, das sich in den Verarbeitungsablauf einbinden lässt.</p></div>
-<div class="panel"><h3>Hilfe und Historie</h3><p>Diese Hilfe beschreibt die Bedienung des aktuellen Programms. Die Änderungshistorie unter Hilfe fasst die technische Entwicklung nach Fachbereichen zusammen. Ältere Versionen besitzen eigene Historien.</p></div>
+<div class="panel">
+<table class="info-table"><colgroup><col style="width:290px;"/><col/></colgroup>
+<tr><td><strong>Version</strong></td><td>V10.0.5</td></tr>
+<tr><td><strong>Autor</strong></td><td>DragonTools Team</td></tr>
+<tr><td><strong>Plattform</strong></td><td>Windows 10/11, 64 Bit</td></tr>
+<tr><td><strong>Architektur</strong></td><td>Modulare PyQt6-Anwendung mit Fachmodulen für Benutzeroberfläche, Analyse, Verarbeitung, Regeln und Untertitel. Der Dragon HDR10+ Generator ist ein eigenständiges Werkzeug.</td></tr>
+<tr><td><strong>Codecs und HDR</strong></td><td>H.264 · H.265/HEVC · AV1 · Dolby Vision · HDR10+</td></tr>
+<tr><td><strong>Encoder</strong></td><td>CPU (x264/x265/SVT-AV1) · NVIDIA NVENC · Intel QSV · AMD AMF</td></tr>
+<tr><td><strong>Python-Dateien / Programme</strong></td><td>1.468 einschließlich <code>DragonToolsV9.py</code>, Dragon HDR10+ Generator und gepflegten Extras</td></tr>
+<tr><td><strong>Gesamtzeilen</strong></td><td>239.069</td></tr>
+<tr><td><strong>Davon Codezeilen</strong></td><td>202.295</td></tr>
+<tr><td><strong>Testbestand</strong></td><td>436 Testdateien mit 3.884 statisch erkannten Testfunktionen</td></tr>
+</table>
+<h3>Aufschlüsselung des aktuellen Quellstands</h3>
+<table class="info-table" width="100%" cellpadding="6">
+<tr><th width="40%">Bereich</th><th width="20%">Anzahl Dateien</th><th width="20%">Gesamtzeilen</th><th width="20%">Codezeilen</th></tr>
+<tr><td>Einstiegspunkt</td><td>1</td><td>502</td><td>379</td></tr>
+<tr><td>GUI</td><td>281</td><td>41.271</td><td>35.766</td></tr>
+<tr><td>Core</td><td>342</td><td>49.057</td><td>42.027</td></tr>
+<tr><td>Worker</td><td>333</td><td>46.720</td><td>40.548</td></tr>
+<tr><td>Rules</td><td>34</td><td>5.176</td><td>4.369</td></tr>
+<tr><td>Subtitle</td><td>13</td><td>1.616</td><td>1.425</td></tr>
+<tr><td>Dragon HDR10+ Generator (Quellcode)</td><td>14</td><td>1.137</td><td>947</td></tr>
+<tr><td>Tests (DragonTools + Generator)</td><td>443</td><td>92.419</td><td>75.831</td></tr>
+<tr><td>Sonstige Paketdateien und Extras</td><td>7</td><td>1.171</td><td>1.003</td></tr>
+<tr><td><strong>Gesamt</strong></td><td><strong>1.468</strong></td><td><strong>239.069</strong></td><td><strong>202.295</strong></td></tr>
+<tr><td>Produktiv ohne Tests</td><td>1.025</td><td>146.650</td><td>126.464</td></tr>
+</table>
+<p class="muted">Stand 12.12.2026. Als Codezeilen zählen nichtleere Zeilen ohne reine Kommentarzeilen. Der Bereich „Tests“ enthält zusätzlich Hilfsdateien.</p>
+</div>
 <div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.5</span></div>
 </div>
 </body>

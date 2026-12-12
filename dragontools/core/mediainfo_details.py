@@ -9,11 +9,22 @@ from typing import Any
 
 from .media_analyzer import MediaAnalysis, analyze_media_with_details
 from .media_analyzer_io import _fp_streams_by_type
+from .media_hdr_detection import (
+    detect_hdr_from_mediainfo_track,
+    hdr10plus_profile_from_mediainfo,
+    parse_dolby_vision_profile,
+)
 from .media_metadata import _parse_mediainfo_duration_s
 from .models import MediaInfo
 
 
 MISSING = "—"
+_HDR_FORMAT_LABELS = {
+    "dolby_vision": "Dolby Vision",
+    "hdr10plus": "HDR10+",
+    "hdr10": "HDR10",
+    "hlg": "HLG",
+}
 
 
 @dataclass(slots=True)
@@ -192,14 +203,9 @@ def _fallback_video_rows(media_info: MediaInfo, ffprobe: dict) -> list[tuple[str
     tags = fp_videos[0].get("tags") if fp_videos else None
     if not isinstance(tags, dict):
         tags = {}
-    hdr = video.hdr_format or ("HDR" if media_info.is_hdr else "SDR")
-    if media_info.dolby_vision:
-        hdr = _join_values(
-            "Dolby Vision",
-            f"Profil {media_info.dv_profile}" if media_info.dv_profile else None,
-            f"Level {media_info.dv_level}" if media_info.dv_level else None,
-            "HDR10+" if media_info.has_hdr10plus else None,
-        )
+    hdr = _HDR_FORMAT_LABELS.get(video.hdr_format, video.hdr_format)
+    if media_info.has_dv and media_info.has_hdrplus:
+        hdr = "Dolby Vision / HDR10+"
     return [
         ("Codec", _join_values(video.codec, video.profile)),
         ("Auflösung", f"{video.width}×{video.height}" if video.width and video.height else MISSING),
@@ -211,16 +217,37 @@ def _fallback_video_rows(media_info: MediaInfo, ffprobe: dict) -> list[tuple[str
         ("Pixelformat", _value(video.pix_fmt)),
         ("Transfer", _value(video.color_transfer)),
         ("Primärfarben", _value(video.color_primaries)),
-        ("HDR", _value(hdr)),
-        *_hdr10plus_profile_rows(media_info),
+        ("HDR-Format", hdr or ("HDR" if media_info.is_hdr else "SDR")),
+        *_dynamic_hdr_rows(media_info),
     ]
 
 
-def _hdr10plus_profile_rows(media_info: MediaInfo | None) -> list[tuple[str, str]]:
-    if not media_info or not media_info.has_hdr10plus:
-        return []
-    profile = getattr(media_info.primary_video, "hdr10plus_profile", None)
-    return [("HDR10+-Profil", f"Profil {profile}" if profile else "Nicht eindeutig erkannt")]
+def _dynamic_hdr_rows(media_info: MediaInfo | None, track: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+    if media_info is None:
+        track = track or {}
+        _, has_hdrplus, _ = detect_hdr_from_mediainfo_track(track)
+        hdrplus_profile = hdr10plus_profile_from_mediainfo(track)
+        dv = parse_dolby_vision_profile(track)
+        has_dv, dv_profile, dv_level, dv_tag = (
+            dv["dolby_vision"], dv["dv_profile"], dv["dv_level"], dv["dv_codec_tag"]
+        )
+    else:
+        has_hdrplus = media_info.has_hdrplus
+        hdrplus_profile = getattr(media_info.primary_video, "hdr10plus_profile", None)
+        has_dv, dv_profile, dv_level, dv_tag = (
+            media_info.has_dv, media_info.dv_profile, media_info.dv_level, media_info.dv_codec_tag
+        )
+
+    rows = []
+    if has_dv:
+        rows.append(("Dolby-Vision-Profil", _join_values(
+            f"Profil {dv_profile}" if dv_profile else "Nicht eindeutig erkannt",
+            f"Level {dv_level}" if dv_level else None,
+            dv_tag,
+        )))
+    if has_hdrplus:
+        rows.append(("HDR10+-Profil", f"Profil {hdrplus_profile}" if hdrplus_profile else "Nicht eindeutig erkannt"))
+    return rows
 
 
 def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) -> list[tuple[str, str]]:
@@ -230,18 +257,17 @@ def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) ->
     height = _first_number(track, "Height")
     hdr_format = _join_values(
         track.get("HDR_Format"),
-        str(track.get("HDR_Format_Profile") or "").strip(" /"),
         str(track.get("HDR_Format_Compatibility") or "").strip(" /"),
     )
     if media_info:
         if media_info.dolby_vision and "dolby vision" not in hdr_format.casefold():
             hdr_format = _join_values(
                 "Dolby Vision",
-                f"Profil {media_info.dv_profile}" if media_info.dv_profile else None,
                 hdr_format if hdr_format != MISSING else None,
             )
         elif hdr_format == MISSING and media_info.primary_video:
-            hdr_format = media_info.primary_video.hdr_format
+            hdr = media_info.primary_video.hdr_format
+            hdr_format = _HDR_FORMAT_LABELS.get(hdr, hdr)
 
     return [
         ("Stream", _stream_label(track, 1)),
@@ -261,7 +287,7 @@ def _build_video_rows(track: dict[str, Any], *, media_info: MediaInfo | None) ->
         ("Matrix", _value(track.get("matrix_coefficients") or track.get("MatrixCoefficients"))),
         ("Farbbereich", _value(track.get("colour_range") or track.get("ColorRange"))),
         ("HDR-Format", _value(hdr_format)),
-        *_hdr10plus_profile_rows(media_info),
+        *_dynamic_hdr_rows(media_info, track),
         ("Mastering Display", _value(track.get("MasteringDisplay_ColorPrimaries"))),
         ("MaxCLL / MaxFALL", _join_values(track.get("MaxCLL"), track.get("MaxFALL"), separator=" / ")),
         ("Bits/(Pixel*Frame)", _value(track.get("Bits-(Pixel*Frame)") or track.get("Bits__Pixel_Frame_"))),
