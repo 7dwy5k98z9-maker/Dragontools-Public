@@ -8,16 +8,16 @@ from .conversion_queue_admission import worker_queue_is_running
 
 class ConvertWidgetQueueManagementMixin:
 
-    def add_queued_files(self, paths: list[str]) -> list[str]:
-        added = self._file_queue.add_files(paths)
+    def add_dropped_files(self, paths: list[str], *, already_listed: bool = True) -> list[str] | None:
+        if not self._guard_queue_edit_allowed("Dateien hinzufügen"):
+            return None
+        if already_listed:
+            self._file_queue.on_files_dropped(paths)
+            added = None
+        else:
+            added = self._file_queue.add_files(paths)
         self._refresh_queue_window()
         return added
-
-    def add_dropped_files(self, paths: list[str]) -> None:
-        if not self._guard_queue_edit_allowed("Dateien hinzufügen"):
-            return
-        self._file_queue.on_files_dropped(paths)
-        self._refresh_queue_window()
 
     def _add_files(self):
         self._file_queue.add_files()

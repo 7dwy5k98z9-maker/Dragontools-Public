@@ -30,8 +30,8 @@ class ProjectStatistics:
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
     python_files=1473,
-    total_lines=240150,
-    code_lines=203250,
+    total_lines=240151,
+    code_lines=203252,
     test_package_files=444,
     test_files=437,
     static_tests=3892,

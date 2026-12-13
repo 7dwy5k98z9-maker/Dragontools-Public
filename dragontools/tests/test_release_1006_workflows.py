@@ -93,11 +93,10 @@ def test_renamer_handoff_creates_a_row_in_the_converter(qtbot, tmp_path, monkeyp
     converter = convert_widget.ConvertWidget("h265")
     qtbot.addWidget(converter)
     window = SimpleNamespace(
-        _ensure_converter_widget=lambda key: converter,
         statusBar=lambda: SimpleNamespace(showMessage=lambda *args: None),
     )
     monkeypatch.setattr(main_window_tabs, "find_tab_index", lambda _, key: 0 if key == "h265" else -1)
-    main_window_tabs._choose_renamer_converter(window)([str(source)])
+    main_window_tabs._choose_renamer_converter(window, str, lambda key: converter)([str(source)])
     assert converter.file_list.get_paths() == [str(source)]
 
 

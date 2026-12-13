@@ -23,10 +23,10 @@ from .tab_manager import TabManagerDialog, get_visible_tabs
 from .tab_lazy_loading import cached_tab_widget, find_tab_index, replace_tab_content, show_tab_load_error
 
 
-def _choose_renamer_converter(window):
+def _choose_renamer_converter(window, tab_label, ensure_converter):
     keys = [key for key in ("h265", "h264", "av1") if find_tab_index(window, key) >= 0]
     if len(keys) > 1:
-        labels = {window._tab_label(key): key for key in keys}
+        labels = {tab_label(key): key for key in keys}
         label, ok = QInputDialog.getItem(
             window, "Konverter wählen", "Warteschlange", list(labels), editable=False,
         )
@@ -37,11 +37,11 @@ def _choose_renamer_converter(window):
         key = keys[0] if keys else "h265"
 
     def enqueue(paths):
-        widget = window._ensure_converter_widget(key)
+        widget = ensure_converter(key)
         if widget is None:
             QMessageBox.warning(window, "Übergabe fehlgeschlagen", "Der gewählte Konverter konnte nicht geöffnet werden.")
             return
-        added = widget.add_queued_files(paths)
+        added = widget.add_dropped_files(paths, already_listed=False) or []
         message = f"{len(added)} von {len(paths)} umbenannten Dateien zur Konverter-Warteschlange hinzugefügt."
         window.statusBar().showMessage(message, 6000)
 
@@ -268,7 +268,9 @@ class MainWindowTabsMixin:
             return HDRMetadataWidget(on_move_scheduled=lambda run: self._enqueue_hdr_move(run))
         elif key == "movie_renamer":
             from .movie_renamer_widget import MovieRenamerWidget
-            return MovieRenamerWidget(choose_converter=lambda: _choose_renamer_converter(self))
+            return MovieRenamerWidget(
+                choose_converter=lambda: _choose_renamer_converter(self, self._tab_label, self._ensure_converter_widget),
+            )
         elif key == "general_rename":
             from .general_rename_widget import GeneralRenameWidget
             return GeneralRenameWidget()
