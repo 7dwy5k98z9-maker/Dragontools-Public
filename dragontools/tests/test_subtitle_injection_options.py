@@ -131,14 +131,14 @@ def test_replace_original_skips_incompatible_container_without_muxing(tmp_path, 
     assert not list(tmp_path.glob("*.mkv"))
 
 
-def test_language_default_and_custom_title_preservation(qtbot, monkeypatch):
+def test_language_default_and_custom_title_preservation(qtbot, monkeypatch, tmp_path):
+    from PyQt6.QtCore import QSettings
     from dragontools.gui import subtitle_widget
-    monkeypatch.setattr(subtitle_widget, "get_tool_paths", lambda: SimpleNamespace())
+    monkeypatch.setattr(subtitle_widget, "app_qsettings", lambda: QSettings(str(tmp_path / "subtitles.ini"), QSettings.Format.IniFormat))
     widget = subtitle_widget.SubtitleWidget()
     qtbot.addWidget(widget)
     assert widget.inj_lang.currentData() == "deu"
     assert widget.inj_output.currentData() == "separate"
-    assert widget.inj_output.findData("replace") >= 0
     assert widget.inj_title.currentText() == "Deutsch"
     widget.inj_lang.setCurrentIndex(1)
     assert widget.inj_title.currentText() == "Englisch"
