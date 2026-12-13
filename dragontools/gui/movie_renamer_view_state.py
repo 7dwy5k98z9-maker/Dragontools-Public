@@ -96,6 +96,7 @@ class MovieRenamerViewStateMixin:
             self.accept_safe_btn,
             self.reject_selected_btn,
             self.rename_btn,
+            self.rename_and_enqueue_btn,
             self.remove_btn,
             self.clear_btn,
         )
@@ -110,6 +111,8 @@ class MovieRenamerViewStateMixin:
             self.accept_safe_btn,
             self.reject_selected_btn,
             self.rename_btn,
+            self.rename_and_enqueue_btn,
+            self.provider_retry_cb,
         )
 
     @property
@@ -151,3 +154,4 @@ class MovieRenamerViewStateMixin:
             button.setEnabled(not (search_busy or rename_busy))
         if getattr(self, "_intake_busy", False):
             self.rename_btn.setEnabled(False)
+            self.rename_and_enqueue_btn.setEnabled(False)

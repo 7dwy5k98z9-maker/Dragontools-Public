@@ -30,6 +30,7 @@ class ComfyUIRenderPlan:
     manifest: Path
     encode_args: tuple[str, ...]
     geometry: object = None
+    builtin_workflow: bool = False
 
 
 def prepare_render_plan(*, tools, log, resolve_workflow, input_path, output_path, media_info,
@@ -75,7 +76,10 @@ def prepare_render_plan(*, tools, log, resolve_workflow, input_path, output_path
         rendered = _render_workflow(selection, geometry, values, options.get("_comfyui_client_controls_timeout", False))
     except (ValueError, TypeError, OverflowError) as exc:
         return ComfyUIVideoResult(False, error='WORKFLOW_RENDER_FAILED', message=str(exc))
-    return ComfyUIRenderPlan(fps, source_index, expected, rendered, options, Path(output_path), Path(manifest_path), tuple(encode_args), geometry)
+    return ComfyUIRenderPlan(
+        fps, source_index, expected, rendered, options, Path(output_path), Path(manifest_path),
+        tuple(encode_args), geometry, builtin_workflow=selection.source == "builtin",
+    )
 
 
 def _render_workflow(selection, geometry, values, client_controls_timeout):

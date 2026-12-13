@@ -62,6 +62,9 @@ def _build_saved_sql_bar(owner, actions, layout: QVBoxLayout) -> None:
 
 def _build_sql_action_bar(actions, layout: QVBoxLayout) -> None:
     bar = QHBoxLayout()
+    browse = QPushButton("Tabellen durchsuchen / Einträge löschen")
+    browse.clicked.connect(actions.browse_tables)
+    bar.addWidget(browse)
     help_btn = QPushButton("SQL-Hilfe / Tabellen & Attribute")
     help_btn.setToolTip(
         "Zeigt verfügbare SQL-Befehle, alle Tabellen, Spalten und Beispielabfragen."

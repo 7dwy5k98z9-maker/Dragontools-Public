@@ -348,6 +348,9 @@ class MediaLibraryDialog(MediaLibraryFixActionsMixin, QDialog):
     def run_sql(self) -> None:
         self._search.run_sql()
 
+    def browse_tables(self) -> None:
+        self._search.browse_tables()
+
     def save_current_sql(self) -> None:
         self._search.save_current_sql()
 

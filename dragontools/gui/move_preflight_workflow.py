@@ -30,7 +30,8 @@ class MovePreflightWorkflow:
             Zeigt den Preflight-Dialog wenn »Verschieben« aktiv ist.
             Gibt True zurück wenn der Run fortgesetzt werden soll.
             """
-            if not self._ui.move_cb.isChecked():
+            files = self._automatic_move_files(files)
+            if not files:
                 self._state.planned_targets.clear()
                 return True
             from .preflight_dialog import PreFlightDialog
@@ -63,10 +64,7 @@ class MovePreflightWorkflow:
                 return
             if getattr(thread, "abort_requested", False):
                 return
-            if not self._ui.move_cb.isChecked():
-                return
-
-            needs_preflight = [p for p in added if p not in state.planned_targets]
+            needs_preflight = [p for p in self._automatic_move_files(added) if p not in state.planned_targets]
             if not needs_preflight:
                 return
 
@@ -115,6 +113,18 @@ class MovePreflightWorkflow:
             except Exception:
                 self._log("\u274c Fehler im Nachstart-Preflight", "error")
                 self._log(traceback.format_exc(), "error")
+
+    def _automatic_move_files(self, files):
+        enabled = self._ui.move_cb.isChecked()
+        overrides = getattr(self._state, "file_overrides", {})
+        selected = []
+        for path in files:
+            override = overrides.get(path) or {}
+            move = override.get("move_after_conversion")
+            should_move = move if isinstance(move, bool) else enabled
+            if should_move:
+                selected.append(path)
+        return selected
 
     def save_report(
             self,

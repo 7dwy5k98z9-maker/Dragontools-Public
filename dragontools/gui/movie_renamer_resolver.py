@@ -16,6 +16,8 @@ from ..core.online_metadata import (
     config_from_settings,
 )
 from ..core.renamer_lookup_scope import RenamerLookup, RenamerLookupInterrupted
+from ..core.online_metadata_service import CompositeMetadataClient
+from ..core.settings_access import settings_bool
 from .movie_renamer_job_queue import RenamerResolveJobQueue
 from .movie_renamer_resolve_search import MovieRenamerResolveSearchMixin
 from .movie_renamer_resolve_runtime import RenamerResolveRuntimeMixin
@@ -31,6 +33,7 @@ class MovieRenameResolveThread(QThread):
         super().__init__(parent)
         self._jobs = RenamerResolveJobQueue(jobs)
         self._config = config
+        self.retry_preferred_provider = False
         self._provider_cooldowns = cooldowns if cooldowns is not None else {}
 
     def enqueue_priority(self, jobs: list[tuple]) -> int:
@@ -102,6 +105,8 @@ class MovieRenameResolveThread(QThread):
         kind = "series" if use_series else "movie"
         if kind not in clients:
             clients[kind] = client_from_config(self._config, kind)
+            if isinstance(clients[kind], CompositeMetadataClient):
+                clients[kind].retry_preferred_provider = self.retry_preferred_provider
         return build_rename_proposal(
             path,
             movie_client=clients.get("movie"),
@@ -178,4 +183,6 @@ class MovieRenamerResolveCoordinator(RenamerResolveRuntimeMixin, MovieRenamerRes
         return config_from_settings(self.settings, require_enabled=False)
 
     def _create_resolve_thread(self, jobs, config):
-        return MovieRenameResolveThread(jobs, config, QApplication.instance(), cooldowns=self._provider_cooldowns)
+        worker = MovieRenameResolveThread(jobs, config, QApplication.instance(), cooldowns=self._provider_cooldowns)
+        worker.retry_preferred_provider = settings_bool(self.settings, "renamer/preferred_provider_retry", False)
+        return worker

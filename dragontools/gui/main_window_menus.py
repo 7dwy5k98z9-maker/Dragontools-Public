@@ -223,6 +223,12 @@ class MainWindowMenuMixin:
 
     def _build_tools_menu(self, menubar) -> None:
         wm = menubar.addMenu("🛠 Werkzeuge")
+        def search_logs():
+            from .log_search_dialog import LogSearchDialog
+
+            LogSearchDialog(self).exec()
+
+        wm.addAction(QAction("🔎 Protokolle durchsuchen", self, triggered=search_logs))
         wm.addAction(QAction("🔎 System prüfen / Werkzeuge  [F9]", self,
                              triggered=self._check_tools))
         wm.addAction(QAction("🧪 Erweiterter Systemtest mit Mini-Dateien", self,

@@ -101,7 +101,7 @@ class ConvertWidgetLayoutOptionsMixin:
             )
             self.enc_settings.playback_target = playback
             self.w.playback_target = playback
-            el.addWidget(QLabel("Wiedergabeprofil"), 1, 0)
+            el.addWidget(QLabel("📺 Wiedergabeprofil"), 1, 0)
             el.addWidget(playback, 1, 1, 1, 4)
 
         # Dummy-Felder damit bestehender Code nicht bricht (werden nicht angezeigt)
@@ -287,7 +287,7 @@ class ConvertWidgetLayoutOptionsMixin:
         row.addStretch()
         layout.addLayout(row, 0, 2)
         layout.addWidget(InfoButton(
-            "Der Verschiebezeitpunkt wird beim Start übernommen. Bei einer Uhrzeit gilt die lokale Computerzeit. "
+            "Jede Datei übernimmt den Verschiebezeitpunkt beim Start ihres Auftrags. Bei einer Uhrzeit gilt die lokale Computerzeit. "
             "Eine bereits verstrichene Uhrzeit gilt am nächsten Tag. Das Programm muss bis dahin geöffnet bleiben."
         ), 0, 3)
         update_controls()

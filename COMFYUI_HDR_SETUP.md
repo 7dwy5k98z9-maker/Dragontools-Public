@@ -4,6 +4,8 @@
 
 Wähle unter **Einstellungen → SDR → HDR / ComfyUI** das Backend **ComfyUI** und bei **AI-HDR-Modell** den Eintrag **NVIDIA RTX Video HDR (PQ)**. Aktiviere **SDR BT.709 nach HDR10/PQ erweitern** und verwende H.265 oder AV1 als Zielcodec. Lass das Feld **ComfyUI Workflow (API-JSON)** leer, um den eingebauten Streaming-Workflow zu verwenden.
 
+Mit **ComfyUI-Start testen** prüfst du vor der Konvertierung die Werte im geöffneten Dialog. Ist die API noch nicht erreichbar, startet DragonTools den gewählten Launcher und wartet bis zur eingestellten Start-Wartezeit. Die Rückmeldung zeigt separat, ob die API erreichbar und der gewählte Workflow bereit ist.
+
 Für dieses Profil benötigt ComfyUI eine CUDA-fähige NVIDIA-RTX-GPU, die Python-Bindings `nvidia-vfx` und den aktualisierten Bridge-Ordner aus Abschnitt 3. Nach einem Neustart von ComfyUI heißt der Voll-Datei-Knoten in der API `DragonRTXVideoHDRConvert`. Die Ausgabe verwendet 10 Bit mit PQ/BT.2020. Die HDRTVDM-Pfade sind für dieses Profil nicht erforderlich.
 
 Der eingebaute Workflow setzt `luminance` auf **650 Nits**, den Standard von NVIDIA TrueHDR für die Ziel-Spitzenhelligkeit bei der SDR→HDR-Umrechnung. Der Wert wird auch ohne angeschlossenen HDR-Bildschirm verwendet. Er beeinflusst die berechneten Bildwerte. 1.000 Nits sind ein möglicher Zielwert, den der Voll-Datei-Knoten in einem eigenen API-Workflow annimmt. Die Dropdown-Auswahl allein setzt weiterhin 650 Nits. Die Referenzhelligkeit der HDR10+-Profil-B-Kurve wird separat eingestellt. [NVIDIA TrueHDR](https://docs.nvidia.com/maxine/vfx/latest/Filters/TrueHDR.html)

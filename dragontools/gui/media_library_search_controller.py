@@ -321,3 +321,15 @@ class MediaLibrarySearchController:
                 table.setItem(idx, col, QTableWidgetItem("" if value is None else str(value)))
         self._refresh_stats()
         QMessageBox.information(self._parent, "SQL", message)
+
+    def browse_tables(self) -> None:
+        from .media_library_table_dialog import MediaLibraryTableDialog
+
+        try:
+            dialog = MediaLibraryTableDialog(self._parent, self._get_db_path())
+        except Exception as exc:
+            QMessageBox.warning(self._parent, "Mediathek-Tabellen", str(exc))
+            return
+        dialog.exec()
+        if dialog.deleted:
+            self._refresh_stats()

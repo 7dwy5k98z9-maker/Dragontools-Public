@@ -116,6 +116,8 @@ class HDRMetadataWidget(QWidget):
         browse_target.clicked.connect(self._choose_move_target)
         destination.addWidget(browse_target)
         form.addRow("Verschiebeziel", self.move_destination)
+        if settings is not None:
+            self._restore_options(settings)
         self.move_timing.currentIndexChanged.connect(self._update_move_fields)
         self._update_move_fields()
         self.mode.currentIndexChanged.connect(self._update_profile_fields)
@@ -148,6 +150,24 @@ class HDRMetadataWidget(QWidget):
         actions.addWidget(self.abort_button)
         actions.addStretch()
         root.addLayout(actions)
+
+    def _restore_options(self, settings):
+        for key, combo in (("mode", self.mode), ("profile", self.profile), ("width", self.width),
+                           ("output", self.output), ("move_timing", self.move_timing)):
+            setting = f"hdr_metadata/{key}"
+            combo.setCurrentIndex(settings_int(settings, setting, combo.currentIndex(),
+                                               minimum=0, maximum=combo.count() - 1))
+            combo.currentIndexChanged.connect(lambda index, name=setting: settings.setValue(name, index))
+        target_key = "hdr_metadata/target_nits"
+        self.target.setValue(settings_int(settings, target_key, self.target.value(), minimum=1, maximum=10000))
+        self.target.valueChanged.connect(lambda value: settings.setValue(target_key, value))
+        clock = QTime.fromString(settings_text(settings, "hdr_metadata/move_time", "03:00"), "HH:mm")
+        if clock.isValid():
+            self.move_time.setTime(clock)
+        self.move_time.timeChanged.connect(
+            lambda value: settings.setValue("hdr_metadata/move_time", value.toString("HH:mm")))
+        self.move_target.setText(settings_text(settings, "hdr_metadata/move_target", ""))
+        self.move_target.textChanged.connect(lambda value: settings.setValue("hdr_metadata/move_target", value))
 
     def _append_log(self, text):
         self.log.appendPlainText(text)

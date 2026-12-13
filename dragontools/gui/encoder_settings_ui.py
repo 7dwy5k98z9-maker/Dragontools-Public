@@ -345,7 +345,7 @@ class EncoderSettingsUI:
             "Lookahead: x265 analysiert kommende Frames für bessere Szenen- und Bitratenentscheidungen.\n"
             "40 ist ein guter Standard. Höhere Werte können minimal effizienter sein, aber langsamer."
         ), 4, 2)
-        self.widgets.x265_hdr10_opt = QCheckBox("HDR10-Optimierung automatisch")
+        self.widgets.x265_hdr10_opt = QCheckBox("🌈 HDR10-Optimierung automatisch")
         self.widgets.x265_hdr10_opt.setChecked(True)
         self.widgets.x265_hdr10_opt.setEnabled(self._default_codec == "h265")
         xp.addWidget(self.widgets.x265_hdr10_opt, 4, 3, 1, 2)

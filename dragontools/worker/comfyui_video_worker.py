@@ -89,7 +89,8 @@ class ComfyUIHDRVideoService:
         evidence = verify_comfyui_video(tools=self._tools, worker=self._worker, log=self._log,
             input_path=input_path, output_path=plan.output, source_index=plan.source_index,
             fps=plan.fps, frames=frames, encode_args=plan.encode_args, geometry=plan.geometry,
-            encoded_frames=_safe_int(manifest["encoded_frames"], 0) if "encoded_frames" in manifest else None)
+            encoded_frames=_safe_int(manifest["encoded_frames"], 0) if "encoded_frames" in manifest else None,
+            confirm_frames_during_mux=plan.builtin_workflow)
         if not evidence.success:
             return ComfyUIVideoResult(False, prompt_id=prompt_id, error='OUTPUT_INVALID',
                 message=evidence.message, preserve_artifacts=True)

@@ -1,6 +1,6 @@
-# DragonTools V10.0.5
+# DragonTools V10.0.6
 
-Version 10.0.5 ergänzt Auto-Crop-Freigaben, den titelbasierten DVD-Fallback und benannte Verschiebeprotokolle. Der Stand vom 12.12.2026 ergänzt NVIDIA RTX Video HDR, drei ComfyUI-Auflösungsmodi, Farbraumanalyse, framegenauen HDR10+-Fortschritt, Profilanzeige und eine gemeinsame Timeout-Aktion. Neu hinzugefügte Dateien übernehmen den aktuellen SDR→HDR-Schalter. Die automatische Episodensuche wiederholt unvollständige TheTVDB-Abfragen. [Release-Hinweise](RELEASE_NOTES_v10.0.5.md)
+Version 10.0.6 ergänzt den ComfyUI-Starttest, Live-Einstellungen für wartende Dateien, die Renamer-Übergabe, bearbeitbare Mediathek-Tabellen und eine Logsuche. Bildmetadaten und Untertitel merken sich ihre Optionen. Eingebaute ComfyUI-Workflows verwenden die vorhandenen Framezahlen. [Release-Hinweise](RELEASE_NOTES_v10.0.6.md)
 
 Version 10.0.4 vom 10.12.2026 gleicht Stapelvorschau und tatsächliche Ausgabe ab. Standarduntertitel folgen der geplanten Tonspur. Geprüfte Zwischenstände sparen bei späten Fehlern einen erneuten Encode. Die Vorprüfung bündelt Schreib- und Speicherabfragen je Zielordner. Bildmetadaten verarbeitet bis zu drei Dateien gleichzeitig. Extraktion, Metadaten-Erzeugung und Injektion laufen je Datei in der erforderlichen Reihenfolge. Der Verschiebedialog gibt „Starten“ erst nach der Zielordnersuche und der Auswahl bei mehrdeutigen Treffern frei.
 

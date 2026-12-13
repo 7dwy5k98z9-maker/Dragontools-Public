@@ -262,7 +262,7 @@ class HDRMetadataRemuxService(HDR10PlusRemuxEditMixin):
                 self._publish_verified(candidate, output, input_path, receipt, replace_original)
         if with_hdrplus:
             action = "übernommen" if has_hdrplus else "erzeugt"
-            self._log(f"HDR10+ Profil {profile} {action} und im Remux geprüft.", "info")
+            self._log(f"HDR10+ Profil {profile} {action} und im Remux geprüft: {output.name}", "info")
         if has_dv81 or add_dv:
             action = "übernommen" if has_dv81 else "erzeugt"
             self._log(f"Dolby Vision 8.1 {action} und im Remux geprüft.", "info")

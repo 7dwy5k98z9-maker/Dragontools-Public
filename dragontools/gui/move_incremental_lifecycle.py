@@ -126,12 +126,12 @@ class IncrementalMoveLifecycle:
             lines.append(f"      {marker} {companion}{suffix}")
         self._log("\n".join(lines), "warn")
 
-    def start(self, files: list[str], *, allow_stopped: bool = False) -> bool:
+    def start(self, files: list[str], *, allow_stopped: bool = False, after_conversion: bool = False) -> bool:
         if not files or self._state.move_thread is not None:
             return False
         conversion = self._state.thread
         conversion_running = bool(conversion and conversion.isRunning())
-        if not conversion_running and not allow_stopped:
+        if not conversion_running and not (allow_stopped or after_conversion):
             self._refresh_queue()
             return False
         try:

@@ -265,6 +265,8 @@ def normalize_override_dict(file_override: dict[str, Any] | None) -> dict[str, A
         "preserve_hdrplus": _tristate(override, "preserve_hdrplus"),
         "sdr_hdr": _tristate(override, "sdr_hdr"),
         "generate_hdr10plus": _tristate(override, "generate_hdr10plus"),
+        "overwrite_original": _tristate(override, "overwrite_original"),
+        "move_after_conversion": _tristate(override, "move_after_conversion"),
         "allow_suspicious_source": _safe_bool(
             override.get("allow_suspicious_source", False), False
         ),

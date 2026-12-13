@@ -135,7 +135,7 @@ class ParallelConverterLifecycleMixin:
         self._registry.sync_replace_service()
 
     def _cleanup_empty_temp_overwrite_dirs_after_run(self) -> None:
-        if not self.overwrite_original:
+        if not (self.overwrite_original or getattr(self, "_used_overwrite", False)):
             return
         try:
             base_dirs = {Path(path).parent for path in self.files if str(path or "")}

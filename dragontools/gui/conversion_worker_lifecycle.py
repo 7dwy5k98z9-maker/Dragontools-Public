@@ -238,6 +238,10 @@ class ConversionWorkerLifecycle:
             begin_schedule = getattr(self._result_service, "begin_move_schedule", None)
             if callable(begin_schedule):
                 begin_schedule()
+            file_dispatched = getattr(worker, "file_dispatched", None)
+            capture_options = getattr(self._result_service, "capture_file_options", None)
+            if file_dispatched is not None and callable(capture_options):
+                file_dispatched.connect(capture_options)
             worker.start()
             self._archive_restored_job_journal(status="resumed_by_run")
         except (RuntimeError, OSError, TypeError, ValueError) as exc:

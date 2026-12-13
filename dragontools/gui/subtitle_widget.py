@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QFont, QPainter, QPixmap, QLinearGradient, QColor, QPen
 
 from ..core.lang_codes import LANGUAGE_CHOICES
+from ..core.settings_access import app_qsettings, settings_bool
 from ..core.tool_paths import get_tool_paths
 from .rules_dialog_storage import _load as load_rule_settings
 from .subtitle_widget_workers import _SubWorker, _ExtractWorker, _InjectWorker, _ConvertWorker
@@ -180,6 +181,19 @@ class SubtitleWidget(QWidget):
         )
         output_row.addWidget(self.inj_output, 1)
         v.addLayout(output_row)
+
+        settings = app_qsettings()
+        for key, combo in (("language", self.inj_lang), ("output", self.inj_output)):
+            setting = f"subtitle_inject/{key}"
+            index = combo.findData(settings.value(setting, combo.currentData(), type=str))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            combo.currentIndexChanged.connect(
+                lambda _index, name=setting, control=combo: settings.setValue(name, control.currentData()))
+        self.inj_title.setEditText(settings.value("subtitle_inject/title", self.inj_title.currentText(), type=str))
+        self.inj_title.currentTextChanged.connect(lambda title: settings.setValue("subtitle_inject/title", title))
+        self.inj_forced.setChecked(settings_bool(settings, "subtitle_inject/forced", False))
+        self.inj_forced.toggled.connect(lambda forced: settings.setValue("subtitle_inject/forced", forced))
 
         self.inj_progress = QProgressBar()
         self.inj_log      = QTextEdit(); self.inj_log.setReadOnly(True); self.inj_log.setMaximumHeight(120)

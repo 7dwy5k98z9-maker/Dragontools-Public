@@ -78,7 +78,7 @@ def _cpu_panel(parent: QWidget) -> dict:
     psy_rdoq = QDoubleSpinBox(widget); psy_rdoq.setRange(0, 50); psy_rdoq.setSingleStep(0.5)
     bf = QSpinBox(widget); bf.setRange(0, 16)
     lookahead = QSpinBox(widget); lookahead.setRange(0, 250)
-    hdr10_opt = QCheckBox("HDR10-Optimierung automatisch", widget)
+    hdr10_opt = QCheckBox("🌈 HDR10-Optimierung automatisch", widget)
     hdr10_opt.setChecked(True)
     fields = (
         ("Tune", tune), ("AQ-Mode", aq_mode), ("AQ-Stärke", aq_strength),

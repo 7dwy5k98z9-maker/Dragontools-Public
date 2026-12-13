@@ -116,7 +116,9 @@ class ConvertWidgetQueueTargetActionsMixin:
                     rejected.append(user_path_name(input_path))
                     continue
 
-            scheduled = getattr(self._state, "scheduled_move_run", None)
+            from .conversion_scheduled_storage import scheduled_run_for_output
+
+            scheduled = scheduled_run_for_output(self._state, key)
             if scheduled and key in getattr(self._state, "fertig", ()) and key not in move_paths:
                 from ..core.scheduled_moves import update_scheduled_target
 

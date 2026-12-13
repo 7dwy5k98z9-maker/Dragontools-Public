@@ -19,7 +19,7 @@ def test_comfyui_field_builder_returns_next_free_grid_row():
     returns = [node for node in ast.walk(func) if isinstance(node, ast.Return)]
     assert len(returns) == 1
     assert isinstance(returns[0].value, ast.Constant)
-    assert returns[0].value.value == 12
+    assert returns[0].value.value == 13
 
 
 def test_ffmpeg_contrast_row_uses_comfyui_next_free_row():

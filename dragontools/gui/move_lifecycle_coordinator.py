@@ -57,8 +57,8 @@ class MoveLifecycleCoordinator:
     def collect_finished_move_candidates(self) -> list[str]:
         return self._incremental.collect_candidates()
 
-    def start_incremental_move(self, files: list[str]) -> bool:
-        return self._incremental.start(files)
+    def start_incremental_move(self, files: list[str], *, after_conversion: bool = False) -> bool:
+        return self._incremental.start(files, after_conversion=after_conversion)
 
     def finish_incremental_move(self, move_thread=None) -> None:
         self._incremental.finish(move_thread)

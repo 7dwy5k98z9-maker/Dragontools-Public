@@ -8,6 +8,11 @@ from .conversion_queue_admission import worker_queue_is_running
 
 class ConvertWidgetQueueManagementMixin:
 
+    def add_queued_files(self, paths: list[str]) -> list[str]:
+        added = self._file_queue.add_files(paths)
+        self._refresh_queue_window()
+        return added
+
     def add_dropped_files(self, paths: list[str]) -> None:
         if not self._guard_queue_edit_allowed("Dateien hinzufügen"):
             return

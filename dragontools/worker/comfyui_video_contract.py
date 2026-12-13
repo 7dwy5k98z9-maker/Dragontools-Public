@@ -133,7 +133,7 @@ def _validate_hdr_geometry(video, geometry):
 
 
 def verify_comfyui_video(*, tools, worker, log, input_path, output_path, source_index, fps, frames, encode_args,
-                        geometry=None, encoded_frames=None):
+                        geometry=None, encoded_frames=None, confirm_frames_during_mux=False):
     try:
         output = _probe(tools, output_path, worker, log)
         streams = output['streams']
@@ -146,12 +146,12 @@ def verify_comfyui_video(*, tools, worker, log, input_path, output_path, source_
         if len(selected) != 1:
             raise ValueError('Quellvideospur für die Bildzahlprüfung fehlt.')
         _rate(selected[0], fps)
-        if encoded_frames is None:
+        if encoded_frames is None and not confirm_frames_during_mux:
             _check_decoded_frame_count(tools, output_path, video, frames, worker, log,
                                        source_path=input_path, phase="HDR-Bildzahlprüfung")
             _check_decoded_frame_count(tools, input_path, selected[0], frames, worker, log,
                                        source_path=input_path, phase="Quellbildzahlprüfung")
-        elif encoded_frames != frames:
+        elif encoded_frames is not None and encoded_frames != frames:
             raise ValueError(f"HDR-Encoder meldet {encoded_frames} statt {frames} Frames.")
         source_start = _timestamp(source.get('format', {}).get('start_time', 0.0))
         video_start = _timestamp(selected[0].get('start_time', source_start))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from copy import deepcopy
+from dataclasses import replace
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -23,6 +24,8 @@ from .parallel_worker_launcher import ParallelWorkerLauncher
 from .dv_postprocess_gate import DVPostprocessGate
 from .parallel_queue_coordination import coordinated_change, canonical_owned_input
 from .parallel_autocrop_review import ParallelAutoCropReviewMixin
+from .worker_contracts import file_override_for_path
+from .log_dispatch import dispatch_log
 
 
 class ParallelConverterThread(
@@ -46,6 +49,7 @@ class ParallelConverterThread(
     dv_crop_decision_requested = pyqtSignal(object)
     autocrop_reviews_changed = pyqtSignal()
     finished = pyqtSignal()
+    file_dispatched = pyqtSignal(str)
 
     def __init__(
         self,
@@ -68,6 +72,7 @@ class ParallelConverterThread(
         self.preset = config.preset
         self.scale_mode = config.scale_mode
         self.overwrite_original = config.overwrite_original
+        self._used_overwrite = False
         self.strip_only = config.strip_only
         self.encoder_options = deepcopy(config.encoder_options or {})
         self.file_overrides = deepcopy(config.file_overrides or {})
@@ -115,7 +120,20 @@ class ParallelConverterThread(
             self._log_gpu_list = []
             self._log_enc_name = self.encoder_options.get("encoder", "cpu")
 
+    @coordinated_change
+    def set_overwrite_default(self, enabled: bool) -> None:
+        self.overwrite_original = bool(enabled)
+
     def _start_child_worker(self, files: list[str]) -> ConverterThread:
+        override = file_override_for_path(self.file_overrides, files[0]) or {}
+        overwrite = override.get("overwrite_original")
+        if not isinstance(overwrite, bool):
+            overwrite = self.overwrite_original
+        self._used_overwrite |= overwrite
+        for path in files:
+            dispatch_log(self._logger, f"Datei-Einstellungen – {path} | Original überschreiben: "
+                         f"{'Ja' if overwrite else 'Nein'}", "info")
+            self.file_dispatched.emit(path)
         launcher = ParallelWorkerLauncher(
             worker_factory=ConverterThread,
             logger=self._logger,
@@ -124,7 +142,7 @@ class ParallelConverterThread(
         )
         return launcher.start(
             files,
-            config=self.config,
+            config=replace(self.config, overwrite_original=overwrite),
             encoder_options=self.encoder_options,
             file_overrides=self.file_overrides,
             subtitle_rules=self.subtitle_rules,

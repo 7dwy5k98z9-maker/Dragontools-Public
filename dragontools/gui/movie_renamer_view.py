@@ -7,6 +7,7 @@ not perform metadata lookup, filesystem renames, or proposal scoring.
 from __future__ import annotations
 from PyQt6.QtCore import QSettings, QSize, QTimer, Qt
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QHBoxLayout,
     QGridLayout,
     QHeaderView,
@@ -153,6 +154,15 @@ class MovieRenamerView(MovieRenamerViewStateMixin):
         self.accept_safe_btn = QPushButton("✅ Sichere akzeptieren")
         self.reject_selected_btn = QPushButton("🚫 Auswahl ablehnen")
         self.rename_btn = QPushButton("🏷 Umbenennen ausführen")
+        self.rename_and_enqueue_btn = QPushButton("🏷 Umbenennen und zur Konverter-Warteschlange")
+        self.provider_retry_cb = QCheckBox("Bevorzugten Anbieter mit Treffertitel erneut suchen")
+        self.provider_retry_cb.setToolTip(
+            "Wenn nur der andere Anbieter einen passenden Treffer hat, mit dessen Titel erneut suchen."
+        )
+        if self.settings is not None:
+            key = "renamer/preferred_provider_retry"
+            self.provider_retry_cb.setChecked(self.settings.value(key, False, type=bool))
+            self.provider_retry_cb.toggled.connect(lambda checked: self.settings.setValue(key, checked))
         self.remove_btn = QPushButton("➖ Entfernen")
         self.clear_btn = QPushButton("🗑 Alle")
 
@@ -169,6 +179,8 @@ class MovieRenamerView(MovieRenamerViewStateMixin):
                 toolbar.addWidget(button, row_index, column_index)
         for column_index in range(4):
             toolbar.setColumnStretch(column_index, 1)
+        toolbar.addWidget(self.provider_retry_cb, len(toolbar_rows), 0, 1, 2)
+        toolbar.addWidget(self.rename_and_enqueue_btn, len(toolbar_rows), 2, 1, 2)
         root.addLayout(toolbar)
 
         self.table = RenameTable()

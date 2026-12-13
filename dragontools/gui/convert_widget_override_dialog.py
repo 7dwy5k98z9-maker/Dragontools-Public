@@ -6,7 +6,8 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QDialog, QDialogButtonBox, QLabel, QMessageBox, QScrollArea, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QGridLayout, QGroupBox, QLabel, QMessageBox,
+    QScrollArea, QVBoxLayout, QWidget,
 )
 
 from .convert_override_groups import ConvertOverrideGroupBuilderMixin
@@ -90,6 +91,22 @@ class ConvertWidgetOverrideDialogHelper(ConvertOverrideGroupBuilderMixin):
         audio_loudnorm_state = _ov_state["audio_loudnorm"]
 
         processing_combo = self._build_processing_group(cv, processing_mode_value)
+        disposition_group = QGroupBox("Ausgabe")
+        disposition_layout = QGridLayout(disposition_group)
+        disposition_combos = {}
+        for row, (key, label) in enumerate((
+            ("overwrite_original", "Original überschreiben"),
+            ("move_after_conversion", "Nach Abschluss verschieben"),
+        )):
+            combo = QComboBox()
+            combo.addItem("Tab-Standard", None)
+            combo.addItem("Aktivieren", True)
+            combo.addItem("Deaktivieren", False)
+            combo.setCurrentIndex(combo.findData(ov.get(key)))
+            disposition_layout.addWidget(QLabel(label), row, 0)
+            disposition_layout.addWidget(combo, row, 1)
+            disposition_combos[key] = combo
+        cv.addWidget(disposition_group)
         encoder_override_controls = self._encoder_override.build_group(cv, ov)
         ac, audio_status, audio_panel, apl, audio_rows = self._build_audio_group(
             cv, audio_mode_value
@@ -201,6 +218,7 @@ class ConvertWidgetOverrideDialogHelper(ConvertOverrideGroupBuilderMixin):
                 "hdrplus_combo": hdp_combo,
                 "sdr_hdr_combo": sdr_hdr_combo,
                 "hdrgen_combo": hdrgen_combo,
+                "disposition_combos": disposition_combos,
             }
             self._persist_override_result(selected_paths, state, ov, controls)
         finally:
@@ -226,6 +244,12 @@ class ConvertWidgetOverrideDialogHelper(ConvertOverrideGroupBuilderMixin):
         hdp_combo = controls["hdrplus_combo"]
         sdr_hdr_combo = controls["sdr_hdr_combo"]
         hdrgen_combo = controls["hdrgen_combo"]
+        for key, combo in controls.get("disposition_combos", {}).items():
+            value = combo.currentData()
+            if value is None:
+                ov.pop(key, None)
+            else:
+                ov[key] = value
 
         processing_mode = processing_combo.currentData()
         if processing_mode in {"strip_only", "move_only"}:

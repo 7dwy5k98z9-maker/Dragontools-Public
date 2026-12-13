@@ -96,6 +96,7 @@ class ConversionSessionState:
         self.job_journal = None
         self.job_report_run_id = ""
         self.scheduled_move_run: dict | None = None
+        self.scheduled_move_run_by_output: dict[str, dict | None] = {}
         self.move_log_context: dict = {}
         """Aktives Job-Journal des aktuellen Laufs (oder None)."""
 
@@ -227,6 +228,7 @@ class ConversionSessionState:
         self.job_journal = None
         self.job_report_run_id = ""
         self.scheduled_move_run = None
+        self.scheduled_move_run_by_output.clear()
         self.job_journal_current_path = None
         self.job_journal_current_paths.clear()
         self.total_files = file_count
@@ -268,6 +270,7 @@ class ConversionSessionState:
         self.job_journal = None
         self.job_report_run_id = ""
         self.scheduled_move_run = None
+        self.scheduled_move_run_by_output.clear()
         self.job_journal_current_path = None
         self.job_journal_current_paths.clear()
         self.restored_job_journal_path = ""

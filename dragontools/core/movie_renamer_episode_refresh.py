@@ -44,6 +44,15 @@ def refresh_if_episode_title_fallback(
             lookup.name,
         )
         return resolved
+    if getattr(client, "retry_preferred_provider", False):
+        # A refresh using the source name can miss an already verified title retry.
+        keep = {
+            (item.provider, item.episode_provider_id or item.episode_tmdb_id): item
+            for item in resolved
+        }
+        for item in fresh:
+            keep[item.provider, item.episode_provider_id or item.episode_tmdb_id] = item
+        return tuple(keep.values())
     return fresh
 
 

@@ -68,6 +68,24 @@ def _choose(run, timing):
     run.service.begin_move_schedule()
 
 
+def test_changes_use_the_next_file_and_explicit_move_overrides_take_precedence(run):
+    run.owner.move_cb.setChecked(False)
+    _choose(run, MoveTiming.ALL)
+    run.service.capture_file_options("keep.mkv")
+    run.owner.move_cb.setChecked(True)
+    run.service.capture_file_options("move.mkv")
+    run.state.file_overrides["explicit.mkv"] = {"move_after_conversion": False}
+    run.service.capture_file_options("explicit.mkv")
+
+    for path in ("keep.mkv", "move.mkv", "explicit.mkv"):
+        run.service.on_file_result(path, "encoded_" + path, "✅")
+    thread = run.state.thread
+    run.service.on_finished()
+
+    run.regular.assert_called_once_with(["encoded_move.mkv"], thread)
+    run.partial.assert_not_called()
+
+
 def test_move_all_default_and_time_preference_are_persisted(run):
     assert run.owner.move_timing_combo.currentData() == MoveTiming.ALL.value
     _choose(run, MoveTiming.AT_TIME)

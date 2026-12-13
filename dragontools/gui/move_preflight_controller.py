@@ -100,8 +100,8 @@ class MovePreflightController:
     def collect_finished_move_candidates(self) -> list[str]:
         return self._lifecycle.collect_finished_move_candidates()
 
-    def start_incremental_move(self, files: list[str]) -> bool:
-        return self._lifecycle.start_incremental_move(files)
+    def start_incremental_move(self, files: list[str], *, after_conversion: bool = False) -> bool:
+        return self._lifecycle.start_incremental_move(files, after_conversion=after_conversion)
 
     def finish_incremental_move(self, move_thread=None) -> None:
         self._lifecycle.finish_incremental_move(move_thread)

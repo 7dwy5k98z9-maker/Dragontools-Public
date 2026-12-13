@@ -29,12 +29,12 @@ class ProjectStatistics:
 # Wird bei Dokumentations-/Release-Pflege aktualisiert und dient nur als
 # Fallback, wenn ein Frozen-Build keine .py-Quellen enthält.
 RELEASE_STATISTICS = ProjectStatistics(
-    python_files=1468,
-    total_lines=239069,
-    code_lines=202295,
-    test_package_files=443,
-    test_files=436,
-    static_tests=3884,
+    python_files=1473,
+    total_lines=240150,
+    code_lines=203250,
+    test_package_files=444,
+    test_files=437,
+    static_tests=3892,
     dynamic=False,
 )
 
@@ -154,7 +154,7 @@ def build_about_html(root: str | Path | None = None) -> str:
         "Zehn Schnellschalter in einer Zeile inklusive PGS/Text → SRT, NFO und Trickplay<br>"
         "Worker-Anzahl 1–8 während eines Laufs ändern · einzelne Worker per Rechtsklick pausieren und fortsetzen<br>"
         "Asynchrone, abbrechbare Quellbildprüfung · automatische TheTVDB-Token-Erneuerung<br><br>"
-        "Verschiebezeitpunkt pro Lauf · „Nur verschieben“ für markierte wartende Dateien ohne Konvertierung<br>"
+        "Verschiebezeitpunkt pro Datei · „Nur verschieben“ für markierte wartende Dateien ohne Konvertierung<br>"
         "Abbrechbarer Regel-/Profil-Simulator mit Geräteprüfung für Quelle und geplante Ausgabe<br>"
         "Dateien aller Typen umbenennen mit Text-/Regex-Regelsätzen, Vorschau und Rücknahme<br>"
         "VMAF-Untergrenze je Ausschnitt, Dateigrößenziel, Video-Spitzenbitrate und SVT-AV1-Filmkorn<br>"
@@ -167,7 +167,7 @@ def build_about_html(root: str | Path | None = None) -> str:
         f"{_fmt_int(stats.total_lines)} Gesamtzeilen · "
         f"{_fmt_int(stats.code_lines)} Codezeilen ({source_note})<br>"
         f"Testbestand: {stats.test_files} Testdateien · {_fmt_int(stats.static_tests)} statisch erkannte Testfunktionen<br>"
-        "Versionsstand 12.12.2026<br><br>"
+        "Versionsstand 13.12.2026<br><br>"
         "<b>Integrierte Zusatzkomponente</b><br>"
         "Dragon HDR10+ Generator (separate EXE/CLI, im Projektumfang enthalten)<br><br>"
         "<b>Externe Werkzeuge &amp; optionale Komponenten</b><br>"

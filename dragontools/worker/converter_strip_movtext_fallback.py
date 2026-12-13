@@ -32,18 +32,24 @@ def run_strip_command(
     media_info=None,
     on_returncode=None,
 ) -> bool:
+    target_container = str(container or "mkv").lower()
+    source_format = str(getattr(media_info, "container_format", "") or "").strip().lower()
+    source_is_avi = source_format == "avi" if source_format else Path(inp).suffix.casefold() in {".avi", ".divx"}
+    # AVI can carry decode timestamps only, while Matroska needs packet PTS.
+    timestamp_input_args = ["-fflags", "+genpts"] if source_is_avi and target_container == "mkv" else []
     cmd = [
         _tools(worker).ffmpeg,
         "-y",
         "-loglevel",
         "error",
         *audio_input_args,
+        *timestamp_input_args,
         "-i",
         inp,
         *audio_args,
         *subtitle_args,
     ]
-    if str(container or "mkv").lower() == "mp4":
+    if target_container == "mp4":
         cmd += ["-movflags", "+faststart"]
     index = primary_ffmpeg_video_index(media_info)
     selector = f"0:{index}" if index is not None else "0:v:0"

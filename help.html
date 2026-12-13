@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Dragon Tools V10.0.5 – Hilfe</title>
+<title>Dragon Tools V10.0.6 – Hilfe</title>
 <style>
 body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -106,7 +106,7 @@ summary { font-weight: 600; padding: 7px 10px; background: #f0f4f8; }
 </head>
 <body>
 <div class="container">
-<h1>🐉 Dragon Tools V10.0.5</h1>
+<h1>🐉 Dragon Tools V10.0.6</h1>
 <p style="text-align:center;color:#64748b;">Multifunktionales Video-Konvertierungstool · H.264 · H.265 · AV1 · DV · HDR10+ · Remux · ISO-Remux · Videomerge</p>
 <!-- TOC -->
 <div class="panel">
@@ -204,6 +204,8 @@ Konfiguration unter <strong>⚙️ Einstellungen</strong>.</p>
 </div>
 <!-- ENCODER -->
 <a name="dateiliste"></a><h2 id="dateiliste"><span style="color:#64748b;font-size:.85em;margin-right:6px;">4.</span>🗃️ Dateiliste &amp; Datei-Einstellungen</h2>
+<p>Per Rechtsklick unter <strong>Datei-Einstellungen → Ausgabe</strong> lassen sich <strong>Original überschreiben</strong> und <strong>Nach Abschluss verschieben</strong> einzeln setzen. Tab-Standard übernimmt den Schalter im Konverter beim Start der Datei. Laufende Aufträge behalten ihre gesetzten Werte. Der Verschiebezeitpunkt wird gleichzeitig übernommen.</p>
+
 <div class="panel">
 <p>In der Dateiliste passiert die meiste tägliche Arbeit. Dort kannst du einzelne Dateien anders behandeln als den Rest des Batches, ohne dafür globale Regeln umzubauen.</p>
 <table class="table" style="border-collapse:collapse;">
@@ -699,6 +701,8 @@ Dragon Tools nutzt bei der Analyse zusätzlich ffprobe, damit GUI, Regeln und FF
 </div>
 <!-- UNTERTITEL -->
 <a name="untertitel"></a><h2 id="untertitel"><span style="color:#64748b;font-size:.85em;margin-right:6px;">17.</span>💬 Untertitel</h2>
+<p>Der Bereich <strong>Untertitel → Einfügen</strong> speichert Sprache, Forced, Titelname und Ausgabe.</p>
+
 <div class="panel">
 <p><strong>Neu in 9.9.3:</strong> Untertitel extrahieren: Alle Sprachen oder mehrere einzelne Sprachen wählen. Je Video werden alle Spuren der gewählten Sprachen extrahiert. Ist keine gewählte Sprache vorhanden, werden alle Untertitel extrahiert und der Fallback protokolliert. Alle Sprachen ist die Voreinstellung; eine leere Auswahl extrahiert ebenfalls alle.</p>
 <h3>Bitmap-Untertitel und Laufzeit</h3><p>Beim Einbrennen von PGS- oder VobSub-Untertiteln bestimmt das Hauptvideo die Bildfolge und Laufzeit. Sobald die Untertitelspur endet, führt DragonTools das Video weiter. Der Overlay-Filter wiederholt am Untertitelende kein zusätzliches Bild mit einem weit in der Zukunft liegenden Zeitstempel. B-Frames 8 können weiterhin verwendet werden. Crop und Skalierung werden nach dem Einbrennen im Quellbild angewendet.</p></div>
@@ -1369,6 +1373,7 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <!-- OUTPUT-VALIDIERUNG -->
 <a name="outputvalidierung"></a><h2 id="outputvalidierung"><span style="color:#64748b;font-size:.85em;margin-right:6px;">32.</span>🛠️ Output-Validierung &amp; automatische Reparatur</h2>
 <div class="panel"><h3>Video- und Audiodauer</h3><p>Die Videodauer wird eigenständig geprüft. Eine ausgewählte Audiospur darf länger als das Video sein, wenn ihre Dauer zur entsprechenden Quellspur passt und die Ausgabe alle geplanten Spuren enthält. Ein solcher Audio-Nachlauf löst auch bei Strip-Only keine unnötige Timestamp-Reparatur aus. Fehlende, verkürzte oder weit entfernte Videotimestamps bleiben Fehler.</p></div>
+<div class="panel"><h3>AVI nach MKV mit Strip-Only</h3><p>Beim Remux ergänzt FFmpeg fehlende Präsentationszeitstempel aus dem AVI. Die Videospur wird kopiert. Für Ton und Untertitel gelten die eingestellten Regeln.</p></div>
 <div class="panel"><h3>Output und Reparatur</h3><p>Der finale Soll-/Ist-Vergleich prüft Video, dynamische HDR-Metadaten, Audio, Untertitel, Dauer und geplanten Container. Reparaturkandidaten werden getrennt erzeugt und erneut verifiziert. Unsichere Timestamp- oder Frame-Ergebnisse werden nicht als Erfolg installiert. Ein Pflichtfehler nach dem Encode schützt verwertbare Kandidaten vor generischem Cleanup und sperrt Auto-Move sowie den Erfolgsstatus.</p></div>
 <div class="panel"><h3>Fehler, Wiederaufnahme und Recovery-Dateien</h3><p>Scheitert ein Pflichtschritt nach erfolgreicher Videoverifikation, bleibt der brauchbare Kandidat erhalten und der Auftrag im Fehlerstatus. Das gilt auch beim späten Abbruch. Gesperrte Sidecar-Rollbacks behalten Journal, Staging und Backups und lassen sich nach Freigabe wiederholen. Vorbereitete NFO-Dateien behalten einen Besitzer bis zur sicheren Bereinigung. Beim Verschieben wird der Identitätsnachweis vor dem Hardlink gespeichert; ohne passenden gespeicherten Nachweis bleiben Quelle und Ziel bei Recovery erhalten.</p></div>
 <div class="panel">
@@ -1420,6 +1425,8 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 <!-- AUTOCROP IMAX SETTINGS -->
 
 <a name="sdrhdrcomfyui"></a><h2 id="sdrhdrcomfyui"><span style="color:#64748b;font-size:.85em;margin-right:6px;">35.</span>🌈 SDR → HDR mit ComfyUI, RTX Video HDR und HDRTVDM</h2>
+<p><strong>ComfyUI-Start testen</strong> prüft vorab die API, den Launcher und die Voraussetzungen des ausgewählten Workflows mit den aktuellen Dialogwerten. Beim eingebauten Workflow vergleicht der Mux die Bildzahl des Streaming-Durchlaufs mit seiner eigenen. Bei eigenen Workflows ohne Encoder-Zähler erfolgt weiterhin eine Dekodierprüfung.</p>
+
 <div class="panel"><h3>SDR zu HDR Auftragszuordnung</h3><p>ComfyUI-Output und Manifest müssen zum aktuellen Auftrag gehören; ein alter erfolgreicher Output bestätigt keinen neuen Job. Nach einem Fehler der History/API wird ein bereits gesendeter Auftrag kontrolliert abgebrochen. Auch der letzte Encoder- oder Mux-Schritt erhält die wirksamen Einstellungen des jeweiligen Datei-Overrides.</p></div>
 <div class="panel">
 <p>Öffne Einstellungen → <strong>SDR → HDR / ComfyUI</strong>, aktiviere die SDR-Erweiterung und wähle unter <strong>AI-HDR-Modell</strong> NVIDIA RTX Video HDR (PQ) oder HDRTVDM / LSN. Der Voll-Datei-Worker verarbeitet konstante Bildraten frameweise und erzeugt 10 Bit mit PQ/BT.2020. Eine aktuelle DragonTools-ComfyUI-Bridge ist für beide Modelle erforderlich.</p>
@@ -1436,6 +1443,8 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 </div>
 
 <a name="hdr10plusgenerator"></a><h2 id="hdr10plusgenerator"><span style="color:#64748b;font-size:.85em;margin-right:6px;">36.</span>✨ Dragon HDR10+ Generator</h2>
+<p>Im Reiter <strong>Bildmetadaten</strong> bleiben der zuletzt gewählte Modus, das HDR10+-Profil, Referenzhelligkeit, Analysebreite, Ausgabe und Verschieben gespeichert.</p>
+
 <div class="panel"><h3>HDR10 Plus Erzeugung und Verifikation</h3><p>Der HDR10+-Postprozess erzeugt, injiziert und verifiziert Metadaten im fertigen Output. Planner und Generator prüfen denselben PQ-/BT.2020-Quellvertrag. JSON-Struktur, Frameanzahl, Generatorausgabe und injizierter Bitstream müssen zusammenpassen. Bei einem Pflichtfehler bleibt der Job fehlgeschlagen; verwertbare Video-, JSON- und Bitstream-Kandidaten bleiben erhalten. AV1 übernimmt bildabhängige HDR10+-Metadaten nach Bildänderungen nicht ungeprüft.</p></div>
 <div class="panel">
 <p>Der <strong>Dragon HDR10+ Generator 0.3.0</strong> ist eine eigenständige EXE/CLI im DragonTools-Projekt. Er analysiert PQ/ST2084-Video mit BT.2020 bildgenau, erkennt Szenen und erzeugt ein <code>hdr10plus_tool</code>-kompatibles ST-2094-40-JSON mit MaxSCL, AverageMaxRGB und Luminanzverteilungen.</p>
@@ -1473,6 +1482,8 @@ FFmpeg/ffprobe <code>2026-09-02-git-9fc8c785e2</code> · MediaInfo 26.05 · MKVT
 </div>
 
 <a name="hdroverrides"></a><h2 id="hdroverrides"><span style="color:#64748b;font-size:.85em;margin-right:6px;">37.</span>🎛️ HDR-Erkennung, Datei-Overrides &amp; Strip-Only</h2>
+<p>Strip-Only kann AVI-Quellen mit fehlenden Paketzeitstempeln durch einen ergänzenden Remux nach MKV übertragen.</p>
+
 <div class="panel"><h3>Spurverträge und Container-Metadaten</h3><p>Preflight, Planung und Laufzeit verwenden dieselben effektiven Container- und Dateioptionen. Audio-/Untertitel-Titel, Sprache sowie Default-/Forced-Auswahl werden nach dem Mux zurückgelesen. MKV-Audio-Forced und MP4-Untertitel-Forced werden passend zum Container gesetzt; eine Audio-Forced-Auswahl wird in MP4 nicht als Untertitelrolle ausgegeben. MP4-Metadaten werden am eigenen Kandidaten vor der rein lesenden Verifikation abgeschlossen. Quell-Streamindizes bleiben von Output-Spur-IDs getrennt.</p></div>
 <div class="panel">
 <p>HDR-Entscheidungen werden nicht nur aus einem einzelnen Textfeld abgeleitet. Dragon Tools führt strukturierte Hinweise von MediaInfo und ffprobe zusammen und trennt <strong>Erkennung</strong> von der Frage, ob die gewählte Zielpipeline das gefundene Format verarbeiten kann.</p>
@@ -1548,6 +1559,8 @@ Sobald DRC oder Lautheitsnormalisierung aktiv eingreift, ist Stream-Copy für di
 <div class="callout">Die Funktion ist ein Schutznetz, kein Qualitätsurteil. Einzelne dunkle Szenen oder kurze Schwarzbilder sollen nicht reichen, um eine ansonsten brauchbare Datei zu blockieren.</div>
 </div>
 <a name="filmumbenennung"></a><h2 id="filmumbenennung"><span style="color:#64748b;font-size:.85em;margin-right:6px;">41.</span>🎞️ Renamer</h2>
+<p><strong>Umbenennen und zur Konverter-Warteschlange</strong> übernimmt erfolgreich umbenannte Dateien. Bei mehreren offenen Konvertern steht die Auswahl vor der Umbenennung. Bei einem offenen Konverter wird dieser verwendet. Sind alle geschlossen, öffnet DragonTools H.265.</p>
+
 <div class="panel"><h3>Staffel prüfen / Serie prüfen</h3><p>Neben Metadaten-Browser wählen Sie erkannte Staffeln oder Serien aus der aktuellen Renamer-Liste. <strong>Prüfen</strong> fragt die zugeordnete Quelle (TMDB/TheTVDB) frisch ab. Die Tabelle nennt vollständige Staffeln, fehlende Staffeln und fehlende einzelne Folgen; Specials erscheinen als Staffel 0. Mehrfachfolgen zählen einzeln, doppelte Dateien nicht mehrfach. Quellen und Serien-IDs bleiben getrennt. Alle gelisteten, auch angekündigten Folgen werden berücksichtigt. Abfragefehler und uneindeutige Daten erscheinen als <strong>Nicht prüfbar</strong>. <strong>CSV exportieren</strong> speichert die Tabelle für Tabellenprogramme. Dateien werden dabei nicht umbenannt.</p></div>
 <div class="panel"><h3>Renamer und Episodenzuordnung</h3><p>Namensparser, Staffelkorrektur, Episodenmapping und Vorschlagsanzeige verwenden denselben Datensatz. Ungültige Episodenwerte und mehrdeutige Zuordnungen werden nicht still ausgeführt. Benutzerauswahl und manuelle Korrekturen bleiben erhalten; die endgültige Dateiumbenennung erfolgt erst nach bestätigtem Vorschlag.</p></div>
 <div class="panel">
@@ -1608,7 +1621,9 @@ Sobald DRC oder Lautheitsnormalisierung aktiv eingreift, ist Stream-Copy für di
 <h3>Matching-Defaults</h3>
 <ul><li>Normale Mindestgrenze: <strong>60 %</strong></li><li>Automatischer Fallback 1: <strong>45 %</strong></li><li>Automatischer Fallback 2: <strong>30 %</strong></li><li>Manuelle Prüfung unter: <strong>72 %</strong></li><li>Sicher akzeptierbar ab: <strong>78 %</strong></li><li>Fuzzy-Fallback: standardmäßig aktiv</li><li>Retry ohne Jahr: standardmäßig aktiv</li></ul>
 <p>Die drei Suchgrenzen sind <strong>einzeln in den Renamer-Regeln einstellbar</strong>. Dragon Tools prüft sie automatisch der Reihe nach und stoppt bei der ersten Stufe mit passenden Kandidaten. Treffer aus 45-/30-%-Stufen werden sichtbar als Fallback markiert und nicht von der Funktion für sichere Treffer blind übernommen. Alle Werte sind Regeln, keine im Renamer fest eingebrannten Grenzwerte.</p>
-</div><a name="renamercandidates"></a><h2 id="renamercandidates"><span style="color:#64748b;font-size:.85em;margin-right:6px;">43.</span>🎯 Kandidaten, Provider &amp; Fuzzy-Bewertung</h2><div class="panel">
+</div><a name="renamercandidates"></a><h2 id="renamercandidates"><span style="color:#64748b;font-size:.85em;margin-right:6px;">43.</span>🎯 Kandidaten, Provider &amp; Fuzzy-Bewertung</h2>
+<p><strong>Bevorzugten Anbieter mit Treffertitel erneut suchen</strong> startet für Filme und Serien eine gezielte zweite Abfrage, wenn zunächst nur der alternative Provider einen passenden Treffer findet. Die zweite Abfrage nutzt dessen Titel und bei Serien dieselbe Staffel und Episode. Passende Kandidaten erscheinen in der normalen Trefferliste gemäß Trefferqualität und Anbieterpriorität.</p>
+<div class="panel">
 <p><strong>Neu in 9.9.3:</strong> Verkürzte Serientitel: Suchtexte ab drei Wörtern und zehn Zeichen werden zusätzlich mit gleich langen Wortabschnitten längerer Titel verglichen. Ab 85 % Teilübereinstimmung erscheinen passende Provider-Treffer als Fallback zur manuellen Prüfung; der Teiltreffer-Prozentsatz wird angezeigt. Umlautsuche: Bei Filmen werden alle erzeugten Schreibvarianten gesucht und die Provider-Ergebnisse zusammengeführt. Ein früher TheTVDB-Treffer verhindert damit nicht mehr den passenden TMDB-Treffer mit Umlauten. Doppelte identische Ergebnisse werden entfernt. Trefferbewertung: Ein übereinstimmendes Filmjahr gibt keinen pauschalen Bonus mehr auf die Titelähnlichkeit. Unterschiedliche Titel erhalten dadurch keine falschen 100 %. Ein abweichendes Jahr senkt die Bewertung weiterhin.</p>
 
 <p>Die Serienbewertung trennt vier Ebenen:</p>
@@ -1698,7 +1713,9 @@ Sobald DRC oder Lautheitsnormalisierung aktiv eingreift, ist Stream-Copy für di
 </ul>
 <div class="callout ok"><strong>Lokales Whisper-Modell:</strong> Unter den Werkzeugpfaden kann optional ein lokaler CTranslate2-Modellordner mit mindestens <code>model.bin</code> und <code>config.json</code> gewählt werden. Ist er konfiguriert, wird er verbindlich verwendet; ein ungültiger Ordner fällt nicht still auf einen Download zurück.</div>
 </div>
-<a name="mediatheksuche"></a><h2 id="mediatheksuche"><span style="color:#64748b;font-size:.85em;margin-right:6px;">47.</span>🔎 Mediathek-Suche, SQL &amp; Abweichungen</h2><div class="panel">
+<a name="mediatheksuche"></a><h2 id="mediatheksuche"><span style="color:#64748b;font-size:.85em;margin-right:6px;">47.</span>🔎 Mediathek-Suche, SQL &amp; Abweichungen</h2>
+<p>Über <strong>Manuelles SQL → Tabellen durchsuchen / Einträge löschen</strong> kannst du Tabellen anzeigen, Einträge filtern und die gewählte Zeile nach Bestätigung aus der eigenen DragonTools-Datenbank entfernen. Vor dem Löschen erstellt DragonTools eine Datenbanksicherung. Die Videodatei bleibt auf dem Datenträger.</p>
+<div class="panel">
 <p>Die normale Mediathek-Suche arbeitet in mehreren Stufen. <strong>Abfrage</strong> wählt die Funktionsgruppe, <strong>Kriterium</strong> den konkreten Filter. <strong>Bereich</strong>, <strong>Typ</strong> und Freitext grenzen den Bestand weiter ein. Häufig benötigte normale Suchen und eigene SQL-Abfragen können gespeichert und später erneut geladen werden.</p>
 <div class="callout ok"><strong>Große Datenbanken:</strong> Die SQLite-Suche läuft in einem eigenen QThread und blockiert den GUI-Thread nicht mehr. Streaminformationen für die Treffer werden gebündelt geladen statt pro Zeile über viele wiederholte Unterabfragen nachgezogen. Alte Suchrequests werden verworfen, wenn bereits eine neuere Filteranfrage wartet.</div>
 <table class="table"><tr><th>Abfrage</th><th>Beispiele</th></tr>
@@ -1806,6 +1823,8 @@ Zusatzmaterial nur vor dem ersten gemeinsamen Bildbereich oder nach dem letzten 
 </div>
 <!-- EINSTELLUNGEN -->
 <a name="logs"></a><h2 id="logs"><span style="color:#64748b;font-size:.85em;margin-right:6px;">52.</span>📝 Logs &amp; Diagnose</h2>
+<p><strong>Werkzeuge → Protokolle durchsuchen</strong> durchsucht die gespeicherten Logs nach Stichwort, Dateiname, Vorgang und optionalem Datumsbereich. Wählbare Vorgänge sind Konvertieren, SDR→HDR, HDR10+-Erstellung, Strip-Only, Nur verschieben, Verschieben und deaktivierter Originalersatz. Per Doppelklick öffnest du das zugehörige Protokoll.</p>
+
 <div class="panel">
 <p>Logs sind die schnellste Spur zurück zu einer Entscheidung im Batch: Quelle, Regeln, Pipeline, Werkzeugaufrufe, Fehler und Nacharbeit stehen dort in zeitlicher Reihenfolge. Bei DV-, HDR10+- oder Untertitel-Sonderfällen ist das normale Log fast immer der beste erste Blick.</p>
 <p>Der <strong>Auftragsbericht</strong> am Ende eines Konvertierungsauftrags zeigt Gesamtdauer, Zeit je Phase, erfasste Werkzeugstarts, Datei-SHA-Lesungen mit Bytezahl und Paket-SHA-Scans. Wenn die automatische Laufzeitreparatur versucht wurde, nennt er auch das Verfahren.</p>
@@ -2013,7 +2032,7 @@ in das Testfeld ein. Klicke "🔍 Testen".</p>
 <div class="panel"><h3>Automatisierung und Wiederherstellung</h3><p>Warteschlange, Watchfolder, Nachbearbeitung und Jellyfin-Aktualisierung teilen sich die Steuerung der Aufträge. Journale halten den Fortschritt von Dateioperationen fest, damit eine unterbrochene Verarbeitung kontrolliert wieder aufgenommen werden kann.</p></div>
 <a name="changelog"></a><h2 id="changelog"><span style="color:#64748b;font-size:.85em;margin-right:6px;">59.</span>🕘 Änderungshistorie &amp; Versionen</h2>
 <div class="panel">
-<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.5 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
+<p>Hier findest du die aktuelle Änderungshistorie einschließlich Version 10.0.6 und die getrennten Historien der älteren Entwicklungsstände. Der Dialog verwendet eine <strong>seitenbasierte Darstellung</strong>.</p>
 <ul>
 <li><strong>Aktuelle Änderungshistorie:</strong> V9-Log öffnen mit <kbd>F12</kbd> oder über das Hilfe-Menü.</li>
 <li><strong>Bereichsauswahl:</strong> die vollständigen Abschnittsnamen stehen in einer breiten Auswahlliste; die alte Button-Matrix mit abgeschnittenen Überschriften entfällt.</li>
@@ -2201,35 +2220,35 @@ und der gesamten Open-Source-Community im Video-Encoding-Bereich.</p>
 <a name="über"></a><h2 id="über"><span style="color:#64748b;font-size:.85em;margin-right:6px;">66.</span>ℹ️ Über Dragon Tools</h2>
 <div class="panel">
 <table class="info-table"><colgroup><col style="width:290px;"/><col/></colgroup>
-<tr><td><strong>Version</strong></td><td>V10.0.5</td></tr>
+<tr><td><strong>Version</strong></td><td>V10.0.6</td></tr>
 <tr><td><strong>Autor</strong></td><td>DragonTools Team</td></tr>
 <tr><td><strong>Plattform</strong></td><td>Windows 10/11, 64 Bit</td></tr>
 <tr><td><strong>Architektur</strong></td><td>Modulare PyQt6-Anwendung mit Fachmodulen für Benutzeroberfläche, Analyse, Verarbeitung, Regeln und Untertitel. Der Dragon HDR10+ Generator ist ein eigenständiges Werkzeug.</td></tr>
 <tr><td><strong>Codecs und HDR</strong></td><td>H.264 · H.265/HEVC · AV1 · Dolby Vision · HDR10+</td></tr>
 <tr><td><strong>Encoder</strong></td><td>CPU (x264/x265/SVT-AV1) · NVIDIA NVENC · Intel QSV · AMD AMF</td></tr>
-<tr><td><strong>Python-Dateien / Programme</strong></td><td>1.468 einschließlich <code>DragonToolsV9.py</code>, Dragon HDR10+ Generator und gepflegten Extras</td></tr>
-<tr><td><strong>Gesamtzeilen</strong></td><td>239.069</td></tr>
-<tr><td><strong>Davon Codezeilen</strong></td><td>202.295</td></tr>
-<tr><td><strong>Testbestand</strong></td><td>436 Testdateien mit 3.884 statisch erkannten Testfunktionen</td></tr>
+<tr><td><strong>Python-Dateien / Programme</strong></td><td>1.473 einschließlich <code>DragonToolsV9.py</code>, Dragon HDR10+ Generator und gepflegten Extras</td></tr>
+<tr><td><strong>Gesamtzeilen</strong></td><td>240.150</td></tr>
+<tr><td><strong>Davon Codezeilen</strong></td><td>203.250</td></tr>
+<tr><td><strong>Testbestand</strong></td><td>437 Testdateien mit 3.892 statisch erkannten Testfunktionen</td></tr>
 </table>
 <h3>Aufschlüsselung des aktuellen Quellstands</h3>
 <table class="info-table" width="100%" cellpadding="6">
 <tr><th width="40%">Bereich</th><th width="20%">Anzahl Dateien</th><th width="20%">Gesamtzeilen</th><th width="20%">Codezeilen</th></tr>
 <tr><td>Einstiegspunkt</td><td>1</td><td>502</td><td>379</td></tr>
-<tr><td>GUI</td><td>281</td><td>41.271</td><td>35.766</td></tr>
-<tr><td>Core</td><td>342</td><td>49.057</td><td>42.027</td></tr>
-<tr><td>Worker</td><td>333</td><td>46.720</td><td>40.548</td></tr>
+<tr><td>GUI</td><td>284</td><td>41.958</td><td>36.384</td></tr>
+<tr><td>Core</td><td>343</td><td>49.232</td><td>42.178</td></tr>
+<tr><td>Worker</td><td>333</td><td>46.749</td><td>40.575</td></tr>
 <tr><td>Rules</td><td>34</td><td>5.176</td><td>4.369</td></tr>
 <tr><td>Subtitle</td><td>13</td><td>1.616</td><td>1.425</td></tr>
 <tr><td>Dragon HDR10+ Generator (Quellcode)</td><td>14</td><td>1.137</td><td>947</td></tr>
-<tr><td>Tests (DragonTools + Generator)</td><td>443</td><td>92.419</td><td>75.831</td></tr>
+<tr><td>Tests (DragonTools + Generator)</td><td>444</td><td>92.609</td><td>75.990</td></tr>
 <tr><td>Sonstige Paketdateien und Extras</td><td>7</td><td>1.171</td><td>1.003</td></tr>
-<tr><td><strong>Gesamt</strong></td><td><strong>1.468</strong></td><td><strong>239.069</strong></td><td><strong>202.295</strong></td></tr>
-<tr><td>Produktiv ohne Tests</td><td>1.025</td><td>146.650</td><td>126.464</td></tr>
+<tr><td><strong>Gesamt</strong></td><td><strong>1.473</strong></td><td><strong>240.150</strong></td><td><strong>203.250</strong></td></tr>
+<tr><td>Produktiv ohne Tests</td><td>1.029</td><td>147.541</td><td>127.260</td></tr>
 </table>
-<p class="muted">Stand 12.12.2026. Als Codezeilen zählen nichtleere Zeilen ohne reine Kommentarzeilen. Der Bereich „Tests“ enthält zusätzlich Hilfsdateien.</p>
+<p class="muted">Stand 13.12.2026. Als Codezeilen zählen nichtleere Zeilen ohne reine Kommentarzeilen. Der Bereich „Tests“ enthält zusätzlich Hilfsdateien.</p>
 </div>
-<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.5</span></div>
+<div class="panel" style="text-align:center;margin-top:32px;"><span class="muted">© 2026 – DragonTools V10.0.6</span></div>
 </div>
 </body>
 </html>

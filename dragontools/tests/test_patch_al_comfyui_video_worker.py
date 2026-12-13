@@ -325,7 +325,7 @@ def test_comfyui_preserves_finished_render_if_picture_count_check_fails(tmp_path
     manifest.write_text('{"success": true, "frames": 2}', encoding="utf-8")
     plan = SimpleNamespace(
         output=video, manifest=manifest, expected_frames=2, source_index=0,
-        fps=Fraction(25), encode_args=(), geometry=None,
+        fps=Fraction(25), encode_args=(), geometry=None, builtin_workflow=False,
     )
     monkeypatch.setattr(comfyui_video_worker, "verify_comfyui_video",
                         lambda **arguments: SimpleNamespace(success=False, message="Bildzahlprüfung abgebrochen"))

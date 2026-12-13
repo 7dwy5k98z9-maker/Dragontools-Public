@@ -69,7 +69,7 @@ class ConversionResultFileEventsMixin:
         state.artifacts_by_input[input_path] = bundle
         self._record_terminal_result(input_path, output_path, status)
         if status == "✅" and input_path not in state.pending_remove_paths and self._move_output_allowed(input_path):
-            store_scheduled_output(state, input_path, output_path, list(bundle.sidecars), self._log)
+            self._store_move_plan(input_path, output_path, bundle.sidecars)
         self._record_journal_result(input_path, output_path, status)
         notify_terminal = getattr(self, "notify_terminal_result", None)
         if callable(notify_terminal):
@@ -111,6 +111,12 @@ class ConversionResultFileEventsMixin:
             self._record_move_output(input_path, output_path, bundle)
         self._refresh_queue()
         self._finish_pending_postprocess_run()
+
+    def _store_move_plan(self, input_path, output_path, sidecars) -> None:
+        assign_plan = getattr(self, "assign_move_plan_to_output", None)
+        if assign_plan is not None:
+            assign_plan(input_path, output_path)
+        store_scheduled_output(self._state, input_path, output_path, list(sidecars), self._log)
 
     def _move_output_allowed(self, input_path: str) -> bool:
         replace_service = getattr(self._state.thread, "_replace_service", None)

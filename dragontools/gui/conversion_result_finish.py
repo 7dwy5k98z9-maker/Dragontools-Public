@@ -58,16 +58,19 @@ class ConversionResultFinishMixin:
             ui.progress_bar.setValue(100)
             if schedule is None:
                 move_files = sorted(self._state.fertig) if ui.move_cb.isChecked() else []
+            elif getattr(self, "_file_move_plans", None):
+                move_files, deadline = self.move_files_at_end()
+                if self._state.move_thread is not None:
+                    self._finish_waiting_for_move = True
+                    return
+                if deadline is not None:
+                    self._wait_for_move_time(deadline)
+                    return
+                self.end_move_schedule()
             else:
                 move_files = schedule.remaining(self._state.fertig) if schedule.timing is not None else []
                 if move_files and schedule.timing == MoveTiming.AT_TIME and not schedule.due(datetime.now()):
-                    message = f"Verschieben geplant für {schedule.deadline:%d.%m.%Y um %H:%M Uhr}"
-                    ui.file_lbl.setText(message)
-                    ui.abort_btn.setEnabled(True)
-                    if not self._state.waiting_for_scheduled_move:
-                        self._log(f"🕒 {message}", "info")
-                        self._state.waiting_for_scheduled_move = True
-                    self._set_queue_edit(False)
+                    self._wait_for_move_time(schedule.deadline)
                     return
                 self.end_move_schedule()
             self._log("✅ Konvertierung abgeschlossen.")
@@ -88,6 +91,15 @@ class ConversionResultFinishMixin:
                 notifications.on_internal_error("Dragon Tools Abschlussfehler", details)
             self._log("❌ Unbehandelte Ausnahme in on_finished()", "error")
             self._log(details, "error")
+
+    def _wait_for_move_time(self, deadline) -> None:
+        message = f"Verschieben geplant für {deadline:%d.%m.%Y um %H:%M Uhr}"
+        self._ui.file_lbl.setText(message)
+        self._ui.abort_btn.setEnabled(True)
+        if not self._state.waiting_for_scheduled_move:
+            self._log(f"🕒 {message}", "info")
+            self._state.waiting_for_scheduled_move = True
+        self._set_queue_edit(False)
 
     def _finalize_without_move(self, finished_thread, *, keep_move_queue: bool = False) -> None:
         kwargs = {"keep_move_queue": True, "did_shutdown": True} if keep_move_queue else {}

@@ -194,6 +194,13 @@ class ConvertWidgetComposition:
 
     def connect_signals(self) -> None:
         owner = self.owner
+
+        def update_overwrite_default(enabled):
+            update = getattr(owner._state.thread, "set_overwrite_default", None)
+            if callable(update):
+                update(enabled)
+
+        owner.over_cb.toggled.connect(update_overwrite_default)
         owner._ui.start_btn.clicked.connect(owner._start)
         owner._ui.dv_remux_btn.clicked.connect(owner._start_dv_remux)
         owner._ui.move_only_btn.clicked.connect(owner._start_move_only)

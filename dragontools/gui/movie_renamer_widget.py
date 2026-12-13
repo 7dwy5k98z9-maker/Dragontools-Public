@@ -35,13 +35,14 @@ class MovieRenamerWidget(QWidget):
     COL_TARGET = RenamerColumns.TARGET
     COL_HINTS = RenamerColumns.HINTS
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, choose_converter=None) -> None:
         super().__init__(parent)
         # The renamer is a scrollable tab page.  No child control is allowed to
         # turn a transient content width into a QMainWindow minimum width.
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.settings = QSettings(APP_ORG, APP_NAME)
+        self.choose_converter = choose_converter
         self._view = MovieRenamerView(self, RenamerColumns, self.settings)
         self._bind_view_attributes()
         self._table_controller = MovieRenamerTableController(self.table)
@@ -106,6 +107,7 @@ class MovieRenamerWidget(QWidget):
         self.accept_safe_btn.clicked.connect(self.accept_safe)
         self.reject_selected_btn.clicked.connect(self.reject_selected)
         self.rename_btn.clicked.connect(self.execute_rename)
+        self._view.rename_and_enqueue_btn.clicked.connect(lambda: self._actions.execute_rename(enqueue=True))
         self.remove_btn.clicked.connect(self.remove_selected)
         self.clear_btn.clicked.connect(self.clear)
         self.table.paths_dropped.connect(self.add_paths)

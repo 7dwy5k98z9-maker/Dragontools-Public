@@ -161,7 +161,7 @@ class MovieRenamerActionController(MovieRenamerYearPromptMixin, MovieRenamerSeas
             self.table_controller.set_status(row, "🚫 abgelehnt")
         self.view.status_lbl.setText(f"{len(rows)} Zeile(n) abgelehnt.")
 
-    def execute_rename(self) -> None:
+    def execute_rename(self, *, enqueue: bool = False) -> None:
         if self.intake.busy:
             return
         companion_index = RenameCompanionIndex()
@@ -169,7 +169,21 @@ class MovieRenamerActionController(MovieRenamerYearPromptMixin, MovieRenamerSeas
         def rename(source, target_name):
             return rename_movie_file(source, target_name, companion_index=companion_index)
 
-        self.commit.execute(self._prepare_rename, rename, dispatch_after_rename)
+        if not enqueue:
+            self.commit.execute(self._prepare_rename, rename, dispatch_after_rename)
+            return
+        choose = self.owner.choose_converter
+        handoff = choose() if callable(choose) else None
+        if handoff is None:
+            return
+
+        def dispatch(renamed, log, **options):
+            try:
+                dispatch_after_rename(renamed, log, **options)
+            finally:
+                handoff([str(target) for _, target in renamed])
+
+        self.commit.execute(self._prepare_rename, rename, dispatch)
 
     def _prepare_rename(self) -> tuple:
         rows = [

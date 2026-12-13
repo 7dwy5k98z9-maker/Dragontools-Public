@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +23,16 @@ from .online_metadata_common import (
 )
 from .online_metadata_tmdb import TmdbClient
 from .online_metadata_tvdb import TheTvdbClient
+from .movie_renamer_candidate_scoring import _candidate_score, _int_or_none, _series_partial_similarity
+from .movie_renamer_candidate_resolvers import _series_lookup_path
+from .movie_renamer_parsing import parse_series_release_name, sanitize_filename_part
 from .renamer_lookup_scope import current_renamer_lookup
 
 
 class CompositeMetadataClient(ParsedMetadataResolverMixin):
     def __init__(self, clients: tuple[Any, ...]) -> None:
         self.clients = tuple(clients)
+        self.retry_preferred_provider = False
         self.config = self.clients[0].config if self.clients else OnlineMetadataConfig()
         self.provider_order = tuple(
             "thetvdb" if isinstance(client, TheTvdbClient) else "tmdb"
@@ -61,9 +67,14 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
         errors: list[tuple[str, OnlineMetadataError]] = []
         successful_providers = 0
         clients = tuple(client for client in self.clients if hasattr(client, "search_movies"))
-        for client, provider_results, error in _provider_results(
-            clients, lambda client: client.search_movies(query, year=year, language=language),
-        ):
+        buckets = list(_provider_results(clients, lambda client: client.search_movies(query, year=year, language=language)))
+        if self.retry_preferred_provider and len(buckets) > 1 and not buckets[0][1]:
+            alternate = [item for _, bucket, _ in buckets[1:] for item in bucket or ()]
+            preferred, _, _ = buckets[0]
+            retry = self._retry_movies(preferred, alternate, query, year, language)
+            if retry:
+                buckets[0] = (preferred, retry, None)
+        for client, provider_results, error in buckets:
             if error is not None:
                 errors.append((_client_provider_label(client), error))
                 continue
@@ -81,6 +92,28 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
                 results.append(record)
         _raise_if_all_providers_failed(successful_providers, errors)
         return results
+
+    @staticmethod
+    def _retry_movies(preferred, alternate, query, year, language):
+        if not alternate:
+            return ()
+        best = max(alternate, key=lambda movie: _movie_title_match(movie, query, year))
+        if _movie_title_match(best, query, year) < 0.8:
+            return ()
+        found_year = year or _movie_year(best)
+        titles = dict.fromkeys(filter(None, (best.get("title") or best.get("name"), best.get("original_title"))))
+
+        def find():
+            for title in titles:
+                matches = tuple(
+                    movie for movie in preferred.search_movies(title, year=found_year, language=language)
+                    if _movie_title_match(movie, title, found_year) >= 0.87
+                )
+                if matches:
+                    return matches
+            return ()
+
+        return _retry_with_title(preferred, find)
 
     def resolve_movie(self, query: str, *, year: int | None = None) -> MovieMetadataSuggestion | None:
         # Clients stehen bereits in der vom Benutzer gewählten Priorität.
@@ -142,7 +175,7 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
         results: list[EpisodeMetadataSuggestion] = []
         errors: list[tuple[str, OnlineMetadataError]] = []
         successful_providers = 0
-        def find(client):
+        def find(client, search_path=path):
             resolver = getattr(client, "resolve_renamer_episode_candidates", None)
             if resolver is None:
                 resolver = getattr(client, "resolve_episode_candidates", None)
@@ -150,9 +183,9 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
                 return None
             lookup = current_renamer_lookup()
             if lookup is None or _client_provider_label(client) != "TheTVDB":
-                return resolver(path, limit=per_provider_cap) or ()
+                return resolver(search_path, limit=per_provider_cap) or ()
             try:
-                found = resolver(path, limit=per_provider_cap) or ()
+                found = resolver(search_path, limit=per_provider_cap) or ()
             except OnlineMetadataAuthError:
                 raise
             except OnlineMetadataError:
@@ -163,12 +196,19 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
             # Reuse the warmed provider caches with a bounded fresh request scope.
             retry = lookup.retry_scope()
             with retry.activate():
-                found = resolver(path, limit=per_provider_cap) or ()
+                found = resolver(search_path, limit=per_provider_cap) or ()
             if found and not retry.unavailable_providers and not retry.limited:
                 lookup.unavailable_providers.discard("TheTVDB")
             return found
 
-        for client, bucket, error in _provider_results(self.clients, find):
+        buckets = list(_provider_results(self.clients, find))
+        if self.retry_preferred_provider and len(buckets) > 1 and not buckets[0][1]:
+            alternate = [item for _, bucket, _ in buckets[1:] for item in bucket or ()]
+            preferred, _, _ = buckets[0]
+            retry = self._retry_episodes(preferred, alternate, path, per_provider_cap, find)
+            if retry:
+                buckets[0] = (preferred, retry, None)
+        for client, bucket, error in buckets:
             if error is not None:
                 errors.append((_client_provider_label(client), error))
                 continue
@@ -177,6 +217,38 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
                 results.extend(list(bucket)[:per_provider_cap])
         _raise_if_all_providers_failed(successful_providers, errors)
         return tuple(results)
+
+    @staticmethod
+    def _retry_episodes(preferred, alternate, path, limit, find):
+        parsed = parse_series_release_name(path)
+        if parsed is None or not alternate:
+            return ()
+        season_episode = (parsed.season, parsed.episode)
+        eligible = [item for item in alternate if (item.season_number, item.episode_number) == season_episode]
+        if not eligible:
+            return ()
+        best = max(eligible, key=lambda item: _episode_title_match(item, parsed.series, parsed.year))
+        if _episode_title_match(best, parsed.series, parsed.year) < 0.8:
+            return ()
+        year = parsed.year or best.first_air_year
+        titles = dict.fromkeys(filter(None, (best.show_name, best.original_show_name)))
+        refresh = getattr(preferred, "refresh_episode_candidates", None)
+
+        def retry_titles():
+            for title in titles:
+                filename_title = sanitize_filename_part(title, fallback=parsed.series, preserve_trailing_period=True)
+                seek = _series_lookup_path(replace(parsed, year=year), filename_title)
+                found = refresh(seek, limit=limit) if refresh else find(preferred, seek)
+                matches = tuple(
+                    item for item in found or ()
+                    if (item.season_number, item.episode_number) == season_episode
+                    and _episode_title_match(item, title, year) >= 0.87
+                )
+                if matches:
+                    return matches
+            return ()
+
+        return _retry_with_title(preferred, retry_titles, reset_cache=refresh is None)
 
     def refresh_episode_candidates(
         self,
@@ -231,6 +303,40 @@ class CompositeMetadataClient(ParsedMetadataResolverMixin):
             results.extend(bucket[:per_provider_cap])
         _raise_if_all_providers_failed(successful_providers, errors)
         return tuple(results)
+
+
+def _movie_year(movie):
+    return _int_or_none(movie.get("year") or movie.get("release_year") or str(movie.get("release_date") or "")[:4])
+
+
+def _movie_title_match(movie, title, year):
+    return max(
+        _candidate_score(title, year, str(movie.get(field) or ""), _movie_year(movie))
+        for field in ("title", "original_title", "name")
+    )
+
+
+def _episode_title_match(item, title, year):
+    return max(
+        max(
+            _candidate_score(title, year, candidate, item.first_air_year),
+            _series_partial_similarity(title, candidate) if not year or year == item.first_air_year else 0.0,
+        )
+        for candidate in (item.show_name, item.original_show_name or "")
+    )
+
+
+def _retry_with_title(provider, query, *, reset_cache=True):
+    lookup = current_renamer_lookup()
+    scope = lookup.retry_scope().activate() if lookup is not None else nullcontext()
+    try:
+        with scope:
+            reset = getattr(provider, "enable_fresh_session", None)
+            if reset_cache and callable(reset):
+                reset()
+            return query() or ()
+    except OnlineMetadataError:
+        return ()
 
 
 def _provider_results(clients, query):

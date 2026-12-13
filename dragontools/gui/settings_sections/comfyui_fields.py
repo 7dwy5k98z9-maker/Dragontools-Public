@@ -120,7 +120,13 @@ def build_comfyui_fields(dialog, grid: QGridLayout) -> int:
 
     dialog.comfyui_model_profile_combo.currentIndexChanged.connect(update_model_fields)
     _build_resolution_fields(dialog, grid, 10)
-    return 12
+    from ..comfyui_start_test import start_comfyui_test
+
+    test_button = dialog.comfyui_test_button = QPushButton("ComfyUI-Start testen")
+    test_button.setToolTip("Startet bei Bedarf den aktuellen Launcher und prüft API, Modell und Workflow.")
+    test_button.clicked.connect(lambda: start_comfyui_test(dialog, test_button))
+    grid.addWidget(test_button, 12, 1)
+    return 13
 
 
 def _build_resolution_fields(dialog, grid, row):

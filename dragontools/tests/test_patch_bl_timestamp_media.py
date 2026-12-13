@@ -92,6 +92,36 @@ def test_real_strip_only_preserves_offset(media, tmp_path, container):
     assert_good(tools, src, out)
 
 
+def test_real_strip_only_copies_avi_with_missing_packet_timestamps(media, tmp_path):
+    tools, _ = media
+    src = tmp_path / "source.avi"
+    out = tmp_path / "stripped.mkv"
+    run([tools.ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i",
+         "testsrc2=size=160x90:rate=25:duration=2", "-f", "lavfi", "-i",
+         "sine=frequency=440:sample_rate=48000:duration=2",
+         "-c:v", "mpeg4", "-bf", "2", "-c:a", "libmp3lame", str(src)])
+
+    def video_packets(path):
+        response = run([tools.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_packets",
+                        "-show_data_hash", "sha256", "-show_entries", "packet=pts,data_hash", "-of", "json", str(path)])
+        return json.loads(response.stdout)["packets"]
+
+    original_packets = video_packets(src)
+    assert any("pts" not in packet for packet in original_packets)
+    worker = NS(tools=tools, _progress=NS(run=lambda cmd: run(cmd).returncode))
+    assert run_strip_command(worker, inp=str(src), out=str(out), container="mkv", audio_input_args=[],
+                             audio_args=["-map", "0:a", "-c:a", "copy"], subtitle_args=["-sn"])
+
+    copied_packets = video_packets(out)
+    assert all("pts" in packet for packet in copied_packets)
+    assert [packet["data_hash"] for packet in copied_packets] == [
+        packet["data_hash"] for packet in original_packets
+    ]
+    assert [(stream["codec_type"], stream["codec_name"]) for stream in probe(tools, out)["streams"]] == [
+        ("audio", "mp3"), ("video", "mpeg4")
+    ]
+
+
 def test_real_audio_mux_preserves_offset(media, tmp_path):
     tools, src = media
     out = tmp_path / "audio_mux.mkv"

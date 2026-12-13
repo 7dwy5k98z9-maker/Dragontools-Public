@@ -23,6 +23,8 @@ DIALOG_OVERRIDE_KEYS = {
     "preserve_hdrplus",
     "sdr_hdr",
     "generate_hdr10plus",
+    "overwrite_original",
+    "move_after_conversion",
 }
 
 

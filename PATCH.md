@@ -1,14 +1,21 @@
-# Dragon Tools – Patchprotokoll bis Version 10.0.5
+# Dragon Tools – Patchprotokoll bis Version 10.0.6
 
 **Ausgangsbasis:** Dragon Tools 9.8.5  
 **Zwischenrelease:** Dragon Tools 9.8.6  
-**Zielversion / aktueller Stand:** Dragon Tools 10.0.5
+**Zielversion / aktueller Stand:** Dragon Tools 10.0.6
 **Status:** laufende Entwicklung  
-**Letzte Aktualisierung:** 12.12.2026
+**Letzte Aktualisierung:** 13.12.2026
 
 Dieses Dokument wird mit jedem Patch fortlaufend ergänzt. Es trennt bewusst zwischen **bereits umgesetzten Änderungen** und **geplanten Folgepatches**. Nur Einträge unter „Umgesetzte Patches“ gelten als Bestandteil des aktuell gepatchten Projektstands.
 
 ---
+
+## Umgesetzt in 10.0.6
+
+- Wartende Dateien übernehmen beim Start die aktuellen Einstellungen für Originalersatz und automatisches Verschieben. Einzelne Dateien können diese Vorgaben überschreiben.
+- ComfyUI lässt sich vor der Konvertierung prüfen. Beim HDR-Workflow werden Bildzahlen aus der Verarbeitung wiederverwendet.
+- Der Renamer kann erfolgreiche Umbenennungen an einen Konverter übergeben und den bevorzugten Provider erneut suchen. Medienbibliothek und Protokolle sind direkt durchsuchbar.
+- Bildmetadaten und Untertitel-Einfügen speichern ihre Optionen. Strip-Only unterstützt den AVI-Remux mit fehlenden Paketzeitstempeln. [Release-Hinweise zu 10.0.6](RELEASE_NOTES_v10.0.6.md)
 
 ## Umgesetzt in 10.0.5
 
